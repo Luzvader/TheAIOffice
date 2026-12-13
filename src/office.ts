@@ -7,29 +7,32 @@ const effort = z.enum(["low", "medium", "high"]);
 const permissions = z.array(z.enum(["read", "draft", "review"])).max(3);
 const scope = { workspaceId: id, projectId: id };
 const kind = z.enum(["agent", "skill", "plugin"]);
-const resource = z.strictObject({
+export const resourceProfile = z.strictObject({
   id,
   kind,
+  revision: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,128}$/)
+    .optional(),
   capabilities: z.array(id).min(1).max(100),
   action: z.enum(["create", "install"]),
   permissions,
   location: z.enum(["local", "cloud"]),
   trial: z.enum(["passed", "failed"]),
 });
-const staffing = z
-  .strictObject({
-    inventory: z.strictObject({ ...scope, installed: z.array(id).max(500) }),
-    tokensPerHire: tokens,
-    catalog: z.array(resource).max(500),
-  })
-  .refine(({ catalog, inventory }) => {
-    const ids = new Set(catalog.map((r) => r.id));
-    return (
-      ids.size === catalog.length &&
-      new Set(inventory.installed).size === inventory.installed.length &&
-      inventory.installed.every((key) => ids.has(key))
-    );
-  });
+export const staffingOptions = z.strictObject({
+  inventory: z.strictObject({ ...scope, installed: z.array(id).max(500) }),
+  tokensPerHire: tokens,
+  catalog: z.array(resourceProfile).max(500),
+});
+const staffing = staffingOptions.refine(({ catalog, inventory }) => {
+  const ids = new Set(catalog.map((r) => r.id));
+  return (
+    ids.size === catalog.length &&
+    new Set(inventory.installed).size === inventory.installed.length &&
+    inventory.installed.every((key) => ids.has(key))
+  );
+});
 
 const model = z.strictObject({
   id,
@@ -38,7 +41,7 @@ const model = z.strictObject({
   costPerMillion: z.number().nonnegative(),
 });
 
-const policySchema = z.strictObject({
+export const policySchema = z.strictObject({
   ...scope,
   members: z.array(id),
   tokenLimit: tokens,
@@ -233,5 +236,10 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
     );
     if (!selection.hires.length) return selection.resources.get(task.id);
   }
-  return { plan: initial, requestHire, installedResources };
+  function profilesFor(ids: ReadonlySet<string>) {
+    return (
+      project.staffing?.catalog.filter((profile) => ids.has(profile.id)) ?? []
+    );
+  }
+  return { plan: initial, requestHire, installedResources, profilesFor };
 }

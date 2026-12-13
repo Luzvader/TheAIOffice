@@ -1,11 +1,12 @@
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId, createIdentity, type AccessConfig } from "./access.ts";
-import { taskCommand, type TaskEvent } from "./tasks.ts";
+import { createTaskRun, taskCommand, type TaskEvent } from "./tasks.ts";
+import { loadPolicy, saveHires } from "./hiring-store.ts";
 import { taskRole } from "./office.ts";
 import { transaction } from "./migrations.ts";
 
-export { migrate } from "./migrations.ts";
+export { migrate } from "./hiring-store.ts";
 
 const ref = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const correlation = z.uuidv4();
@@ -198,26 +199,110 @@ export function createPostgresOffice(pool: Pool, config: AccessConfig) {
   }
 
   // Solo lotes del motor de tareas del servidor. Nunca aceptar eventos del cliente.
+  async function saveBatch(
+    db: PoolClient,
+    userId: string,
+    projectId: string,
+    events: readonly TaskEvent[],
+  ) {
+    const batch = z.array(event).min(1).safeParse(events);
+    if (!batch.success) throw new Error("INVALID_EVENT");
+    const run = batch.data[0]?.correlationId;
+    for (const [i, e] of batch.data.entries()) {
+      if (
+        e.workspaceId !== workspaceId ||
+        e.projectId !== projectId ||
+        e.authorId !== userId ||
+        e.correlationId !== run
+      )
+        throw new Error("DENIED");
+      await append(db, e);
+      // Zod clona el evento. El original identifica la aprobación del motor.
+      if (e.role === "hr" && (e.action === "accept" || e.state === "accepted"))
+        await saveHires(db, events[i]!);
+    }
+  }
+
   function appendEvents(
     sessionId: string,
     projectId: string,
     events: readonly TaskEvent[],
   ) {
-    return inProject(sessionId, projectId, async (db, userId) => {
-      const batch = z.array(event).min(1).safeParse(events);
-      if (!batch.success) throw new Error("INVALID_EVENT");
-      const run = batch.data[0]?.correlationId;
-      for (const e of batch.data) {
-        if (
-          e.workspaceId !== workspaceId ||
-          e.projectId !== projectId ||
-          e.authorId !== userId ||
-          e.correlationId !== run
-        )
-          throw new Error("DENIED");
-        await append(db, e);
-      }
+    return inProject(sessionId, projectId, (db, userId) =>
+      saveBatch(db, userId, projectId, events),
+    );
+  }
+
+  async function startRun(
+    sessionId: string,
+    projectId: string,
+    options: { policy: unknown; proposal: unknown; maxAttempts?: number },
+  ) {
+    const run = await inProject(sessionId, projectId, async (db, userId) => {
+      const policy = await loadPolicy(
+        db,
+        workspaceId,
+        projectId,
+        options.policy,
+      );
+      // El motor síncrono recibe exclusivamente identidades ya verificadas por inProject.
+      const engine = createTaskRun({
+        policy,
+        proposal: options.proposal,
+        maxAttempts: options.maxAttempts,
+        sessionId: userId,
+        resolveSession: (id) => ({ workspaceId, projectId, userId: id }),
+      });
+      await saveBatch(db, userId, projectId, engine.history(userId));
+      return engine;
     });
+
+    // No exponer cambios de memoria hasta confirmar la transacción. Si una
+    // escritura falla, la instancia no vuelve a servir resultados sin confirmar.
+    let serial = Promise.resolve();
+    let invalid = false;
+    const saved = new WeakSet<TaskEvent>();
+    function access<T>(
+      session: string,
+      work: (db: PoolClient, userId: string) => Promise<T>,
+    ) {
+      const result = serial.then(async () => {
+        if (invalid) throw new Error("RUN_INVALIDATED");
+        const value = await inProject(session, projectId, work);
+        invalid = false;
+        return value;
+      });
+      serial = result.then(
+        () => {},
+        () => {},
+      );
+      return result;
+    }
+
+    return {
+      dispatch(session: string, input: unknown) {
+        return access(session, async (db, userId) => {
+          const events = run.dispatch(userId, input);
+          const first = events[0]!;
+          if (!saved.has(first)) {
+            invalid = true;
+            await saveBatch(db, userId, projectId, events);
+            saved.add(first);
+          }
+          return events;
+        });
+      },
+      inventory: (session: string) =>
+        access(session, async (_, userId) => run.inventory(userId)),
+      staffing: (session: string) =>
+        access(session, async (_, userId) => run.staffing(userId)),
+      history: (session: string) =>
+        access(session, async (_, userId) => run.history(userId)),
+      scene: (session: string) =>
+        access(session, async (_, userId) => run.scene(userId)),
+      changes: (session: string, cursor = 0) =>
+        access(session, async (_, userId) => run.changes(userId, cursor)),
+    };
   }
 
   function history(
@@ -253,6 +338,7 @@ export function createPostgresOffice(pool: Pool, config: AccessConfig) {
     addMember,
     removeMember,
     appendEvents,
+    startRun,
     history,
   };
 }

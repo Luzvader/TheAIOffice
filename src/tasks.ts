@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { prepareWork, requirements } from "./office.ts";
+import { prepareWork, requirements, type resourceProfile } from "./office.ts";
 
 const id = z
   .string()
@@ -96,6 +96,14 @@ export type TaskEvent = Readonly<
   }
 >;
 
+// El adaptador solo puede persistir los perfiles vinculados a una aceptación
+// auténtica del motor. No viajan en la proyección ni en el evento serializado.
+const approvals = new WeakMap<TaskEvent, z.infer<typeof resourceProfile>[]>();
+export function acceptedProfiles(event: TaskEvent) {
+  const profiles = approvals.get(event);
+  return profiles && structuredClone(profiles);
+}
+
 type Options = {
   policy: unknown;
   proposal: unknown;
@@ -137,7 +145,7 @@ export function createTaskRun({
     return actor.data.userId;
   }
   const creator = identify(sessionId);
-  const { plan, requestHire, installedResources } = prepareWork(
+  const { plan, requestHire, installedResources, profilesFor } = prepareWork(
     policy,
     creator,
     proposal,
@@ -219,6 +227,7 @@ export function createTaskRun({
   }
 
   function activateHiring(id: string) {
+    const activated = new Set<string>();
     for (const hire of hires) {
       if (hire.hiringId !== id) continue;
       const needed = [...tasks.values()].some(
@@ -227,7 +236,10 @@ export function createTaskRun({
           t.state !== "cancelling" &&
           t.assignment.resources?.includes(hire.resourceId),
       );
-      if (needed) installed.add(hire.resourceId);
+      if (needed && !installed.has(hire.resourceId)) {
+        installed.add(hire.resourceId);
+        activated.add(hire.resourceId);
+      }
     }
     for (const t of tasks.values()) {
       if (
@@ -239,6 +251,7 @@ export function createTaskRun({
       const replacement = installedResources(t.assignment, t.needs, installed);
       if (replacement) t.assignment.resources = replacement;
     }
+    return profilesFor(activated);
   }
   const children = (task: Task) =>
     [...tasks.values()].filter((item) => item.parentId === task.id);
@@ -423,8 +436,11 @@ export function createTaskRun({
             )
           )
             throw new Error("CHILDREN");
-          if (task.role === "hr") activateHiring(task.id);
-          return emit("accepted");
+          const activated =
+            task.role === "hr" ? activateHiring(task.id) : undefined;
+          emit("accepted");
+          if (activated) approvals.set(events.at(-1)!, activated);
+          return;
         }
         break;
       case "no-effect":

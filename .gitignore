@@ -17,6 +17,7 @@
 /src/*
 !/src/office.ts
 !/src/hiring.ts
+!/src/hiring-store.ts
 !/src/vault.ts
 
 !/examples/
