@@ -88,11 +88,6 @@ GEMINI.md
 # Vista local con datos ficticios.
 !/src/view/
 /src/view/*
-!/src/view/index.html
-!/src/view/office.css
-!/src/view/office.mjs
-!/tests/view.test.mjs
-
 !/tests/floors.test.mjs
 !/src/delegation.ts
 !/src/floors.ts
@@ -102,3 +97,8 @@ GEMINI.md
 !/src/view/building.mjs
 !/src/view/floors.html
 !/src/view/floors.css
+
+!/src/view/index.html
+!/src/view/office.css
+!/src/view/office.mjs
+!/tests/view.test.mjs
