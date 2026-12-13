@@ -292,6 +292,12 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   const leo = await host.login("leo");
   const project = "/projects/portal";
   const floors = project + "/floors";
+  const saved = await host.call(project + "/office", ines, {
+    name: "Prisma",
+    theme: "grove",
+    agents: [{ desk: 3, name: "Mar", look: 2, gender: "woman" }],
+  });
+  assert.equal(saved.agents[2].gender, "woman");
   const task = {
     action: "delegate",
     floor: 1,
@@ -386,6 +392,13 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   await restored.call(floors, leo, undefined, 403);
   const fresh = await restored.login("ines");
   const reader = await restored.login("leo");
+  assert.deepEqual(await restored.call(project + "/office", reader), saved);
+  assert.deepEqual(await restored.call(project + "/office/access", fresh), {
+    canEdit: true,
+  });
+  assert.deepEqual(await restored.call(project + "/office/access", reader), {
+    canEdit: false,
+  });
   assert.deepEqual(await restored.call(floors, reader), initial);
   await restored.call(floors, reader, { action: "open", name: "Otro" }, 403);
   await restored.call(floors, reader, {
