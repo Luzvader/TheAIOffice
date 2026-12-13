@@ -449,6 +449,7 @@ test("dos líderes aprovechan ambos grupos y una planificación simultánea empi
   assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
 });
 function studioDOM(t, contexts = []) {
+  let focused;
   class Element {
     children = [];
     textContent = "";
@@ -471,7 +472,12 @@ function studioDOM(t, contexts = []) {
     querySelector() {
       return new Element();
     }
-    focus() {}
+    focus() {
+      if (!this.disabled && !this.hidden) focused = this;
+    }
+    click() {
+      if (!this.disabled) this.onclick();
+    }
     getContext(type) {
       contexts.push(type);
       return null;
@@ -527,13 +533,19 @@ function studioDOM(t, contexts = []) {
       else delete globalThis[name];
     });
   }
-  return { get, events, stream: () => source, tick: () => frame(100) };
+  return {
+    get,
+    events,
+    focused: () => focused,
+    stream: () => source,
+    tick: () => frame(100),
+  };
 }
-test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+async function textStudio(t) {
   const { studio } = await import("../src/view/studio.mjs");
   const errors = t.mock.method(console, "error", () => {});
   const contexts = [];
-  const { get, stream } = studioDOM(t, contexts);
+  const { get, stream, focused } = studioDOM(t, contexts);
   const calls = [];
   const adapters = {
     mountAudio: () => ({ update: (state) => calls.push(state), dispose() {} }),
@@ -552,6 +564,10 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
       ),
     });
   emit("draft", 1);
+  return { get, emit, source, focused, calls, errors, contexts };
+}
+test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+  const { get, emit, source, calls, errors, contexts } = await textStudio(t);
   assert.match(get("members").children.at(-1).textContent, /Borrador/);
   emit("running", 2);
   assert.match(get("members").children.at(-1).textContent, /En curso/);
@@ -566,6 +582,30 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
   assert.equal(get("live").textContent, "Sin conexión");
   assert.equal(errors.mock.callCount(), 0);
   assert.deepEqual(contexts, ["webgl2", "webgl2"]);
+});
+test("sin WebGL, dejar de seguir y Escape devuelven el foco al miembro sin cerrar la lista", async (t) => {
+  const { get, focused } = await textStudio(t);
+  const member = get("members").children[2];
+  const escape = () => get("studio").onkeydown({ key: "Escape" });
+  get("office-menu").hidden = true;
+  get("close-team").onclick = () => assert.fail("la lista es permanente");
+  for (const exit of [() => get("unfollow").click(), escape]) {
+    member.focus();
+    member.click();
+    assert.equal(focused(), get("unfollow"));
+    exit();
+    assert.equal(get("following").hidden, true);
+    assert.equal(get("team-menu").hidden, false);
+    assert.equal(focused(), member);
+    escape();
+    assert.equal(focused(), member);
+  }
+  member.click();
+  get("office-menu").hidden = false;
+  escape();
+  assert.equal(get("office-menu").hidden, true);
+  assert.equal(get("following").hidden, false);
+  assert.equal(focused(), get("office-toggle"));
 });
 test("el ejemplo local comparte las acciones entre pestañas y solo permite cambios desde su origen", async () => {
   const { localEvents } = await import("../examples/office-run.mjs");
