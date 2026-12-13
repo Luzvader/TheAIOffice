@@ -91,9 +91,21 @@ async function office(request: ProjectRequest) {
     );
     if (!manager.rowCount) throw new Error("DENIED");
   }
-  const options = post ? officeOptions.parse(input) : {};
+  const plan = await projectPlan(
+    request,
+    post ? officeOptions.parse(input) : undefined,
+  );
+  return route === "office.svg"
+    ? { svg: renderOfficePlan(plan) }
+    : { json: plan };
+}
+
+async function projectPlan(
+  { db, workspaceId, projectId }: ProjectRequest,
+  preferences?: z.infer<typeof officeOptions>,
+) {
   const key = [workspaceId, projectId];
-  const existing = post
+  const existing = preferences
     ? undefined
     : (
         await db.query(
@@ -110,13 +122,10 @@ async function office(request: ProjectRequest) {
     VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id,project_id)
     DO UPDATE SET options=CASE WHEN $5 THEN excluded.options ELSE o.options END
     RETURNING seed,options`,
-        [...key, randomUUID(), options, post],
+        [...key, randomUUID(), preferences ?? {}, preferences !== undefined],
       )
     ).rows[0];
-  const plan = createOfficePlan(workspaceId, projectId, row.seed, row.options);
-  return route === "office.svg"
-    ? { svg: renderOfficePlan(plan) }
-    : { json: plan };
+  return createOfficePlan(workspaceId, projectId, row.seed, row.options);
 }
 
 async function requireParticipant(
@@ -219,7 +228,7 @@ async function advance(
       author ? brief.reviewerId : brief.authorId,
     );
   }
-  const report = await advanceTeam(request, brief);
+  const report = await advanceTeam(request, brief, await projectPlan(request));
   const result = await db.query(
     `
     UPDATE office.briefs SET report=$4,version=version+1,correlation_id=$5,

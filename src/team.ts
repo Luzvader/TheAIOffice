@@ -4,6 +4,7 @@ import { createTaskRun, type TaskEvent } from "./tasks.ts";
 import { createPostgresOffice } from "./postgres.ts";
 import { createQueue } from "./queue.ts";
 import { currentTransaction } from "./migrations.ts";
+import type { createOfficePlan } from "./floor-plan.ts";
 import type { ProjectRequest } from "./identity.ts";
 
 export const maxTokens = 60;
@@ -17,6 +18,7 @@ const roles = [
   ["qa", "ux", "specialist", 20, "Probar el alta válida y sin correo"],
   ["audit", "plan", "auditor", 10, "Contrastar las pruebas con los criterios"],
 ] as const;
+type OfficePlan = ReturnType<typeof createOfficePlan>;
 type Position = (typeof roles)[number][0];
 type Brief = {
   authorId: string;
@@ -50,13 +52,18 @@ function exercise(task: Position, corrected: boolean) {
   }
 }
 
-function receipt(taskId: Position, attemptId: string, corrected: boolean) {
+function receipt(
+  taskId: Position,
+  attemptId: string,
+  corrected: boolean,
+  agentId: string,
+) {
   const result = exercise(taskId, corrected);
   const used = taskId === "qa" || taskId === "audit" ? 7 : 8;
   const evidenceId = createHash("sha256")
-    .update(JSON.stringify([attemptId, taskId, result, used]))
+    .update(JSON.stringify([attemptId, taskId, agentId, result, used]))
     .digest("hex");
-  return { taskId, attemptId, evidenceId, result, used };
+  return { taskId, agentId, attemptId, evidenceId, result, used };
 }
 
 // Las cuatro etapas del ejemplo son deterministas. Al reanudar, el motor
@@ -64,6 +71,7 @@ function receipt(taskId: Position, attemptId: string, corrected: boolean) {
 function simulate(
   scope: { workspaceId: string; projectId: string },
   brief: Brief,
+  office: OfficePlan,
 ) {
   const { authorId, reviewerId, summary, version } = brief;
   const members = [authorId, reviewerId];
@@ -134,7 +142,8 @@ function simulate(
     command(taskId, "queue");
     const attemptId = [correlationId, taskId, versions.get(taskId)].join("-");
     command(taskId, "start", { attemptId });
-    const item = receipt(taskId, attemptId, corrected);
+    const seat = roles.findIndex(([id]) => id === taskId);
+    const item = receipt(taskId, attemptId, corrected, office.agents[seat]!.id);
     command(taskId, "submit", { attemptId, evidenceId: item.evidenceId });
     evidence.push(item);
   }
@@ -153,18 +162,17 @@ function simulate(
     for (const [id] of [...roles].reverse()) command(id, "accept");
   }
 
-  const events = run
-    .history(authorId)
-    .map((e) => ({
-      ...e,
-      correlationId,
-      commandId: e.action === "created" ? correlationId : e.commandId,
-    }));
+  const events = run.history(authorId).map((e) => ({
+    ...e,
+    correlationId,
+    commandId: e.action === "created" ? correlationId : e.commandId,
+  }));
   const next = version + 1;
   return {
     events,
     offset: boundaries[version]!,
     report: {
+      officeId: office.id,
       correlationId,
       authorId,
       reviewerId,
@@ -182,11 +190,16 @@ function simulate(
   };
 }
 
-export async function advanceTeam(request: ProjectRequest, brief: Brief) {
+export async function advanceTeam(
+  request: ProjectRequest,
+  brief: Brief,
+  office: OfficePlan,
+) {
   const { workspaceId, projectId, userId, role, db } = request;
   const { events, offset, report } = simulate(
     { workspaceId, projectId },
     brief,
+    office,
   );
   const { correlationId, evidence } = report;
   const config = {

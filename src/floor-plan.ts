@@ -7,7 +7,7 @@ const label = z
   .trim()
   .min(1)
   .max(28)
-  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+  .regex(/^[^\p{Cc}\p{Cf}\p{Cs}\ufffe\uffff]+$/u);
 export const officeOptions = z.strictObject({
   name: label.optional(),
   theme: z.enum(["sea", "sun", "grove", "iris"]).optional(),
