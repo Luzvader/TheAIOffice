@@ -333,10 +333,16 @@ test("reintentar el máximo en una planta que se acaba de llenar conserva el bor
 
 test("el panel anticipa los puestos y las salas sin mover la planta antes de guardar", async () => {
   const { fields: f, calls } = await panel();
-  assert.match(f.layout.textContent, /12 puestos.*2 salas de reuniones/);
+  assert.match(
+    f.layout.textContent,
+    /12 puestos.*2 salas de reuniones.*1 sala de descanso/,
+  );
   f.limit.value = "18";
   f.limit.oninput();
-  assert.match(f.layout.textContent, /18 puestos.*3 salas de reuniones/);
+  assert.match(
+    f.layout.textContent,
+    /18 puestos.*3 salas de reuniones.*2 salas de descanso/,
+  );
   assert.equal(f.meter.max, 12);
   assert.equal(calls.length, 0);
   f.limit.value = "4";

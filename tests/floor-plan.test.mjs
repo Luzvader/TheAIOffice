@@ -269,6 +269,11 @@ test("el SVG comparte todas las salas, pasillos y puestos de la planta 3D con cu
         px(s.z - site.back),
       ]),
     );
+    const rest = Math.ceil(limit / 12);
+    assert.equal((svg.match(/data-room="break(?:-\d+)?"/g) ?? []).length, rest);
+    const label = rest + (rest === 1 ? " sala" : " salas") + " de descanso";
+    assert.ok(svg.match(/<desc id="summary">(.+?)<\/desc>/)[1].includes(label));
+    assert.ok(svg.slice(svg.indexOf("</desc>")).includes(label));
     assert.equal((svg.match(/data-aisle=/g) ?? []).length, site.aisles.length);
     assert.equal((svg.match(/>Libre<\/text>/g) ?? []).length, limit - 5);
     assert.ok(

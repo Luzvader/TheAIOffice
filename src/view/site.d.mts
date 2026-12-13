@@ -21,9 +21,12 @@ export interface Seat {
   z: number;
   angle: number;
 }
-export interface Site {
-  limit: number;
+interface RoomCounts {
   meetings: number;
+  breaks: number;
+}
+export interface Site extends RoomCounts {
+  limit: number;
   width: number;
   depth: number;
   left: number;
@@ -36,6 +39,8 @@ export interface Site {
   seats: Seat[];
 }
 export function meetingCount(limit: number): number;
+export function roomCounts(limit: number): RoomCounts;
+export function roomSummary(counts: RoomCounts, separator?: string): string;
 export function officeLayout(
   seed: string,
   limit?: number,

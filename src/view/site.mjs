@@ -18,7 +18,11 @@ function sequence(seed) {
 function identity(kind, n) {
   if (kind === "ceo") return { id: "ceo", label: "Dirección", icon: "ceo" };
   if (kind === "break")
-    return { id: "break", label: "Descanso", icon: "break" };
+    return {
+      id: n === 1 ? "break" : "break-" + n,
+      label: n === 1 ? "Descanso" : "Descanso " + n,
+      icon: "break",
+    };
   if (kind === "desks")
     return {
       id: n === 1 ? "desks" : "desks-" + n,
@@ -73,6 +77,19 @@ export function meetingCount(limit) {
     throw new RangeError("INVALID_LAYOUT");
   return Math.ceil(limit / 6);
 }
+export function roomCounts(limit) {
+  return { meetings: meetingCount(limit), breaks: Math.ceil(limit / 12) };
+}
+export function roomSummary({ meetings, breaks }, separator = " · ") {
+  const count = (n) => n + (n === 1 ? " sala" : " salas");
+  return (
+    count(meetings) +
+    " de reuniones" +
+    separator +
+    count(breaks) +
+    " de descanso"
+  );
+}
 export function officeLayout(seed, limit = 12, floor = 0) {
   if (
     typeof seed !== "string" ||
@@ -81,13 +98,13 @@ export function officeLayout(seed, limit = 12, floor = 0) {
     floor < 0
   )
     throw new RangeError("INVALID_LAYOUT");
-  const meetings = meetingCount(limit);
+  const { meetings, breaks } = roomCounts(limit);
   // Repartir los despachos y las mesas a ambos lados de pasillos continuos.
   // El ancho nunca disminuye al abrir un segundo o tercer pasillo.
   const bands = meetings <= 3 ? 1 : meetings <= 9 ? 2 : 3;
   const columns = Math.max(
-    bands === 1 ? 2 : bands === 2 ? 4 : 5,
-    Math.ceil((meetings + 1) / bands),
+    bands === 1 ? 2 : bands === 2 ? 5 : 7,
+    Math.ceil((meetings + breaks) / bands),
   );
   const span = 7.9 * columns + limit * 0.08;
   const width = span + 1.76;
@@ -103,13 +120,24 @@ export function officeLayout(seed, limit = 12, floor = 0) {
   const rooms = [];
   const random = sequence(JSON.stringify([seed, floor]));
   const orientation = mix(seed);
-  let number = 0;
+  let conference = 0,
+    desk = 1,
+    lounge = 0;
   for (const [band, aisle] of aisles.entries()) {
-    const count = Math.ceil((meetings + 1 - band) / bands);
+    const share = (total) => Math.ceil((total - band) / bands);
+    // El cero representa Dirección arriba y un descanso abajo. Alternar
+    // descansos y mesas deja al menos un café accesible en cada pasillo.
+    const top = Array.from({ length: share(meetings + 1) }, () => conference++);
+    const cafes = share(breaks);
+    const slots = share(meetings + breaks);
+    const bottom = Array.from({ length: slots - cafes }, () => desk++);
+    for (let i = 0; i < cafes; i++)
+      bottom.splice(Math.floor((i * slots) / cafes), 0, 0);
     for (const upper of [true, false]) {
       const special = upper ? "ceo" : "break";
       const ordinary = upper ? "meeting" : "desks";
-      const indexes = Array.from({ length: count }, (_, i) => number + i);
+      const indexes = upper ? top : bottom;
+      const count = indexes.length;
       // Variar la puerta de dirección y el café aun con aforos idénticos.
       const offset = upper
         ? (orientation + (floor % count)) % count
@@ -122,12 +150,14 @@ export function officeLayout(seed, limit = 12, floor = 0) {
       for (const [j, n] of indexes.entries()) {
         const w = 7.6 + ((span - 7.6 * count) * weights[j]) / sum;
         const kind = n === 0 ? special : ordinary;
+        // Numerar después de distribuir conserva el café de la jornada en el primer pasillo.
+        const number = kind === "break" ? ++lounge : n;
         const z = aisle + (upper ? -4 : 3.65);
         const d = upper ? 5.36 : 5.6;
         rooms.push({
-          ...identity(kind, n),
+          ...identity(kind, number),
           kind,
-          number: n,
+          number,
           x: edge + w / 2,
           z,
           w,
@@ -139,11 +169,11 @@ export function officeLayout(seed, limit = 12, floor = 0) {
         edge += w;
       }
     }
-    number += count;
   }
   return {
     limit,
     meetings,
+    breaks,
     width,
     depth: front - back,
     left,

@@ -71,7 +71,23 @@ test("cada aumento ensancha y alarga la planta completa con acceso a todas las s
         s.meetings,
       );
       assert.equal(s.rooms.filter((r) => r.kind === "ceo").length, 1);
-      assert.equal(s.rooms.filter((r) => r.kind === "break").length, 1);
+      const lounges = s.rooms.filter((r) => r.kind === "break");
+      assert.equal(s.breaks, Math.ceil(n / 12));
+      assert.equal(lounges.length, s.breaks);
+      assert.equal(
+        s.rooms.filter((r) => r.kind === "desks").length,
+        s.meetings,
+      );
+      assert.equal(lounges[0].aisle, 0);
+      assert.equal(new Set(lounges.map((r) => r.aisle)).size, s.aisles.length);
+      for (const [j, r] of lounges.entries()) {
+        assert.equal(r.id, j ? "break-" + (j + 1) : "break");
+        assert.equal(r.label, j ? "Descanso " + (j + 1) : "Descanso");
+        assert.equal(r.icon, "break");
+        assert.equal(r.number, j + 1);
+        assert.ok(r.z > r.aisle);
+        assert.ok(!s.seats.some((seat) => seat.roomId === r.id));
+      }
       assert.equal(s.seats.length, n);
       assert.equal(new Set(s.rooms.map((r) => r.id)).size, s.rooms.length);
       assert.equal(new Set(s.seats.map((p) => p.desk)).size, n);

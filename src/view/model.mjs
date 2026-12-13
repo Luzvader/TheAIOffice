@@ -4,7 +4,7 @@ import { Group } from "../../node_modules/three/build/three.module.js";
 import { group, ball, box, cylinder, hoop, shadow, mug } from "./shapes.mjs";
 import { design, layout } from "./layout.mjs";
 import { rise, stairX, liftX } from "./visit.mjs";
-import { dispenserX, handoffs, sample, staff } from "./day.mjs";
+import { counterInset, dispenserX, handoffs, sample, staff } from "./day.mjs";
 
 const wood = 0xb36a40,
   oak = 0xe6a967,
@@ -713,7 +713,7 @@ function meeting(world, center, moon, room) {
   lamp(g, -3.19, 0, -5.84, 0.76);
 }
 
-function cafe(world, style) {
+function cafe(world, style, inset = 0) {
   rug(world, 7.854, 4.106, 6.195, 4.413, 0xe69768, 0xffd697);
   const couch = group(world, 6.074, 0, 2.25, 0, "sofa");
   shadow(couch, 0, 0, 4.301, 2.381, 0.067);
@@ -768,7 +768,7 @@ function cafe(world, style) {
   lamp(world, 4.379, 0, 1.788, 1.156);
   plant(world, 10.751, 0, 5.995, 1.043);
   plant(world, 5.014, 0, 5.947, 0.816, orange);
-  const counter = cabinet(world, 9.743, 0.821, 3.035);
+  const counter = cabinet(world, 9.743, 0.821 + inset, 3.035);
   const coffee = group(counter, dispenserX - 9.743, 1.038, 0, 0, "coffee");
   box(coffee, iron, 0, 0.423, 0, 0.984, 0.83, 0.654, 1);
   box(coffee, 0xbc4f34, 0, 0.749, 0.145, 1.044, 0.474, 0.707, 1);
@@ -1049,7 +1049,7 @@ export function buildOffice(
     lamp,
     shelf,
     notes,
-    cafe,
+    cafe: (group, style) => cafe(group, style, site ? counterInset : 0),
     parquet,
     emblem,
     director,
@@ -1092,7 +1092,9 @@ export function buildOffice(
   );
   const bar = group(
     motion,
-    site ? site.rooms.find((r) => r.kind === "break").x - 7.6 : 0,
+    site ? site.rooms.find((r) => r.id === "break").x - 7.6 : 0,
+    0,
+    site ? counterInset : 0,
   );
   const steam = Array.from({ length: 5 }, () =>
     ball(bar, ivory, 0, 0, 0, 0.01),

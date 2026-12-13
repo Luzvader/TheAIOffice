@@ -3,6 +3,7 @@ import { z } from "zod";
 import { accessId } from "./access.ts";
 import {
   officeLayout,
+  roomSummary,
   type Room as SiteRoom,
   type Seat,
   type Site,
@@ -451,10 +452,6 @@ export function renderOfficePlan(plan: PrintablePlan) {
     outerHeight = height + 180 * scale;
   const free = site.limit - staff.size;
   const available = free === 1 ? "1 libre" : free + " libres";
-  const meetings =
-    site.meetings === 1
-      ? "1 sala de reuniones"
-      : site.meetings + " salas de reuniones";
   const rooms = new Map(site.rooms.map((r) => [r.id, r.label]));
   const summary = site.seats
     .map(({ desk, roomId }) => {
@@ -467,7 +464,7 @@ export function renderOfficePlan(plan: PrintablePlan) {
     .join(", ");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${outerWidth} ${outerHeight}" role="img" aria-labelledby="office" aria-describedby="summary" preserveAspectRatio="xMidYMin meet" font-family="system-ui,sans-serif" fill="#213334">
    <title id="office">${escapeText(plan.name)}</title>
-   <desc id="summary">Aforo de ${site.limit} puestos. ${staff.size} ocupados y ${available}. ${meetings}. Entrada a la izquierda. Puestos del plano por número. ${summary}.</desc>
+   <desc id="summary">Aforo de ${site.limit} puestos. ${staff.size} ocupados y ${available}. ${roomSummary(site, ". ")}. Entrada a la izquierda. Puestos del plano por número. ${summary}.</desc>
    <defs>
      <pattern id="boards" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 0H20" opacity=".08" stroke="#8a6135" stroke-width="2"/></pattern>
    </defs>
@@ -486,7 +483,7 @@ export function renderOfficePlan(plan: PrintablePlan) {
     ${site.seats.map((seat) => renderSeat(site, seat, staff.get(seat.desk), ink, accent)).join("")}
     <g transform="translate(0 ${height}) scale(${scale})">
       <text y="45" font-size="16" letter-spacing="1.6" font-weight="600" fill="${ink}">PLANO DE DISTRIBUCIÓN</text>
-      <text x="1152" y="45" font-size="17" font-weight="600" text-anchor="end">${meetings}</text>
+      <text x="1152" y="45" font-size="17" font-weight="600" text-anchor="end">${roomSummary(site)}</text>
     </g>
    </g>
  </svg>`;

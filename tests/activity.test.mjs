@@ -1185,7 +1185,7 @@ function checkWalk(site, pose) {
       assert.ok(dx > 1.96 || Math.abs(z + 3.85) > 1.19, "Mesa de reunión");
     } else {
       const u = x - room.x + 7.6;
-      assert.ok(u < 8 || z > 1.45, "Encimera");
+      assert.ok(u < 8 || z - room.aisle > 1.91, "Encimera");
       assert.ok(
         Math.hypot((u - 6.25) / 1.21, (z - 4.47) / 1.01) > 1,
         "Mesa del café",
@@ -1233,6 +1233,7 @@ test("la jornada sigue puestos, puertas, encuentros, café y entregas de cada di
         if (p.action === "coffee") {
           served.add(index + 1);
           assert.ok(Math.abs(p.x - roomAt(site, "break").x - 1.565) < 1e-6);
+          assert.ok(p.z > roomAt(site, "break").door + 1.4);
         }
     }
     assert.equal(served.size, 7);

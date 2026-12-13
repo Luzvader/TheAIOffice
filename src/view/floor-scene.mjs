@@ -1,5 +1,5 @@
 import { staff, sample } from "./day.mjs";
-import { officeLayout, roomViews, seatFor } from "./site.mjs";
+import { officeLayout, roomSummary, roomViews, seatFor } from "./site.mjs";
 
 const icons = { planned: "📋", running: "💻", review: "🔎", accepted: "✅" };
 
@@ -212,8 +212,7 @@ export function floorScene(
     $("#space-summary").textContent =
       (free === 1 ? "1 puesto libre" : free + " puestos libres") +
       " · " +
-      site.meetings +
-      " salas de reunión";
+      roomSummary(site);
     if (failed) return;
     const actors = roster.map(avatar);
     active = {

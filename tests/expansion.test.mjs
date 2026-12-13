@@ -359,6 +359,16 @@ test("una sola planta por aforo mantiene cada silla y mesa al ocupar las vacante
     assert.equal(named("keyboard").length, limit);
     assert.equal(named("vacant").length, limit - count);
     assert.equal(named("meeting-table").length, Math.ceil(limit / 6));
+    for (const prop of ["coffee", "sofa"]) {
+      assert.equal(named(prop).length, Math.ceil(limit / 12));
+      for (const room of site.rooms.filter((r) => r.kind === "break")) {
+        const lounge = world.getObjectByName("room-" + room.id);
+        const point = coordinates(lounge.getObjectByName(prop));
+        assert.ok(Math.abs(point.x - room.x) < room.w / 2);
+        assert.ok(Math.abs(point.z - room.z) < room.d / 2);
+        if (prop === "coffee") assert.ok(point.z - 0.4 > room.door);
+      }
+    }
     for (const r of site.rooms)
       assert.ok(world.getObjectByName("room-" + r.id));
     for (const name of [
@@ -452,10 +462,19 @@ test("cafetera, reloj, ascensor y tarjetas siguen las posiciones reales de cada 
     animate(14.3, true, undefined, 1, poses);
     assert.ok(
       Math.abs(
-        coordinates(world.getObjectByName("coffee")).x - (cafe.x + 2.05),
+        coordinates(
+          world.getObjectByName("room-break").getObjectByName("coffee"),
+        ).x -
+          (cafe.x + 2.05),
       ) < 1e-8,
     );
     assert.ok(Math.abs(coordinates(stream).x - (cafe.x + 2.05)) < 1e-8);
+    const dispenser = world
+      .getObjectByName("room-break")
+      .getObjectByName("coffee");
+    assert.ok(
+      Math.abs(coordinates(stream).z - coordinates(dispenser).z - 0.431) < 1e-8,
+    );
     assert.ok(stream.scale.y > 0.1);
     assert.ok(Math.abs(coordinates(clock).x - site.left) < 0.6);
     assert.ok(Math.abs(coordinates(door).x - closed) > 0.8);

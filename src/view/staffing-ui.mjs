@@ -1,5 +1,5 @@
 import { capacity, MAX_AGENT_LIMIT } from "./staffing.mjs";
-import { meetingCount } from "./site.mjs";
+import { roomCounts, roomSummary } from "./site.mjs";
 
 export function mountStaffing(host, { base, settings, onChange }) {
   let current = capacity(base, settings);
@@ -64,7 +64,7 @@ export function mountStaffing(host, { base, settings, onChange }) {
         "Elige entre " + used() + " y " + MAX_AGENT_LIMIT + " puestos.";
       return;
     }
-    const rooms = meetingCount(n);
+    const rooms = roomCounts(n);
     const caption = n === current.agentLimit ? "Plano actual" : "Al guardar";
     layout.textContent =
       caption +
@@ -72,9 +72,7 @@ export function mountStaffing(host, { base, settings, onChange }) {
       n +
       (n === 1 ? " puesto" : " puestos") +
       " · " +
-      rooms +
-      (rooms === 1 ? " sala" : " salas") +
-      " de reuniones";
+      roomSummary(rooms);
   }
   limit.oninput = preview;
   function message(value, error = false) {

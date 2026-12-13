@@ -447,6 +447,9 @@ test("el aforo cambia el plano sin altas, cada proyecto y piso conserva su propi
     menu.children.map((o) => [o.value, o.label]),
     roomViews(expanded.site).map((r) => [r.id, r.label]),
   );
+  menu.value = "break-9";
+  menu.onchange();
+  assert.equal(locations.at(-1)[0].label, "Descanso 9");
   const last = expanded.site.rooms.find((r) => r.id === "meeting-17");
   menu.value = last.id;
   menu.onchange();
@@ -570,12 +573,12 @@ test("la cámara y la lista usan únicamente actores autorizados, incluso tras c
   await update({ ...floor, agentLimit: 100, rights: [] });
   assert.match(
     controls["#space-summary"].textContent,
-    /92 puestos libres.*17 salas de reunión/,
+    /92 puestos libres.*17 salas de reuni.*9 salas de descanso/,
   );
   await update(extended);
   assert.match(
     controls["#space-summary"].textContent,
-    /1 puesto libre · 2 salas de reunión/,
+    /1 puesto libre · 2 salas de reuni.*1 sala de descanso/,
   );
 });
 

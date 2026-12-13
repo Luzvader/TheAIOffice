@@ -819,7 +819,8 @@ test("la plantilla se conserva al editar, restaurar la base y restablecer la dec
   assert.ok(!("gender" in changed.agents[5]));
   assert.equal(changed.agents[14].name, "Sol");
   const svg = await call(reader, office + ".svg");
-  assert.match(svg, /8 estancias · 15 puestos/);
+  assert.match(svg, /9 estancias · 15 puestos/);
+  assert.match(svg, /2 salas de descanso/);
   assert.match(svg, /3 salas de reuniones/);
   assert.match(svg, /Líder · &lt;QA&gt;/);
   for (const invalid of [

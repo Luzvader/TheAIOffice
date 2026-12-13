@@ -67,6 +67,8 @@ export const staff = [
 ];
 
 export const dispenserX = 9.65;
+// En el plano por aforo la encimera completa queda al otro lado del umbral.
+export const counterInset = 0.46;
 const machine = [dispenserX - 0.485, 1.82];
 const sofa = [6.25, 2.6];
 const foot = [6.25, 3.28];
@@ -337,16 +339,22 @@ export function siteRoutes(site) {
     };
   }
   const cafePath = (points) => points.map(([x, z]) => [cafe.x + x - 7.6, z]);
+  const entrance = [door[0], door[1] + counterInset];
   const coffee = {
     place: "break",
     action: "coffee",
     angle: Math.PI - 0.687,
     sit: 0,
-    path: cafePath([[7.97, 0], door, machine]),
+    path: cafePath([
+      [7.97, 0],
+      entrance,
+      [machine[0], machine[1] + counterInset],
+    ]),
   };
   function lounge(id) {
-    const [x, z, angle] = cafeSeat(id);
-    const path = [[7.97, 0], door, [7.97, 3.43]];
+    // Dejar libre la zona donde se recoge la taza en la encimera retranqueada.
+    const [x, z, angle] = id === 6 ? [10.22, 2.71, -0.93] : cafeSeat(id);
+    const path = [[7.97, 0], entrance, [7.97, 3.43]];
     if (id <= 3 || id === 7) path.push([x, 3.43]);
     if (id === 5 || id === 6) path.push([9.16, 3.57]);
     if (id === 8) path.push([9.16, 4.56]);

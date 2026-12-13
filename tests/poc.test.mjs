@@ -1549,6 +1549,42 @@ test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible s
   assert.ok(!get("map-select").children.some((o) => o.value === "moon"));
   click("map-close");
 });
+test("las salas de descanso se pueden recorrer y desaparecen al reducir el máximo", async (t) => {
+  const camera = floorCamera();
+  const { get, click } = await textGuide(t, false, {
+    view: camera.view,
+    projects: true,
+  });
+  for (const limit of [13, 18, 24, 25, 100, 12]) {
+    click("staff-open");
+    const f = panelFields(get("staff-controls"));
+    f.limit.value = String(limit);
+    await f.save.onclick();
+    click("staff-done");
+    const n = Math.ceil(limit / 12);
+    const label = n + (n === 1 ? " sala" : " salas") + " de descanso";
+    assert.ok(get("map-open").getAttribute("aria-label").includes(label));
+    click("map-open");
+    assert.ok(get("map-summary").textContent.includes(label));
+    const picker = get("map-select");
+    const lounges = picker.children.filter((o) => o.value.startsWith("break"));
+    assert.equal(lounges.length, n);
+    const last = lounges.at(-1);
+    const zone = get("map-image").children[0].children.find(
+      (g) => g.getAttribute("data-zone") === last.value,
+    );
+    zone.onclick();
+    assert.equal(picker.value, last.value);
+    assert.match(get("map-detail").textContent, /descanso y café/);
+    click("map-view");
+    assert.equal(camera.room.id, n === 1 ? "break" : "break-" + n);
+    assert.equal(
+      get("room").textContent,
+      n === 1 ? "Descanso" : "Descanso " + n,
+    );
+  }
+});
+
 test("el plano sigue disponible sin WebGL y la visita no figura como puesto adicional", async (t) => {
   const { get, click, jump } = await textGuide(t, true);
   jump(4);
@@ -1582,6 +1618,10 @@ test("la ampliación del plano conserva la sala elegida y el texto permite local
   click("staff-done");
   click("map-open");
   const picker = get("map-select");
+  picker.value = "break-9";
+  picker.onchange();
+  assert.match(get("map-detail").textContent, /descanso y café/);
+  assert.equal(get("map-view").hidden, true);
   picker.value = "desks-17";
   picker.onchange();
   assert.match(get("map-detail").textContent, /Libres [0-9]+, [0-9]+/);
@@ -1739,14 +1779,25 @@ test("la guía automática espera la vuelta a la planta de origen con cien puest
   jump(4);
   assert.equal(get("staff-count").textContent, "1/100");
   click("auto");
-  advance(27);
-  assert.equal(get("floors").hidden, false);
-  assert.equal(get("trip-status").textContent, "Vuelta");
-  assert.equal(roster().length, 6);
-  advance(10);
-  assert.equal(get("floors").hidden, false);
-  assert.equal(get("staff-count").textContent, "1/100");
-  advance(10);
+  // El recorrido dura más cuanto más alejada esté la dirección del ascensor.
+  const phases = [];
+  let seconds = 0;
+  while (seconds < 75 && !get("floors").hidden) {
+    const phase = get("trip-status").textContent + " · " + roster().length;
+    if (phases.at(-1) !== phase) phases.push(phase);
+    if (roster().length === 1)
+      assert.equal(get("staff-count").textContent, "1/100");
+    advance(1);
+    seconds++;
+  }
+  assert.deepEqual(phases, [
+    "Ida · 1",
+    "Ida · 6",
+    "Entrega · 6",
+    "Vuelta · 6",
+    "Vuelta · 1",
+  ]);
+  assert.ok(seconds > 27 && seconds < 75);
   assert.equal(get("work").hidden, false);
 });
 

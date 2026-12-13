@@ -182,10 +182,12 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-@container (max-width:480px) {
+@container (max-width:640px) {
   #map-count {
     display: none;
   }
+}
+@container (max-width:480px) {
   #map-open {
     padding: 0 9px;
     gap: 5px;

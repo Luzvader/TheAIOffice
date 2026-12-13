@@ -1,7 +1,5 @@
-import { roomViews } from "./site.mjs";
+import { roomSummary, roomViews } from "./site.mjs";
 
-const meetingLabel = (n) =>
-  n + (n === 1 ? " sala de reuniones" : " salas de reuniones");
 const countLabel = (used, total) =>
   used +
   " de " +
@@ -200,7 +198,7 @@ export function officeMap(doc, { manual, in3D, focus, edit }) {
     manual();
     const { site, name, used } = plan;
     const rooms = roomViews(site);
-    const count = meetingLabel(site.meetings);
+    const count = roomSummary(site);
     $("map-title").textContent = name;
     $("map-summary").textContent = countLabel(used, site.limit) + " · " + count;
     select.replaceChildren(
@@ -276,11 +274,12 @@ export function officeMap(doc, { manual, in3D, focus, edit }) {
     },
     update(next) {
       plan = next;
-      const n = plan.site.meetings;
-      $("map-count").textContent = n + (n === 1 ? " sala" : " salas");
+      const { meetings, breaks } = plan.site;
+      $("map-count").textContent =
+        meetings + " de reunión · " + breaks + " de descanso";
       $("map-open").setAttribute(
         "aria-label",
-        "Plano · " + plan.name + " · " + meetingLabel(n),
+        "Plano · " + plan.name + " · " + roomSummary(plan.site),
       );
     },
     fallback() {
