@@ -53,7 +53,12 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
     active = rosters.get(key);
     active.floor = floor;
     active.changeable = interactive && story.id === "consulting";
-    active.name = floor < 0 ? story.label : "Suboficina de " + team.floor;
+    active.name =
+      floor < 0
+        ? story.id === "consulting"
+          ? "Sede central"
+          : story.label
+        : "Suboficina de " + team.floor;
     const { base, settings } = active;
     const people = extraStaff(base, settings);
     const count = String(base + people.length) + "/" + settings.agentLimit;

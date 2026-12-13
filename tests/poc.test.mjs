@@ -246,7 +246,7 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
 async function textGuide(
   t,
   reduced,
-  { available = true, view, projects = false } = {},
+  { available = true, view, projects = false, storage = new Map() } = {},
 ) {
   const { openGuide } = await import("../src/view/poc.mjs");
   const html = await readFile(
@@ -312,6 +312,10 @@ async function textGuide(
     keydown;
   const { story } = await server();
   const env = {
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, val) => storage.set(key, val),
+    },
     document: {
       getElementById: get,
       createElement: element,
@@ -342,6 +346,7 @@ async function textGuide(
         : Reflect.deleteProperty(globalThis, k),
     );
   }
+  get("poc").hidden = true;
   get("fallback").hidden = true;
   await openGuide(
     view ? async () => ({ stage: () => view }) : undefined,
@@ -1222,20 +1227,7 @@ test("la visita no consume plazas permanentes ni traslada a la plantilla entre p
 
 test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar los prompts y solo se restablecen con confirmación", async (t) => {
   const data = new Map();
-  const prop = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
-  Object.defineProperty(globalThis, "sessionStorage", {
-    configurable: true,
-    value: {
-      getItem: (key) => data.get(key) ?? null,
-      setItem: (key, val) => data.set(key, val),
-    },
-  });
-  t.after(() =>
-    prop
-      ? Object.defineProperty(globalThis, "sessionStorage", prop)
-      : Reflect.deleteProperty(globalThis, "sessionStorage"),
-  );
-  let ui = await textGuide(t, true, { projects: true });
+  let ui = await textGuide(t, true, { projects: true, storage: data });
   ui.get("project-prompt").value = "Encargo único";
   ui.click("staff-open");
   const fields = panelFields(ui.get("staff-controls"));
@@ -1247,7 +1239,7 @@ test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar lo
     agentLimit: 12,
     agentTeams: ["Datos", "Datos", "Datos"],
   });
-  ui = await textGuide(t, true, { projects: true });
+  ui = await textGuide(t, true, { projects: true, storage: data });
   assert.equal(ui.roster().length, 8);
   ui.click("staff-open");
   ui.click("staff-reset");
@@ -1258,7 +1250,7 @@ test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar lo
   ui.click("staff-clear");
   assert.equal(ui.roster().length, 5);
   data.set(Array.from(data.keys())[0], "{");
-  ui = await textGuide(t, true, { projects: true });
+  ui = await textGuide(t, true, { projects: true, storage: data });
   assert.equal(ui.get("staff-count").textContent, "5/12");
 });
 
@@ -1276,6 +1268,7 @@ test("la oficina confirma el traspaso solo con el borrador visible y respeta el 
     };
     const origin = "http://127.0.0.1:4174";
     const states = [];
+    let loading;
     const page = {
       location: new URL("/#draft=" + "b".repeat(48), origin),
       history: {
@@ -1291,6 +1284,8 @@ test("la oficina confirma el traspaso solo con el borrador visible y respeta el 
       BroadcastChannel: class {
         postMessage({ type, receiver, destination }) {
           if (type === "ready") {
+            loading = document.getElementById("poc").hidden;
+            document.getElementById("pause").onclick();
             queueMicrotask(() => {
               if (mode === "changed") {
                 document.getElementById("choose-soc").onclick();
@@ -1322,6 +1317,7 @@ test("la oficina confirma el traspaso solo con el borrador visible y respeta el 
       available: mode !== "unavailable",
       projects: true,
     });
+    if (mode !== "unavailable") assert.equal(loading, true);
     assert.deepEqual(states, mode === "success" ? [draft.prompt] : []);
     if (mode === "success") {
       assert.equal(get("project-prompt").value, draft.prompt);
@@ -1332,4 +1328,43 @@ test("la oficina confirma el traspaso solo con el borrador visible y respeta el 
       assert.equal(get("project-prompt").value, "Mi edición");
     if (mode === "unavailable") assert.equal(get("poc").hidden, true);
   }
+});
+
+test("una visita de Sistemas identifica la sede central al añadir personal en Dirección", async (t) => {
+  const { get, click, jump, roster } = await textGuide(t, true);
+  click("choose-consulting");
+  jump(2);
+  const controls = (name) =>
+    get("story-page").children[2].children.find((n) => n.className === name)
+      .children;
+  controls("departments")[1].onclick();
+  controls("stops")[1].onclick();
+  click("overview");
+  assert.equal(get("room").textContent, "Sede central");
+  click("staff-open");
+  assert.equal(get("staff-title").textContent, "Sede central");
+  const fields = panelFields(get("staff-controls"));
+  fields.team.value = "Compras";
+  await fields.add.onclick();
+  click("staff-done");
+  assert.equal(get("room").textContent, "Sede central");
+  assert.equal(get("staff-count").textContent, "8/12");
+  assert.equal(roster().length, 9);
+  controls("stops")[0].onclick();
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.equal(get("room").textContent, "Planta de Sistemas");
+  assert.ok(!roster().some((name) => name.includes("Compras")));
+});
+
+test("si se pierde la vista 3D, la lista deja de ofrecer botones sin destino", async (t) => {
+  const view = { configure() {}, location() {}, invalidate() {}, draw() {} };
+  const { get, advance } = await textGuide(t, false, { view });
+  const first = () => get("people").children[0].children[1];
+  assert.equal(typeof first().onclick, "function");
+  view.draw = () => {
+    throw Error("Fallo gráfico de prueba");
+  };
+  advance(0.3);
+  assert.equal(get("list").hidden, false);
+  assert.equal(first().onclick, undefined);
 });

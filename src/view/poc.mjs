@@ -62,6 +62,8 @@ async function start(data, loadStage, mode) {
     const paused = playback?.paused ?? reduced.matches;
     closePreview();
     story = next;
+    $("loading").hidden = true;
+    $("poc").hidden = false;
     if (globalThis.location?.hash !== "#" + story.id)
       globalThis.history?.replaceState(null, "", "#" + story.id);
     $("assistant-link").href = "/asistente#" + story.id;
@@ -166,12 +168,13 @@ async function start(data, loadStage, mode) {
   }
 
   // Rebuild geometry only if the set of actors or furniture changes.
-  let built;
+  let built,
+    members = [];
   function configure(all = false) {
     $("staff-back").hidden = !inspected;
     const extras = staffing.select(story, team, scene, interactive);
     $("scene").dataset.expanded = String(extras.length > 0);
-    const members = [...scene.staff, ...extras];
+    members = [...scene.staff, ...extras];
     const key = JSON.stringify([
       team.id,
       scene.mode,
@@ -193,6 +196,11 @@ async function start(data, loadStage, mode) {
       withView((stage) => stage.configure(options));
       built = key;
     }
+    renderRoster();
+    updateTrip();
+    overview(all);
+  }
+  function renderRoster() {
     $("people").replaceChildren(
       ...members.map((person) => {
         const row = document.createElement("li");
@@ -227,9 +235,6 @@ async function start(data, loadStage, mode) {
         return row;
       }),
     );
-
-    updateTrip();
-    overview(all);
   }
 
   function updateTrip() {
@@ -249,12 +254,14 @@ async function start(data, loadStage, mode) {
     const room = all ? rooms[0] : scene.room;
     $("room").textContent = scene.upper
       ? "Planta de " + team.floor
-      : follow
-        ? interactive
-          ? (team.location ?? follow.name)
-          : "Visita a Dirección"
-        : (team.location ??
-          (room.id === "all" ? "Planta principal" : room.label));
+      : story.id === "consulting" && scene.mode
+        ? "Sede central"
+        : follow
+          ? interactive
+            ? (team.location ?? follow.name)
+            : "Visita a Dirección"
+          : (team.location ??
+            (room.id === "all" ? "Planta principal" : room.label));
     withView((stage) => stage.location(room, follow));
     draw(0, true);
   }
@@ -279,6 +286,7 @@ async function start(data, loadStage, mode) {
   function fallback() {
     view = null;
     missing = true;
+    renderRoster();
     $("team-view").hidden = true;
     $("fallback").hidden = false;
     showList(true);
@@ -483,6 +491,7 @@ async function start(data, loadStage, mode) {
     },
   };
   function dispatch(command) {
+    if (!playback) return;
     if (!interactive || !project.command(command)) commands[command]();
     if (interactive) controls();
   }
@@ -491,6 +500,7 @@ async function start(data, loadStage, mode) {
   document.addEventListener("keydown", (event) => {
     const preview = $("preview-host");
     if (
+      !playback ||
       help.open ||
       chooser.open ||
       staffing.open ||
@@ -573,8 +583,6 @@ async function start(data, loadStage, mode) {
     frames.at(-1).filter((d) => d.state === "accepted").length +
     " de " +
     frames.at(-1).length;
-  $("loading").hidden = true;
-  $("poc").hidden = false;
   const receiving = interactive && isDraftLink();
   if (receiving) {
     // Acknowledge only after the actual input accepts the text. A manual
