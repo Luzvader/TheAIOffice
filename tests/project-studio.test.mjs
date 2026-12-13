@@ -655,3 +655,117 @@ test("el color de paredes local también se aplica al plano de proyecto", async 
   });
   assert.ok(walls > 0);
 });
+
+// El doble conserva la identidad del plano base y simula la respuesta de /office.
+function extended(teams, limit = 12, initial = make()) {
+  const plan = structuredClone(initial);
+  plan.agentLimit = limit;
+  plan.agentTeams = [...teams];
+  for (let i = plan.agents.length - 5; i < teams.length; i++) {
+    const leader = teams.indexOf(teams[i]) === i;
+    plan.agents.push({
+      id: "agent-" + i.toString(16).padStart(24, "0"),
+      desk: i + 6,
+      roomId: "annex",
+      role: leader ? "leader" : "specialist",
+      title: (leader ? "Líder · " : "Equipo · ") + teams[i],
+      name: "Agente " + (i + 6),
+      look: i % 8,
+      x: 4 + 8 * (i % 4),
+      y: plan.height + 4 + 8 * Math.floor(i / 4),
+    });
+  }
+  return plan;
+}
+
+test("un plano v1 conserva sus cinco puestos y utiliza el ala para los equipos intercalados", async () => {
+  const { projectLayout, projectStaff, projectActivity } = await import(
+    "../src/view/project.mjs"
+  );
+  const legacy = make();
+  delete legacy.agentLimit;
+  delete legacy.agentTeams;
+  const base = projectLayout(legacy);
+  const plan = extended([
+    "Web",
+    "QA",
+    "Web",
+    "QA",
+    "Web",
+    "Web",
+    "Dirección creativa",
+  ]);
+  Object.assign(plan.agents[7], { name: "Luz", look: 7, gender: "woman" });
+  const floor = projectLayout(plan);
+  assert.deepEqual(floor.seats, base.seats);
+  assert.deepEqual(floor.rooms, base.rooms);
+  const rows = [{ desk: 8, role: "specialist", state: "running", version: 2 }];
+  const staff = projectStaff(plan, rows);
+  assert.equal(staff.length, 12);
+  assert.deepEqual(
+    staff.slice(5).map((a) => a.group),
+    [0, 1, 0, 1, 0, 0, 6],
+  );
+  assert.deepEqual(
+    staff.map((a) => a.id),
+    [1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16],
+  );
+  const chosen = staff[7];
+  assert.equal(chosen.name, "Luz");
+  assert.equal(chosen.gender, "woman");
+  assert.equal(chosen.agentId, plan.agents[7].id);
+  assert.equal(chosen.look, 8);
+  assert.equal(chosen.state, "running");
+  const animation = projectActivity(floor);
+  animation.update(staff, true);
+  animation.step(0.1);
+  const { wingLayout, wingPose } = await import("../src/view/expansion.mjs");
+  const layout = wingLayout(staff);
+  for (const agent of staff.slice(5)) {
+    const pose = animation.pose(agent.id);
+    assert.deepEqual(pose, wingPose(layout, agent));
+    assert.ok(Number.isFinite(pose.x) && Number.isFinite(pose.z));
+  }
+  assert.throws(() => projectStaff(plan, [{ ...rows[0], role: "leader" }]));
+  const full = extended(Array(95).fill("QA"), 100);
+  const people = projectStaff(full, []);
+  assert.equal(people[99].desk, 100);
+  assert.equal(people[99].id, 104);
+  const all = projectActivity(projectLayout(full));
+  all.update(people);
+  assert.ok(Number.isFinite(all.pose(104).z));
+});
+
+test("el editor rechaza ampliaciones incoherentes, identidades repetidas y reducciones de plantilla", async () => {
+  const { projectLayout } = await import("../src/view/project.mjs");
+  const plan = extended(["Web", "Web"]);
+  assert.doesNotThrow(() => projectLayout(plan));
+  for (const bad of [
+    { desk: 8 },
+    { id: plan.agents[0].id },
+    { role: "leader" },
+    { title: "Equipo · QA" },
+    { roomId: "audit" },
+    { x: 1 },
+    { y: 0 },
+    { look: -1 },
+    { gender: "invalid" },
+    { name: "" },
+  ]) {
+    const next = structuredClone(plan);
+    Object.assign(next.agents[6], bad);
+    assert.throws(() => projectLayout(next));
+  }
+  for (const bad of [
+    { agentLimit: 6 },
+    { agentLimit: 101 },
+    { agentTeams: ["Web"] },
+    { agentTeams: ["Web", "\n"] },
+  ])
+    assert.throws(() => projectLayout({ ...plan, ...bad }));
+  assert.throws(() => projectLayout(extended(["Web"]), plan));
+  assert.throws(() => projectLayout(extended(["Web", "QA"]), plan));
+  const other = extended(["Web", "Web", "QA"]);
+  other.agents[5].id = "agent-" + "a".repeat(24);
+  assert.throws(() => projectLayout(other, plan));
+});
