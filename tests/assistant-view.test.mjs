@@ -76,7 +76,10 @@ async function setup({
   const { mountAssistant } = await import("../src/view/assistant.mjs");
   const html = await source("assistant.html");
   const els = new Map(
-    Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, element()]),
+    Array.from(html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g), ([tag, id]) => [
+      id,
+      { ...element(), hidden: /\shidden\b/.test(tag) },
+    ]),
   );
   const get = (id) => {
     assert.ok(els.has(id), id);
@@ -169,6 +172,40 @@ test("la guía enlaza al caso actual, sin cargar la memoria, y el asistente enla
     await source("assistant.mjs"),
     /innerHTML|localStorage|sessionStorage|document\.cookie/,
   );
+});
+
+test("oculta el formulario y la vuelta a la oficina hasta preparar el primer envío", async () => {
+  const html = await source("assistant.html");
+  const main = html.match(/<main\b[^>]*>[\s\S]*?<\/main>/)[0];
+  assert.match(main, /^<main\b[^>]*\shidden\b[^>]*>/);
+  assert.match(main, /id="request-form"[\s\S]*id="send"/);
+  assert.match(html, /id="loading" role="status">[^<]+</);
+  let first;
+  const { get, calls } = await setup({
+    hash: "#web",
+    beforeMount({ get }) {
+      assert.equal(get("guide").hidden, true);
+      assert.equal(get("loading").hidden, false);
+    },
+    duringMount({ get }) {
+      // The config request has not resolved yet.
+      assert.equal(get("loading").hidden, true);
+      assert.equal(get("assistant").hidden, false);
+      assert.equal(get("guide").hidden, false);
+      assert.equal(get("guide").href, "/#web");
+      assert.equal(get("case").value, "web");
+      assert.equal(get("send").disabled, false);
+      get("example").click();
+      first = get("request-form").onsubmit({ preventDefault() {} });
+    },
+  });
+  await first;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, "/assistant/config");
+  assert.equal(calls[1].url, "/assistant/run");
+  assert.equal(calls[1].body.caseId, "web");
+  assert.match(calls[1].body.prompt, /panadería/);
+  assert.equal(get("answer").textContent, success.text);
 });
 
 test("siete casos con ejemplos distintos y ejecución local sin credenciales ni historial", async () => {
@@ -1339,6 +1376,8 @@ test("si falta el módulo de transferencia, el asistente sigue disponible y los 
       hash,
       transfer: null,
     });
+    assert.equal(get("assistant").hidden, false);
+    assert.equal(get("guide").hidden, false);
     assert.doesNotMatch(page.location.hash, /access|draft/);
     if (hash.startsWith("#draft")) {
       assert.deepEqual(calls, []);
@@ -1447,6 +1486,7 @@ test("rechaza sin sustituir el trabajo si el texto o el contexto han cambiado an
         if (action === "beforeRole") get("role").value = "auditor";
       },
       duringMount({ get, page, events }) {
+        assert.equal(get("assistant").hidden, false);
         assert.equal(typeof deliver, "function");
         page.history.replaceState(null, "", "/asistente");
         if (["edit", "silent", "clear"].includes(action)) {

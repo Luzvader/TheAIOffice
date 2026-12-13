@@ -902,6 +902,11 @@ export async function mountAssistant({
       "draft-help",
       "La transferencia entre pestañas no está disponible. Puedes seguir usando el asistente y tu cuaderno.",
     );
+
+  // The local planner is ready before configuration or a draft arrives.
+  $("loading").hidden = true;
+  $("guide").hidden = false;
+  $("assistant").hidden = false;
   if (!receiving) return connect();
 
   const stamp = revision;
