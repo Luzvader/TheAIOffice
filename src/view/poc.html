@@ -7,6 +7,7 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/poc.css" />
     <link rel="stylesheet" href="/poc-web.css" />
+    <link rel="stylesheet" href="/staffing.css" />
     <link rel="stylesheet" href="/poc-run.css" />
     <link rel="stylesheet" href="/poc-deliveries.css" />
     <script type="module" src="/poc.mjs"></script>
@@ -140,15 +141,49 @@
             <svg aria-hidden="true"><use href="#i-map" /></svg
             ><span id="room">Planta principal</span>
           </div>
-          <button id="team-view" aria-pressed="false">
-            <svg aria-hidden="true"><use href="#i-agents" /></svg>Equipo
+          <button
+            id="staff-back"
+            hidden
+            title="Volver a la fase actual del proyecto"
+          >
+            Volver
           </button>
+          <div class="scene-actions">
+            <button
+              id="staff-open"
+              aria-haspopup="dialog"
+              aria-controls="staff-dialog"
+              title="Ampliar oficina y ajustar el límite de agentes"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 12h14M12 5v14" />
+              </svg>
+              <span class="staff-open-text">Ampliar</span>
+              <span id="staff-count">5/12</span>
+            </button>
+            <button
+              id="team-view"
+              aria-label="Equipo"
+              aria-pressed="false"
+              title="Ver el equipo y seleccionar agentes"
+            >
+              <svg aria-hidden="true"><use href="#i-agents" /></svg
+              ><span>Equipo</span>
+            </button>
+          </div>
         </div>
         <div id="world" aria-hidden="true">
           <canvas id="office"></canvas>
           <div id="bubbles"></div>
         </div>
-        <div class="roster" id="list" hidden>
+        <div
+          class="roster"
+          id="list"
+          role="region"
+          aria-label="Plantilla de la oficina"
+          tabindex="0"
+          hidden
+        >
           <p id="fallback" hidden>Vista de equipo · 3D no disponible</p>
           <ul id="people"></ul>
         </div>
@@ -555,6 +590,41 @@
       </section>
       <div id="announce" class="sr" role="status"></div>
     </main>
+    <dialog
+      id="staff-dialog"
+      aria-labelledby="staff-title"
+      aria-describedby="staff-info"
+    >
+      <div class="guide-head">
+        <span class="kicker">Plantilla de la oficina</span>
+        <button id="staff-close" aria-label="Cerrar plantilla">×</button>
+      </div>
+      <h2 id="staff-title">Planta principal</h2>
+      <label id="staff-selector" hidden
+        >Oficina o suboficina
+        <select id="staff-floor"></select>
+      </label>
+      <p id="staff-info">
+        Cada alta añade una mesa o amplía la de su equipo. Los nuevos agentes
+        quedan disponibles. El ejemplo conserva sus tareas.
+      </p>
+      <div id="staff-controls"></div>
+      <button id="staff-done" class="run-primary">
+        Ver oficina <svg aria-hidden="true"><use href="#i-arrow" /></svg>
+      </button>
+      <p id="staff-persistence"></p>
+      <button id="staff-reset" class="run-link">
+        Restablecer esta plantilla
+      </button>
+      <div id="staff-confirm" hidden>
+        <p>
+          ¿Quitar solo las altas de esta planta de la demo y volver al límite de
+          12?
+        </p>
+        <button id="staff-cancel">Cancelar</button>
+        <button id="staff-clear">Restablecer</button>
+      </div>
+    </dialog>
     <dialog id="run-record" aria-labelledby="record-heading">
       <div class="guide-head">
         <span class="kicker">Historial del proyecto</span>

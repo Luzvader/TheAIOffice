@@ -201,6 +201,7 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     "/poc-deliveries.css",
     "/poc-handoff.mjs",
     "/poc-run.mjs",
+    "/poc-staff.mjs",
     "/stage.mjs",
     "/expansion.mjs",
     "/staffing.mjs",
@@ -1217,4 +1218,46 @@ test("la visita no consume plazas permanentes ni traslada a la plantilla entre p
   assert.equal(get("staff-count").textContent, "8/12");
   assert.ok(!roster().some((title) => title.includes("Color")));
   assert.ok(roster().some((title) => title.includes("Soporte")));
+});
+
+test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar los prompts y solo se restablecen con confirmación", async (t) => {
+  const data = new Map();
+  const prop = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, val) => data.set(key, val),
+    },
+  });
+  t.after(() =>
+    prop
+      ? Object.defineProperty(globalThis, "sessionStorage", prop)
+      : Reflect.deleteProperty(globalThis, "sessionStorage"),
+  );
+  let ui = await textGuide(t, true, { projects: true });
+  ui.get("project-prompt").value = "Encargo único";
+  ui.click("staff-open");
+  const fields = panelFields(ui.get("staff-controls"));
+  fields.team.value = "Datos";
+  await fields.add.onclick();
+  ui.click("staff-done");
+  assert.equal(data.size, 1);
+  assert.deepEqual(JSON.parse(Array.from(data.values())[0]), {
+    agentLimit: 12,
+    agentTeams: ["Datos", "Datos", "Datos"],
+  });
+  ui = await textGuide(t, true, { projects: true });
+  assert.equal(ui.roster().length, 8);
+  ui.click("staff-open");
+  ui.click("staff-reset");
+  ui.click("staff-cancel");
+  ui.click("staff-clear");
+  assert.equal(ui.roster().length, 8);
+  ui.click("staff-reset");
+  ui.click("staff-clear");
+  assert.equal(ui.roster().length, 5);
+  data.set(Array.from(data.keys())[0], "{");
+  ui = await textGuide(t, true, { projects: true });
+  assert.equal(ui.get("staff-count").textContent, "5/12");
 });

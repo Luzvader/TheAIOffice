@@ -218,3 +218,5 @@ GEMINI.md
 !/src/view/staffing.mjs
 !/src/view/staffing-ui.mjs
 !/src/view/staffing.css
+
+!/src/view/poc-staff.mjs

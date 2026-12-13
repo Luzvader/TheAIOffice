@@ -7,6 +7,8 @@ import { cases } from "./poc-cases.mjs";
 import { renderExample, teamFor } from "./poc-lab.mjs";
 import { mountPreview } from "./poc-web.mjs";
 import { rooms } from "./day.mjs";
+import { wingLayout, wingPose } from "./expansion.mjs";
+import { demoStaffing, officeLevel } from "./poc-staff.mjs";
 import { subCEO } from "./visit.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -127,33 +129,89 @@ async function start(data, loadStage, mode, incoming) {
     }
   }
 
+  // A visit from the template picker is independent of the project clock.
+  // Store the current scene so returning never advances a decision or a trip.
+  let inspected;
+  const staffing = demoStaffing(document, {
+    manual,
+    refresh: () => configure(true),
+    visit: visitOffice,
+  });
+  function visitOffice(floor) {
+    const original = inspected ?? { team, scene };
+    if (officeLevel(story, original.team, original.scene) === floor) {
+      ({ team, scene } = original);
+      inspected = undefined;
+    } else {
+      inspected = original;
+      team = projectTeam(story, floor === -1 ? {} : { floor });
+      scene = shot(frames, { frame: 0, room: "all" }, 0, true, false, team);
+    }
+    configure(true);
+  }
+  $("staff-back").onclick = () => {
+    if (!inspected) return;
+    ({ team, scene } = inspected);
+    inspected = undefined;
+    configure();
+    $("staff-open").focus({ preventScroll: true });
+  };
+  function followAgent(person) {
+    if (!view || unmount || staffing.open) return;
+    manual();
+    if (list) showList(false);
+    $("room").textContent = person.name + " · " + person.title;
+    withView((stage) => stage.location(rooms[0], person));
+    draw(0, true);
+  }
+
   // Rebuild geometry only if the set of actors or furniture changes.
   let built;
-  function configure() {
-    const key = [team.id, scene.mode, scene.upper, alternate].join("/");
+  function configure(all = false) {
+    $("staff-back").hidden = !inspected;
+    const extras = staffing.select(story, team, scene, interactive);
+    $("scene").dataset.expanded = String(extras.length > 0);
+    const members = [...scene.staff, ...extras];
+    const key = JSON.stringify([
+      team.id,
+      scene.mode,
+      scene.upper,
+      alternate,
+      extras.map((p) => p.team),
+    ]);
     if (view && key !== built) {
+      const wing = wingLayout(members);
       const options = {
-        staff: scene.staff,
+        staff: members,
         mode: scene.mode,
         upper: scene.upper,
         style: scene.style,
-        sample: (person) => scene.sample(person),
+        sample: (person) =>
+          person.id >= 10 ? wingPose(wing, person) : scene.sample(person),
         cards: () => scene.cards(),
       };
       withView((stage) => stage.configure(options));
       built = key;
     }
     $("people").replaceChildren(
-      ...scene.staff.map((person) => {
+      ...members.map((person) => {
         const row = document.createElement("li");
         const badge = document.createElement("b");
         badge.textContent = person.name[0];
         badge.setAttribute("aria-hidden", "true");
-        const name = document.createElement("span");
+        const name = document.createElement(view ? "button" : "span");
+        if (view) {
+          name.className = "roster-agent";
+          name.title = "Ver en la oficina";
+          name.onclick = () => {
+            followAgent(person);
+            $("team-view").focus({ preventScroll: true });
+          };
+        }
         const visitor = person.id === subCEO.id;
         name.textContent = visitor ? "Sub-CEO de " + team.floor : person.title;
         if (interactive) {
-          const active = person.id === project.run?.current.actor;
+          const active = !inspected && person.id === project.run?.current.actor;
           row.dataset.speaker = String(active);
           name.textContent = person.name + " · " + person.title;
         }
@@ -162,14 +220,16 @@ async function start(data, loadStage, mode, incoming) {
           ? scene.upper
             ? "En planta"
             : "De visita"
-          : labels[person.state];
+          : person.id >= 10
+            ? "Disponible"
+            : labels[person.state];
         row.append(badge, name, status);
         return row;
       }),
     );
 
     updateTrip();
-    overview(false);
+    overview(all);
   }
 
   function updateTrip() {
@@ -178,7 +238,7 @@ async function start(data, loadStage, mode, incoming) {
       $("visit-state").textContent = scene.phase + " · " + team.floor;
   }
   function overview(all = true) {
-    const focus = interactive && project.run?.current;
+    const focus = interactive && !inspected && project.run?.current;
     const follow = all
       ? undefined
       : scene.mode
@@ -226,6 +286,7 @@ async function start(data, loadStage, mode, incoming) {
   }
 
   function showProjectScene(run) {
+    inspected = undefined;
     closePreview();
     alternate = false;
     $("list").classList.remove("lavender");
@@ -255,6 +316,7 @@ async function start(data, loadStage, mode, incoming) {
     unmount = mountDelivery($("delivery-host"), preview);
   }
   function loadScene() {
+    inspected = undefined;
     const current = chapters[playback.index];
     team = teamFor(story, current, example);
     const cue =
@@ -431,6 +493,7 @@ async function start(data, loadStage, mode, incoming) {
     if (
       help.open ||
       chooser.open ||
+      staffing.open ||
       $("run-record").open ||
       event.isComposing ||
       $("delivery-host").contains(event.target) ||
@@ -532,12 +595,7 @@ async function start(data, loadStage, mode, incoming) {
       fallback();
     else {
       const { stage } = await loadStage();
-      view = stage(
-        canvas,
-        $("bubbles"),
-        () => {},
-        () => {},
-      );
+      view = stage(canvas, $("bubbles"), followAgent, () => overview());
       configure();
       new ResizeObserver(() => draw(0, true)).observe(canvas);
     }
@@ -552,6 +610,7 @@ async function start(data, loadStage, mode, incoming) {
       !document.hidden &&
       !help.open &&
       !chooser.open &&
+      !staffing.open &&
       !$("run-record").open &&
       !playback.paused
     ) {
