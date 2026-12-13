@@ -77,7 +77,16 @@ export function startCluster() {
         run("pg_restore", ...socket, "-1", "-d", database, archive);
       }
       const pool = new Pool({ host, user, database, port: 5432 });
-      t.after(() => pool.end());
+      // pool.end() puede resolverse antes de que se cierren los sockets.
+      // Registrar cada cierre desde la conexión evita perder eventos tempranos.
+      const closures = [];
+      pool.on("connect", (client) => {
+        closures.push(new Promise((resolve) => client.once("end", resolve)));
+      });
+      t.after(async () => {
+        await pool.end();
+        await Promise.all(closures);
+      });
       return pool;
     },
   };

@@ -83,8 +83,8 @@ export function createSessions(
   workspaceId: string,
   provider: Provider,
 ) {
-  async function checkRole(userId: string, mfa: boolean) {
-    const signal = AbortSignal.timeout(2000);
+  async function checkRole(userId: string, mfa: boolean, timeout = 2000) {
+    const signal = AbortSignal.timeout(timeout);
     const value = await Promise.race([
       provider.resolveRole(workspaceId, userId, signal),
       once(signal, "abort"),
@@ -92,6 +92,7 @@ export function createSessions(
     signal.throwIfAborted();
     const current = role.parse(value);
     if (current === "admin" && mfa !== true) throw new Error("DENIED");
+    return current;
   }
 
   async function login(code: string, ttl: number, previous?: string) {
@@ -133,7 +134,12 @@ export function createSessions(
   async function authorized<T>(
     token: string,
     project: string | null,
-    work: (db: PoolClient, scope: string[]) => Promise<T>,
+    work: (
+      db: PoolClient,
+      scope: [string, string, string, string],
+      profile: z.infer<typeof role>,
+      verifyRole: () => Promise<void>,
+    ) => Promise<T>,
     publish?: (result: T, revision: string) => void,
   ) {
     const digest = hash(token);
@@ -146,7 +152,7 @@ export function createSessions(
     );
     if (!session) throw new Error("DENIED");
     const { user_id: user, mfa } = session;
-    await checkRole(user, mfa);
+    const currentRole = await checkRole(user, mfa);
 
     return transaction(pool, async (db) => {
       const locked = await db.query(
@@ -165,7 +171,17 @@ export function createSessions(
         if (!membership.rowCount) throw new Error("DENIED");
         revision = membership.rows[0].revision;
       }
-      const result = await work(db, [workspaceId, project ?? "", user, digest]);
+      const result = await work(
+        db,
+        [workspaceId, project ?? "", user, digest],
+        currentRole,
+        async () => {
+          // Solo para confirmar cambios privilegiados tras una espera en SQL.
+          // Acotar la espera del proveedor mientras se retiene la conexión.
+          if ((await checkRole(user, mfa, 250)) !== currentRole)
+            throw new Error("DENIED");
+        },
+      );
       // Una espera de SQL puede haber agotado el plazo. Antes de publicar o
       // confirmar, descartar lecturas caducadas y revertir posibles escrituras.
       const current = await db.query(
@@ -252,5 +268,5 @@ export function createSessions(
     );
   }
 
-  return { login, logout, check, list, read, write, publish };
+  return { login, logout, check, list, read, write, publish, authorized };
 }

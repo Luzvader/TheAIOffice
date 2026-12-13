@@ -1,19 +1,40 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 
+// Los adaptadores pueden unirse a la misma operación de servidor. Solo el
+// propietario abre y confirma la transacción. El contexto caduca al terminar.
+const connection = Symbol("transaction");
+type Context = { [connection]: PoolClient };
+export type Database = Pool | Context;
+const active = new WeakMap<PoolClient, Context>();
+
+export function currentTransaction(db: PoolClient) {
+  const context = active.get(db);
+  if (!context) throw new Error("TRANSACTION_REQUIRED");
+  return context;
+}
+
 export async function transaction<T>(
-  pool: Pool,
+  pool: Database,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
+  if (connection in pool) {
+    const db = pool[connection];
+    if (active.get(db) !== pool) throw new Error("TRANSACTION_REQUIRED");
+    return work(db);
+  }
   const client = await pool.connect();
   let finished = false;
   try {
     await client.query("BEGIN");
+    active.set(client, { [connection]: client });
     const result = await work(client);
+    active.delete(client);
     await client.query("COMMIT");
     finished = true;
     return result;
   } catch (error) {
+    active.delete(client);
     await client.query("ROLLBACK");
     finished = true;
     throw error;
