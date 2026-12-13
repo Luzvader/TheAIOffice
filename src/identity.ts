@@ -71,9 +71,14 @@ export function createIdentityHandler(pool: Pool, config: Config) {
     project: string,
     run: string,
   ) {
+    // La versión de la fila solo se compara durante esta conexión.
+    // Una baja y realta entre sondeos también obliga a volver a suscribirse.
+    let membership: string | undefined;
     let last: string | undefined;
     while (!res.destroyed) {
-      await sessions.publish(token, project, run, (snapshot) => {
+      await sessions.publish(token, project, run, (snapshot, revision) => {
+        membership ??= revision;
+        if (membership !== revision) throw new Error("DENIED");
         if (snapshot === last || res.destroyed) return;
         if (!res.headersSent)
           res.writeHead(200, { "Content-Type": "text/event-stream" });

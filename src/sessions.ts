@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId } from "./access.ts";
+import { sceneDesk } from "./postgres.ts";
 import { migrateModule, transaction } from "./migrations.ts";
 
 export function migrateIdentity(pool: Pool) {
@@ -61,6 +62,7 @@ const identity = z.strictObject({
   userId: accessId,
   mfa: z.boolean(),
 });
+const scene = z.array(sceneDesk);
 const role = z.enum(["admin", "manager", "member"]);
 const owner = `workspace_id = $1 AND project_id = $2 AND user_id = $3
                AND session_hash = $4`;
@@ -119,7 +121,11 @@ export function createSessions(
   function authorized<T>(
     token: string,
     project: string | null,
-    work: (db: PoolClient, scope: string[]) => Promise<T>,
+    work: (
+      db: PoolClient,
+      scope: string[],
+      revision: string | null,
+    ) => Promise<T>,
   ) {
     return transaction(pool, async (db) => {
       const digest = hash(token);
@@ -131,13 +137,15 @@ export function createSessions(
       );
       if (!session) throw new Error("DENIED");
       const user = session.user_id;
+      let revision: string | null = null;
       if (project !== null) {
         const membership = await db.query(
-          `SELECT 1 FROM office.members
+          `SELECT xmin::text AS revision FROM office.members
            WHERE workspace_id = $1 AND project_id = $2 AND user_id = $3 AND active FOR SHARE`,
           [workspaceId, project, user],
         );
         if (!membership.rowCount) throw new Error("DENIED");
+        revision = membership.rows[0].revision;
       }
       await checkRole(user, session.mfa);
       // El bloqueo de afiliación o el proveedor pueden haber consumido el plazo.
@@ -146,7 +154,7 @@ export function createSessions(
         [workspaceId, digest],
       );
       if (!current.rowCount) throw new Error("DENIED");
-      return work(db, [workspaceId, project ?? "", user, digest]);
+      return work(db, [workspaceId, project ?? "", user, digest], revision);
     });
   }
 
@@ -204,16 +212,17 @@ export function createSessions(
     token: string,
     project: string,
     run: string,
-    send: (snapshot: string) => void,
+    send: (snapshot: string, revision: string) => void,
   ) {
-    return authorized(token, project, async (db) => {
+    return authorized(token, project, async (db, _scope, revision) => {
+      if (!revision) throw new Error("DENIED");
       const { rows } = await db.query(
         `SELECT desk, role, state, version
          FROM office.tasks JOIN office.events USING (workspace_id,project_id,correlation_id,task_id,version)
          WHERE workspace_id = $1 AND project_id = $2 AND correlation_id = $3 ORDER BY desk`,
         [workspaceId, project, run],
       );
-      send(JSON.stringify(rows));
+      send(JSON.stringify(scene.parse(rows)), revision);
     });
   }
 
