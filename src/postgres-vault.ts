@@ -34,7 +34,9 @@ const claims = z.strictObject({
   authenticatedAt: z.int().positive(),
 });
 const entryId = z.uuidv4().toLowerCase();
-const validSession = `workspace_id=$1 AND session_hash=$2 AND NOT revoked AND expires_at>clock_timestamp()`;
+const sessionKey = "workspace_id=$1 AND session_hash=$2";
+const activeSession = "NOT revoked AND expires_at>clock_timestamp()";
+const validSession = sessionKey + " AND " + activeSession;
 type Read = "list" | "reveal";
 type Proof = { message: string; signature: Buffer };
 type Request = {
@@ -213,11 +215,12 @@ export function createPostgresVault(pool: Pool, config: Config) {
       const {
         rows: [session],
       } = await pool.query(
-        `SELECT user_id,mfa FROM office.web_sessions WHERE ${validSession}`,
+        `SELECT user_id,mfa,${activeSession} AS active FROM office.web_sessions WHERE ${sessionKey}`,
         key,
       );
       requireAccess(session);
       userId = accessId.parse(session.user_id);
+      requireAccess(session.active === true);
       const actor = authorize({
         userId,
         digest,
