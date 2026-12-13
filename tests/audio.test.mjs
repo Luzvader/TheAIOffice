@@ -14,8 +14,9 @@ test("la oficina sirve el mezclador, los instrumentos y los controles independie
     "music-style",
   ])
     assert.ok(page.includes('id="' + id + '"'), id);
-  for (const name of ["audio", "sounds", "score"])
+  for (const name of ["audio-panel", "audio", "sounds", "score"])
     assert.ok(asset("/" + name + ".mjs"), name);
+  assert.ok(asset("/audio.css"));
   assert.equal(asset("/audio.wav"), undefined);
 });
 
@@ -125,12 +126,23 @@ function rig() {
     async resume() {
       this.state = "running";
     },
+    async close() {
+      this.state = "closed";
+    },
     async suspend() {
       this.state = "suspended";
     },
     createGain() {
       return {
         gain: gain(),
+        connect(to) {
+          this.to = to;
+        },
+      };
+    },
+    createStereoPanner() {
+      return {
+        pan: gain(),
         connect(to) {
           this.to = to;
         },
@@ -179,7 +191,7 @@ test("un reloj compartido, sin arranque automático, solapes de estilo ni sonido
   const { ctx, clock, sources, timers, step } = rig();
   let created = 0,
     scene = { type: 1 };
-  const mix = soundtrack(
+  const { mix } = soundtrack(
     () => scene,
     assert.fail,
     () => {
@@ -244,7 +256,7 @@ test("un contexto no disponible o bloqueado deja la oficina en silencio", async 
     ctx.resume = async () => {
       throw new Error();
     };
-    const mix = soundtrack(
+    const { mix } = soundtrack(
       () => ({}),
       () => errors++,
       () => {
@@ -258,4 +270,88 @@ test("un contexto no disponible o bloqueado deja la oficina en silencio", async 
     assert.equal(errors, 1);
     assert.equal(timers.size, 0);
   }
+});
+
+test("la pérdida de la escena detiene el reloj incluso después de arrancar", async () => {
+  const { soundtrack } = await import("../src/view/audio.mjs");
+  const { ctx, clock, timers, step } = rig();
+  let errors = 0,
+    available = true;
+  const { mix } = soundtrack(
+    () => {
+      if (!available) throw new Error();
+      return { talk: 1 };
+    },
+    () => errors++,
+    () => ctx,
+    clock,
+  );
+  mix({ music: 0, effects: 0.4 });
+  available = false;
+  step(0.2);
+  assert.equal(errors, 1);
+  assert.equal(timers.size, 0);
+});
+
+test("se puede recuperar un contexto interrumpido sin duplicar la música", async () => {
+  const { soundtrack } = await import("../src/view/audio.mjs");
+  const { ctx, clock, timers, sources } = rig();
+  const { mix } = soundtrack(
+    () => ({}),
+    assert.fail,
+    () => ctx,
+    clock,
+  );
+  mix({ style: "standard", music: 0.3, effects: 0 });
+  const count = sources.length;
+  ctx.state = "interrupted";
+  mix({ style: "standard", music: 0.6, effects: 0 });
+  assert.equal(ctx.state, "running");
+  assert.equal(sources.length, count);
+  assert.equal(timers.size, 1);
+});
+
+test("desmontar cancela el reloj y cierra el contexto sin reactivarlo", async () => {
+  const { soundtrack } = await import("../src/view/audio.mjs");
+  const { ctx, clock, sources, timers, step } = rig();
+  let closed = 0;
+  ctx.close = async () => {
+    closed++;
+    ctx.state = "closed";
+  };
+  const player = soundtrack(
+    () => ({ type: 1 }),
+    assert.fail,
+    () => ctx,
+    clock,
+  );
+  const options = { music: 0.3, style: "lofi", effects: 0.4 };
+  const { mix } = player;
+  mix(options);
+  const count = sources.length;
+  player.dispose();
+  player.dispose();
+  mix(options);
+  step(10);
+  assert.equal(timers.size, 0);
+  assert.equal(closed, 1);
+  assert.equal(ctx.state, "closed");
+  assert.equal(sources.length, count);
+});
+
+test("las voces se alternan con separación estéreo suave", async () => {
+  const { soundtrack } = await import("../src/view/audio.mjs");
+  const { ctx, clock, sources, step } = rig();
+  const player = soundtrack(
+    () => ({ talk: 1 }),
+    assert.fail,
+    () => ctx,
+    clock,
+  );
+  player.mix({ effects: 0.5, music: 0 });
+  step(2);
+  const pans = sources.map((s) => s.to.to.pan?.value);
+  assert.ok(pans[0] < 0 && pans[1] > 0);
+  assert.ok(pans.every((p) => Math.abs(p) < 0.4));
+  player.dispose();
 });

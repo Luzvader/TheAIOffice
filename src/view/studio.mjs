@@ -1,3 +1,4 @@
+import { mountAudio } from "./audio-panel.mjs";
 import { rooms, staff, sample, period, chapters } from "./day.mjs";
 
 const actions = {
@@ -58,6 +59,14 @@ export async function studio(project, labels) {
       }
     }
   }
+  const audio = mountAudio(
+    $("studio"),
+    () => ({
+      poses: staff.map((person) => sample(person, time)),
+      focus: selected ? sample(selected, time).place : current.id,
+    }),
+    () => menu(false),
+  );
   let next;
   function setNext() {
     const chapter = chapters.find((c) => c.time > time) ?? chapters[0];
@@ -77,6 +86,7 @@ export async function studio(project, labels) {
     setNext();
     icon($("pause"), stopped ? "play" : "pause");
     label($("pause"), stopped ? "Reproducir" : "Pausar");
+    audio.update({ active: project.online(), paused });
     const rate = String(speeds[speed]).replace(".", ",") + "×";
     $("tempo").querySelector("span").textContent = rate;
     label($("tempo"), "Cambiar velocidad · " + rate);
@@ -157,6 +167,7 @@ export async function studio(project, labels) {
   }
   function portal() {
     cancelAnimationFrame(frame);
+    audio.update({ active: false });
     $("studio").hidden = true;
     $("project").hidden = false;
     $("back").focus();
