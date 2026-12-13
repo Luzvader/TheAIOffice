@@ -439,7 +439,11 @@ test("el código debe seguir vigente cuando se obtiene el bloqueo", async (t) =>
     );
     await lock.query("BEGIN");
     await lock.query("SELECT 1 FROM office.host_codes FOR UPDATE");
-    const exchange = localProfiles(pool).exchange(token);
+    // El otro cliente puede recibir DENIED antes de que este reciba el COMMIT.
+    const denied = assert.rejects(
+      localProfiles(pool).exchange(token),
+      /DENIED/,
+    );
     const signal = AbortSignal.timeout(5000);
     for (;;) {
       signal.throwIfAborted();
@@ -452,7 +456,7 @@ test("el código debe seguir vigente cuando se obtiene el bloqueo", async (t) =>
       "SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))) FROM office.host_codes",
     );
     await lock.query("COMMIT");
-    await assert.rejects(exchange, /DENIED/);
+    await denied;
   } finally {
     lock.release(true);
   }

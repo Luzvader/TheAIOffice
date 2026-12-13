@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { planWork } from "../src/office.ts";
+import { planWork, policySchema } from "../src/office.ts";
 
 function fixture(name) {
   return JSON.parse(
@@ -19,6 +19,92 @@ function simulate(change = () => {}, actor = "ines") {
   change(plan.tasks, policy, plan);
   return planWork(policy, actor, plan);
 }
+
+function planWithSeats(count, options = {}) {
+  return simulate((tasks, policy) => {
+    Object.assign(policy, options);
+    const audit = tasks[4];
+    tasks.splice(count);
+    while (tasks.length < count) {
+      tasks.push({
+        ...audit,
+        id: "audit-" + tasks.length,
+        tokens: 1,
+        limit: 1,
+      });
+    }
+  });
+}
+
+test("doce puestos por defecto incluyen dirección, líderes y auditoría", () => {
+  assert.equal(policySchema.parse(fixture("project")).agentLimit, 12);
+  const full = planWithSeats(12);
+  assert.deepEqual(full.scene.slice(0, 5), simulate().scene);
+  assert.equal(full.scene.at(-1).desk, 12);
+  assert.throws(() => planWithSeats(13), /AGENT_LIMIT/);
+});
+
+test("el máximo de la oficina no genera puestos y admite de uno a cien", () => {
+  assert.equal(planWithSeats(1, { agentLimit: 1 }).scene.length, 1);
+  assert.equal(planWithSeats(5, { agentLimit: 100 }).scene.length, 5);
+  for (const limit of [5, 13, 100]) {
+    assert.equal(
+      planWithSeats(limit, { agentLimit: limit }).assignments.length,
+      limit,
+    );
+    assert.throws(
+      () => planWithSeats(limit + 1, { agentLimit: limit }),
+      /AGENT_LIMIT/,
+    );
+  }
+  assert.throws(
+    () => planWithSeats(5, { agentLimit: 4, tokenLimit: 1 }),
+    /AGENT_LIMIT/,
+  );
+});
+
+test("se comprueba el ámbito y el número de plazas antes de recorrer un plan excesivo", () => {
+  const policy = { ...fixture("project"), agentLimit: 100 };
+  const proposal = fixture("plan");
+  let reads = 0;
+  const sample = proposal.tasks[4];
+  while (proposal.tasks.length < 101) {
+    proposal.tasks.push({
+      ...sample,
+      id: "audit-" + proposal.tasks.length,
+      get goal() {
+        reads++;
+        return sample.goal;
+      },
+    });
+  }
+  assert.throws(() => planWork(policy, "eva", proposal), /FORBIDDEN/);
+  assert.throws(() => planWork(policy, "ines", proposal), /AGENT_LIMIT/);
+  assert.equal(reads, 0);
+});
+
+test("solo la política del servidor puede fijar un máximo entero válido", () => {
+  for (const agentLimit of [0, -1, 101, 2.5, "12", true, null, NaN, Infinity])
+    assert.throws(() => planWithSeats(5, { agentLimit }), /INVALID_POLICY/);
+  assert.throws(
+    () => planWithSeats(5, { agentTeams: ["QA"] }),
+    /INVALID_POLICY/,
+  );
+  assert.throws(
+    () =>
+      simulate((_, __, plan) => {
+        plan.agentLimit = 100;
+      }),
+    /INVALID_PLAN/,
+  );
+  assert.throws(
+    () =>
+      simulate((_, policy) => {
+        policy.agentLimit = 1;
+      }, "eva"),
+    /FORBIDDEN/,
+  );
+});
 
 test("el CEO reparte cinco encargos sin contar dos veces el presupuesto", () => {
   const result = simulate();

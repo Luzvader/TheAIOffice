@@ -11,6 +11,12 @@ import { activity, cast } from "./activity.mjs";
 import { runPath, subscribe, watchFloors } from "./link.mjs";
 import { settings, floorName } from "./settings.mjs";
 import { visit, subCEO } from "./visit.mjs";
+import {
+  DEFAULT_AGENT_LIMIT,
+  MAX_AGENT_LIMIT,
+  extraStaff,
+} from "./staffing.mjs";
+import { hrAppearance, officeLayout, roomViews, seatFor } from "./site.mjs";
 import { mountAudio } from "./audio-panel.mjs";
 
 const actions = {
@@ -41,6 +47,58 @@ function caption(tag, text) {
   return element;
 }
 
+// Las claves de cada solicitud siguen en el flujo. Para el reparto se
+// elige una gestión abierta y se indica cuántas atiende el residente.
+function eventRoster(rows) {
+  const pending = rows.filter(
+    (p) =>
+      p.role === "hr" && !["accepted", "failed", "cancelled"].includes(p.state),
+  );
+  const attending = pending.sort((a, b) => a.desk - b.desk)[0];
+  const people = cast(rows.filter((p) => p.role !== "hr"));
+  if (attending) {
+    people.push({
+      ...attending,
+      ...hrAppearance,
+      name: "Puesto " + attending.desk,
+      title: "RRHH",
+      requests: pending.length,
+    });
+    people.sort((a, b) => a.desk - b.desk);
+  }
+  return people;
+}
+
+// Los números de una ejecución son claves de evento. Solo la copia visual
+// necesita plazas consecutivas si algún número no cabe en la planta.
+function eventActors(roster, site) {
+  const people = roster.slice(0, MAX_AGENT_LIMIT);
+  const free = new Set(site.seats.map((s) => s.desk));
+  const places = new Map();
+  const ceo = people.find((p) => p.id === 1);
+  if (ceo) {
+    places.set(ceo, 1);
+    free.delete(1);
+  }
+  for (const p of people) {
+    if (p.role === "hr") places.set(p, site.hrSeat.desk);
+    else if (p !== ceo && free.delete(p.desk)) places.set(p, p.desk);
+  }
+  return people.map((p) => {
+    const desk =
+      places.get(p) ?? (free.has(p.id) ? p.id : free.values().next().value);
+    free.delete(desk);
+    return { ...p, eventDesk: p.desk, desk };
+  });
+}
+
+// Los perfiles y el estado de cada puesto se consultan solo en Studio.
+function avatar({ id, desk, look, color, group, role, room }) {
+  const visual = { id, desk, look, color, group, role };
+  if (room === "sun" || room === "moon") visual.room = room;
+  return visual;
+}
+
 export async function studio(project, labels, adapters = {}) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const speeds = [1, 1.5, 2, 0.5];
@@ -69,14 +127,20 @@ export async function studio(project, labels, adapters = {}) {
     status = live ? "Conectando" : "Simulación",
     roster = [],
     staff = [],
+    avatars = [],
     guests = [],
     main,
+    site,
+    mainSite,
+    actors = [],
     guided;
+  const sites = new Map();
   let trip = null,
     visitor,
     floor,
     phase,
     noGPU = false,
+    sceneReady = false,
     stopEvents,
     stopFloors;
   let portalActivity = false;
@@ -120,6 +184,7 @@ export async function studio(project, labels, adapters = {}) {
     audio.update({
       active:
         online() &&
+        sceneReady &&
         !noGPU &&
         !$("studio").hidden &&
         (!followsFloors || authorized.includes(floor)),
@@ -137,16 +202,19 @@ export async function studio(project, labels, adapters = {}) {
     if (person.id === 9)
       return (
         visitor ?? {
-          x: -7.6,
-          z: -4.95,
-          angle: 0,
+          x: site.seats[0].x,
+          z: site.seats[0].z,
+          angle: site.seats[0].angle,
           action: "stand",
           place: "ceo",
           sit: 1,
         }
       );
-    if (tasks() && !(trip && person.id === 1 && !person.desk))
-      return main.pose(person.id);
+    if (tasks()) return main.pose(person.id);
+    if (person.id >= 10) {
+      const { x, z, angle, roomId } = seatFor(site, person);
+      return { x, z, angle, place: roomId, action: "stand", sit: 1 };
+    }
     if (trip && person.id === 1)
       return {
         ...guided(person, 14),
@@ -155,12 +223,12 @@ export async function studio(project, labels, adapters = {}) {
     return guided(person, trip ? 53.4 : t);
   }
   function cards() {
-    if (visitor?.card)
+    if (visitor?.card && staff.some((p) => p.id === 1))
       return [
         {
+          from: 1,
           to: 9,
           progress: visitor.card,
-          sender: { x: -7.6, z: -4.95 },
           recipient: visitor,
         },
       ];
@@ -169,8 +237,7 @@ export async function studio(project, labels, adapters = {}) {
   }
   function renderDetails() {
     if (!floor)
-      for (const p of roster) {
-        if (p.id) continue;
+      for (const p of roster.slice(MAX_AGENT_LIMIT)) {
         const line = list.get("desk-" + p.desk);
         const text = [p.name, p.title, labels[p.state]].join(" · ");
         if (line.textContent !== text) line.textContent = text;
@@ -197,44 +264,97 @@ export async function studio(project, labels, adapters = {}) {
       }
     }
   }
+  function layoutFor(level) {
+    const seed = plan?.id ?? (scope || "example");
+    const limit = plan
+      ? (plan.agentLimit ?? DEFAULT_AGENT_LIMIT)
+      : tasks()
+        ? Math.min(
+            MAX_AGENT_LIMIT,
+            Math.max(
+              DEFAULT_AGENT_LIMIT,
+              level ? 0 : roster.filter((p) => p.role !== "hr").length,
+            ),
+          )
+        : options.staffing(level).agentLimit;
+    const cached = sites.get(level);
+    if (cached?.seed === seed && cached.site.limit === limit)
+      return cached.site;
+    const layout = officeLayout(seed, limit, level);
+    sites.set(level, { seed, site: layout });
+    return layout;
+  }
+  function visitRoute(level, mode) {
+    return (adapters.visit ?? visit)(level, mode, {
+      main: layoutFor(0),
+      upper: layoutFor(level),
+    });
+  }
   function configure(rebuild = true) {
     poses = [];
+    const previousFloor = floor;
+    const ground = layoutFor(0);
+    if (trip && ground !== mainSite) {
+      trip.route = visitRoute(trip.level, trip.mode);
+      visitor = trip.route.at(trip.t);
+    }
     floor = visitor?.floor ?? options.active();
-    options.displayFloor(floor);
+    const nextSite = layoutFor(floor);
+    if (site !== nextSite) {
+      site = nextSite;
+      rooms = roomViews(site);
+      current = rooms.find((room) => room.id === current.id) ?? rooms[0];
+      navigation();
+    }
+    options.displayFloor(floor, !tasks() && !trip);
     const style = options.style(floor);
-    guided = day(style);
-    if (rebuild) {
+    if (!tasks()) guided = (adapters.day ?? day)(style, site);
+    if (rebuild || ground !== mainSite) {
+      mainSite = ground;
+      actors = floorPlan ? roster : eventActors(roster, ground);
       main = floorPlan
-        ? projectActivity(floorPlan)
-        : activity(options.style(0));
-      main.update(roster, true, !!trip);
+        ? projectActivity(ground)
+        : (adapters.activity ?? activity)(options.style(0), ground);
+      main.update(actors, true, !!trip);
     }
     const lead = { ...subCEO, title: floorName(trip?.level ?? floor) };
     staff = floor
       ? [lead, ...(tasks() ? [] : demo.slice(1))]
-      : [
-          ...(tasks() ? roster.filter((p) => p.id) : demo),
-          ...(trip ? [lead] : []),
-        ];
-    // A project may delegate before the selected run has published a CEO desk.
-    if (!floor && trip && !staff.some((p) => p.id === 1))
-      staff.unshift({ ...demo[0], name: "CEO", title: "Dirección principal" });
-    view.configure({
-      staff,
-      sample,
-      cards,
-      style: floorPlan ? { ...style, project: floorPlan } : style,
-      mode: trip?.mode ?? options.connection(),
-      upper: floor > 0,
-    });
+      : [...(tasks() ? actors : demo), ...(trip ? [lead] : [])];
+    if (!tasks()) staff.push(...extraStaff(8, options.staffing(floor)));
+    const visible = staff.map(avatar);
+    avatars = visible;
+    const people = new Map(staff.map((person) => [person.id, person]));
+    try {
+      view.configure({
+        site,
+        staff: visible,
+        sample: ({ id }, t) => {
+          const person = people.get(id);
+          return !noGPU && avatars === visible && person
+            ? sample(person, t)
+            : null;
+        },
+        cards: () => (!noGPU && avatars === visible ? cards() : []),
+        style: floorPlan ? { ...style, project: floorPlan } : style,
+        mode: trip?.mode ?? options.connection(),
+        upper: floor > 0,
+      });
+    } catch {
+      fallback();
+    }
     const previousPerson = selected;
     const retained =
+      previousFloor === floor &&
       !trip &&
-      previousPerson?.desk &&
-      staff.find(
-        (person) =>
-          person.desk === previousPerson.desk &&
-          person.role === previousPerson.role,
+      previousPerson &&
+      staff.find((person) =>
+        previousPerson.eventDesk !== undefined
+          ? person.eventDesk === previousPerson.eventDesk &&
+            person.role === previousPerson.role
+          : person.id === previousPerson.id &&
+            person.desk === previousPerson.desk &&
+            person.role === previousPerson.role,
       );
     selected = null;
     members();
@@ -254,7 +374,7 @@ export async function studio(project, labels, adapters = {}) {
       return;
     }
     options.close();
-    const route = visit(level, options.connection());
+    const route = visitRoute(level, options.connection());
     trip = {
       level,
       mode: options.connection(),
@@ -265,7 +385,7 @@ export async function studio(project, labels, adapters = {}) {
     visitor = route.at(trip.t);
     phase = "";
     $("journey").hidden = false;
-    main.update(roster, paused, true);
+    main.update(actors, paused, true);
     configure(false);
     travel(0);
   }
@@ -273,7 +393,7 @@ export async function studio(project, labels, adapters = {}) {
     visitor = trip = null;
     $("journey").hidden = true;
     $("journey-label").textContent = "";
-    main.update(roster, paused);
+    main.update(actors, paused);
     configure(false);
     if (guests.length) invite(guests.shift());
   }
@@ -365,15 +485,20 @@ export async function studio(project, labels, adapters = {}) {
       renderDetails();
       if (manual) $("unfollow").focus({ preventScroll: true });
     }
-    for (const button of $("rooms").children)
-      button.setAttribute(
-        "aria-pressed",
-        String(!person && button.dataset.room === room.id),
-      );
-    view.location(room, person);
+    for (const button of $("rooms").children) {
+      const active = !person && button.dataset.room === room.id;
+      button.setAttribute("aria-pressed", String(active));
+      if (active)
+        button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+    view.location(
+      room,
+      person ? avatars.find((p) => p.id === person.id) : null,
+    );
   }
-  function follow(person) {
-    select(current, person);
+  function follow({ id }) {
+    const person = staff.find((p) => p.id === id);
+    if (person) select(current, person);
   }
   function reset() {
     if (noGPU && !selected) return;
@@ -395,10 +520,14 @@ export async function studio(project, labels, adapters = {}) {
       $("rooms").append(button);
     }
   }
-  navigation();
   function members() {
     list.clear();
     $("members").replaceChildren();
+    const hr = staff.find((p) => p.role === "hr");
+    $("hr-presence").textContent = hr
+      ? "RRHH · En consulta · " +
+        (hr.requests === 1 ? "1 solicitud" : hr.requests + " solicitudes")
+      : "RRHH · En espera · No ocupa plaza";
     for (const person of staff) {
       const button = document.createElement("button");
       const mark = caption("b", person.name[0]);
@@ -413,7 +542,12 @@ export async function studio(project, labels, adapters = {}) {
       button.onclick = () => follow(person);
       $("members").append(button);
     }
-    const extras = floor ? [] : roster.filter((p) => !p.id);
+    const extras = floor ? [] : roster.slice(MAX_AGENT_LIMIT);
+    $("members-overflow").textContent = extras.length
+      ? "La vista 3D muestra los primeros " +
+        MAX_AGENT_LIMIT +
+        " puestos. El resto figura en esta lista."
+      : "";
     for (const p of extras) {
       const line = caption("p", "");
       list.set("desk-" + p.desk, line);
@@ -432,6 +566,11 @@ export async function studio(project, labels, adapters = {}) {
       poses = view.draw(time, dt, instant) ?? poses;
     } catch {
       fallback();
+      return;
+    }
+    if (!sceneReady && !noGPU) {
+      sceneReady = true;
+      syncAudio();
     }
   }
   let lastDetail = 0;
@@ -471,18 +610,17 @@ export async function studio(project, labels, adapters = {}) {
   }
   function fallback() {
     noGPU = true;
+    sceneReady = false;
     silence();
     $("sound-toggle").hidden = true;
-    if (live) {
-      $("studio").classList.add("no-gpu");
-      $("team-menu").hidden = false;
-      view = { configure() {}, location() {}, draw() {}, invalidate() {} };
-      $("loading").hidden = true;
-      return;
+    $("studio").classList.add("no-gpu");
+    $("team-menu").hidden = false;
+    view = { configure() {}, location() {}, draw() {}, invalidate() {} };
+    $("loading").hidden = true;
+    if (!live) {
+      $("back").textContent = "← Oficina";
+      $("unavailable").hidden = false;
     }
-    portal();
-    $("back").hidden = true;
-    $("unavailable").hidden = false;
   }
   $("studio").hidden = false;
   $("project").hidden = true;
@@ -500,12 +638,10 @@ export async function studio(project, labels, adapters = {}) {
     });
   } catch {
     fallback();
-    if (!live) return;
   }
   if (!projectMode) {
     configure();
     draw(0, true);
-    if (!live && noGPU) return;
   }
   $("view").onclick = (e) => {
     if (
@@ -518,13 +654,18 @@ export async function studio(project, labels, adapters = {}) {
   $("view").addEventListener("webglcontextlost", fallback);
   $("loading").hidden = true;
   $("back").hidden = false;
+  function localRoster(rows) {
+    const people = eventRoster(rows);
+    for (const p of people)
+      if (p.role === "hr") p.name = "Clara";
+      else if (p.id >= 1 && p.id <= demo.length) p.name = demo[p.id - 1].name;
+    return people;
+  }
   $("back").onclick = () => {
     const snap = project.snapshot();
     if (snap.some((p) => p.state !== "draft") || portalActivity) {
       portalActivity = snap.some((p) => p.state !== "draft");
-      roster = portalActivity
-        ? cast(snap).map((p) => ({ ...p, name: demo[p.id - 1].name }))
-        : [];
+      roster = portalActivity ? localRoster(snap) : [];
       configure();
       $("tour").hidden = !portalActivity;
     }
@@ -566,7 +707,11 @@ export async function studio(project, labels, adapters = {}) {
   };
   $("next-scene").onclick = () => {
     time = next.time;
-    select(rooms.find((room) => room.id === next.room));
+    select(
+      rooms.find((room) => room.id === next.room) ??
+        rooms.find((room) => room.id === "sun") ??
+        rooms[0],
+    );
     setNext();
   };
   $("reset").onclick = () => select(current);
@@ -612,18 +757,24 @@ export async function studio(project, labels, adapters = {}) {
         ? "Motor local"
         : "En directo"
       : "Sin conexión";
-    const next = cast(snapshot ?? []);
-    if (example) for (const p of next) p.name = demo[p.id - 1].name;
+    const next = example
+      ? localRoster(snapshot ?? [])
+      : eventRoster(snapshot ?? []);
+    const identity = (p) => [p.id, p.desk, p.role, p.requests];
     const same =
       connected &&
-      JSON.stringify(next.map((p) => [p.id, p.desk, p.role])) ===
-        JSON.stringify(roster.map((p) => [p.id, p.desk, p.role]));
+      JSON.stringify(next.map(identity)) ===
+        JSON.stringify(roster.map(identity));
     roster = next;
-    main.update(roster, paused || noGPU, !!trip);
-    if (!same) configure(false);
+    if (!same) configure();
     else {
-      for (const p of staff)
-        if (p.desk) p.state = roster.find((a) => a.desk === p.desk).state;
+      const updates = new Map(roster.map((p) => [p.desk, p]));
+      for (const p of actors) {
+        const row = updates.get(p.eventDesk);
+        p.state = row.state;
+        p.version = row.version;
+      }
+      main.update(actors, paused || noGPU, !!trip);
       renderDetails();
       if (!staff.length) members();
       controls();
@@ -683,10 +834,9 @@ export async function studio(project, labels, adapters = {}) {
         silence(true);
         plan = floorPlan = undefined;
         roster = [];
-        rooms = defaults;
-        current = rooms[0];
+        sites.clear();
+        current = defaults[0];
         selected = null;
-        navigation();
         configure();
         $("view").hidden = true;
         $("speeches").hidden = true;
@@ -700,14 +850,14 @@ export async function studio(project, labels, adapters = {}) {
         if (changed) {
           plan = next;
           floorPlan = projectLayout(plan);
-          rooms = floorPlan.rooms;
-          current = rooms.find((r) => r.id === current.id) ?? rooms[0];
           roster = people;
-          navigation();
           configure();
         } else {
-          for (const actor of roster)
-            actor.state = people.find((p) => p.desk === actor.desk).state;
+          for (const actor of roster) {
+            const row = people.find((p) => p.desk === actor.desk);
+            actor.state = row.state;
+            actor.version = row.version;
+          }
           main.update(roster, paused || noGPU);
           editor?.details(selected);
           renderDetails();

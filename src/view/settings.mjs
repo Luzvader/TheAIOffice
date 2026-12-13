@@ -1,4 +1,6 @@
 import { design, layoutKey, loadLayout, saveLayout } from "./layout.mjs";
+import { capacity } from "./staffing.mjs";
+import { mountStaffing } from "./staffing-ui.mjs";
 import { runPath } from "./link.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -50,6 +52,93 @@ export function settings({
       return true;
     } catch {
       return false;
+    }
+  }
+  const teams = new Map();
+  const staffingKey = (n) => "office.staffing.v1/" + scope + "/" + n;
+  let mountedFloor, unmount;
+  function staffing(n) {
+    if (!teams.has(n)) {
+      let source, value;
+      try {
+        source = storage.getItem(staffingKey(n));
+        if (source) value = capacity(8, JSON.parse(source));
+      } catch {
+        // La jornada puede continuar con los ocho puestos iniciales.
+      }
+      teams.set(n, { source, value: value ?? capacity(8) });
+    }
+    return teams.get(n).value;
+  }
+  function showStaffing(n, refreshPanel = false) {
+    if (!refreshPanel && mountedFloor === n) return;
+    unmount?.();
+    unmount = undefined;
+    mountedFloor = n;
+    $("floor-team-settings").hidden = n === undefined;
+    if (n === undefined) return;
+    const notice = $("floor-team-status");
+    notice.textContent = "";
+    const host = $("floor-staffing");
+    const key = staffingKey(n);
+    const dispose = mountStaffing(host, {
+      base: 8,
+      settings: staffing(n),
+      onChange(next) {
+        const locks = window.navigator?.locks;
+        return locks?.request
+          ? locks.request(key, () => apply(next))
+          : apply(next);
+      },
+    });
+    unmount = dispose;
+
+    function apply(next) {
+      // La misma planta puede haber vuelto a abrirse mientras esperábamos.
+      if (unmount !== dispose) return false;
+      const entry = teams.get(n);
+      const value = capacity(8, next, entry.value);
+      let stale = false,
+        saved = false;
+      try {
+        stale = storage.getItem(key) !== entry.source;
+        if (!stale) {
+          const source = JSON.stringify(value);
+          storage.setItem(key, source);
+          entry.source = source;
+          saved = true;
+        }
+      } catch {
+        // Sin almacenamiento, conservar los cambios en esta pestaña.
+      }
+      if (stale) {
+        const field = (name) => host.querySelector(`[data-staffing="${name}"]`);
+        const team = field("team").value;
+        const size = field("size").value;
+        const editingLimit = value.agentLimit !== entry.value.agentLimit;
+        teams.delete(n);
+        showStaffing(n, true);
+        change();
+        notice.textContent =
+          "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
+        field("team").value = team;
+        field("size").value = size;
+        if (editingLimit) {
+          field("limit").value = String(value.agentLimit);
+          field("limit").oninput?.();
+        }
+        field(
+          editingLimit || field("team").disabled ? "limit" : "team",
+        ).focus();
+        notice.scrollIntoView?.({ block: "nearest" });
+        return false;
+      }
+      notice.textContent = "";
+      entry.value = value;
+      $("settings-status").textContent = saved
+        ? ""
+        : "Equipo aplicado solo a esta pestaña.";
+      change();
     }
   }
   const inputs = [...document.querySelectorAll("[data-design]")];
@@ -279,7 +368,9 @@ export function settings({
       levels = next;
       select(levels.includes(active) ? active : (levels[0] ?? 0));
     },
-    displayFloor(n) {
+    staffing,
+    displayFloor(n, editable) {
+      showStaffing(editable && !remote && !example ? n : undefined);
       $("floor-link").querySelector("span").textContent = floorName(n);
     },
   };

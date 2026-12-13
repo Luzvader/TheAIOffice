@@ -3,11 +3,13 @@ import { day, rooms, staff } from "./day.mjs";
 import { design } from "./layout.mjs";
 import { subCEO, visit } from "./visit.mjs";
 
+const travelSpeed = 1.8;
+
 export const chapters = [
   { id: "brief", frame: 0, room: "all" },
   { id: "plan", frame: 1, room: "ceo" },
   { id: "team", frame: 2, room: "sun" },
-  { id: "hiring", frame: 2, room: "sun" },
+  { id: "hiring", frame: 2, room: "hr" },
   { id: "floors", frame: 2, room: "ceo", seconds: 26 },
   { id: "work", frame: 3, room: "desks" },
   { id: "design", frame: 3, room: "all" },
@@ -77,11 +79,33 @@ export function shortcut({ key, target, altKey, ctrlKey, metaKey, shiftKey }) {
   ]).get(key);
 }
 
+// Conservar la fracción de cada tramo, incluidos los cambios de planta.
+// El despacho y la distancia al ascensor cambian de manera independiente.
+function retime(before, after, time) {
+  function marks(route) {
+    return [
+      0,
+      route.enterMain,
+      route.meeting,
+      route.meeting + 5.6,
+      route.enterUpper,
+      route.duration,
+    ];
+  }
+  const old = marks(before);
+  const next = marks(after);
+  if (time <= 0) return 0;
+  const i = old.findIndex((end) => time < end);
+  if (i < 0) return after.duration;
+  const progress = (time - old[i - 1]) / (old[i] - old[i - 1]);
+  return next[i - 1] + progress * (next[i] - next[i - 1]);
+}
+
 // A chapter is self-contained, including when opened out of order or paused.
 export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
   const people = cast(frames[chapter.frame]).map((p) => ({
     ...p,
-    name: staff[p.id - 1].name,
+    name: team.names?.[p.id - 1] ?? staff[p.id - 1].name,
     title: team.roles?.[p.id - 1] ?? staff[p.id - 1].title,
     color: team.colors?.[p.id - 1] ?? p.color,
   }));
@@ -99,41 +123,77 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
         }
       : team.style,
   );
-  const intro = chapter.frame === 0 && day(style);
-  const trip = chapter.id === "floors" && visit(1, "both");
+  const travelling = chapter.id === "floors";
   const colleagues = team.floor && team.id !== "dev" ? people.slice(1) : [];
   const mainStaff =
-    trip && team.headquarters
+    travelling && team.headquarters
       ? people.map((p, i) => ({
           ...p,
           title: team.headquarters[i],
           color: staff[i].color ?? p.color,
         }))
       : people;
-  const motion = activity(style);
-  motion.update(people, true, !!trip);
-  if (!paused && !trip) motion.update(people);
-  const stops = trip && {
-    outbound: 10,
-    meeting: trip.meeting + 2.6,
-    return: trip.duration - 1,
-  };
-  let travelTime = trip && (paused ? stops.meeting : stops.outbound);
-  let visitor = trip && trip.at(travelTime);
+  let intro,
+    motion,
+    upstairs,
+    trip,
+    stops,
+    travelTime,
+    visitor,
+    floor,
+    destination,
+    stopName = travelling ? (paused ? "meeting" : "outbound") : undefined;
+  // Conservar la parada o la fase del trayecto cuando cambia el aforo.
+  function locate(main, upper) {
+    if (motion && floor === main && destination === upper) return;
+    floor = main;
+    destination = upper;
+    intro = chapter.frame === 0 && day(style, main);
+    function positions(site) {
+      const state = activity(style, site);
+      state.update(people, true, travelling);
+      if (!paused && !travelling) state.update(people);
+      return state;
+    }
+    motion = positions(main);
+    if (!travelling) return;
+    upstairs = colleagues.length && upper ? positions(upper) : motion;
+    const previous = trip;
+    trip = visit(1, "both", main && upper ? { main, upper } : undefined);
+    stops = {
+      outbound: Math.min(10, Math.max(1, trip.enterMain - 2.7)),
+      meeting: trip.meeting + 2.6,
+      return: trip.duration - 1,
+    };
+    travelTime = stopName
+      ? stops[stopName]
+      : retime(previous, trip, travelTime);
+    visitor = trip.at(travelTime);
+  }
+  locate();
   const frame = {
+    locate,
     people,
     style,
     // The camera follows the actual meeting or desk poses of this snapshot.
-    room: rooms.find(
-      (r) =>
-        r.id ===
-        (trip
-          ? "ceo"
-          : chapter.room === "all"
-            ? "all"
-            : ["all", "ceo", "sun", "desks", "desks", "break"][chapter.frame]),
-    ),
+    room:
+      chapter.id === "hiring"
+        ? { id: "hr", label: "RRHH" }
+        : rooms.find(
+            (r) =>
+              r.id ===
+              (trip
+                ? "ceo"
+                : chapter.room === "all"
+                  ? "all"
+                  : ["all", "ceo", "sun", "desks", "desks", "break"][
+                      chapter.frame
+                    ]),
+          ),
     mode: trip ? "both" : undefined,
+    get remaining() {
+      return trip ? Math.max(0, (trip.duration - travelTime) / travelSpeed) : 0;
+    },
     get phase() {
       if (!trip) return "";
       if (visitor.action === "talk") return "Entrega";
@@ -151,7 +211,9 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
     },
     sample(person) {
       if (person.id === subCEO.id) return visitor;
-      return intro ? intro(person, elapsed) : motion.pose(person.id);
+      return intro
+        ? intro(person, elapsed)
+        : (this.upper ? upstairs : motion).pose(person.id);
     },
     cards() {
       if (visitor?.card)
@@ -166,6 +228,7 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
       return trip ? [] : motion.cards;
     },
     stop(name) {
+      stopName = name;
       travelTime = stops[name];
       visitor = trip.at(travelTime);
     },
@@ -173,7 +236,9 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
       elapsed += dt;
       motion.step(dt);
       if (trip) {
-        travelTime += dt * 1.8;
+        stopName = undefined;
+        if (upstairs !== motion) upstairs.step(dt);
+        travelTime += dt * travelSpeed;
         visitor = trip.at(travelTime);
       }
     },

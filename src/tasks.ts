@@ -499,8 +499,12 @@ export function createTaskRun({
     dispatch,
     staffing(session: string) {
       if (identify(session) !== creator) throw new Error("FORBIDDEN");
-      const assignments = [...tasks.values()].map((t) => t.assignment);
+      const current = [...tasks.values()];
+      const assignments = current.map((t) => t.assignment);
+      const hrActive = current.some((t) => t.role === "hr" && !closed(t));
       return structuredClone({
+        activeAgents:
+          current.filter((t) => t.role !== "hr").length + Number(hrActive),
         assignments,
         hires,
         reservedTokens: assignments.reduce((sum, a) => sum + a.tokens, 0),

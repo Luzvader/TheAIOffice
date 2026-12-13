@@ -1,4 +1,5 @@
 import { subscribe, runPath } from "./link.mjs";
+import { capacity } from "./staffing.mjs";
 import { changeSet } from "./editor.mjs";
 import { projectLayout, projectStaff } from "./project.mjs";
 
@@ -165,14 +166,14 @@ function openProject(project, publish, transport, previous) {
       ]);
       await session();
       if (signal.aborted) return;
+      if (
+        (plan && plan.id !== next.id) ||
+        typeof access.canEdit !== "boolean" ||
+        (plan && canEdit !== access.canEdit)
+      )
+        deny();
       if (stamp === revision) {
-        projectLayout(next);
-        if (
-          (plan && plan.id !== next.id) ||
-          typeof access.canEdit !== "boolean" ||
-          (plan && canEdit !== access.canEdit)
-        )
-          deny();
+        projectLayout(next, plan);
         canEdit = access.canEdit;
         plan = next;
         tasks = summaries(reports.tasks, project, plan);
@@ -187,13 +188,36 @@ function openProject(project, publish, transport, previous) {
   }
   async function save(draft) {
     if (!canEdit || signal.aborted || draft.id !== plan.id) deny();
-    const body = changeSet(plan, draft);
+    return write(changeSet(plan, draft));
+  }
+  async function saveStaffing(settings) {
+    if (!canEdit || signal.aborted) deny();
+    const before = capacity(5, plan);
+    const next = capacity(5, settings, before);
+    const patch = {};
+    if (before.agentLimit !== next.agentLimit)
+      patch.agentLimit = next.agentLimit;
+    if (before.agentTeams.length !== next.agentTeams.length)
+      patch.agentTeams = next.agentTeams;
+    if (Object.keys(patch).length) await write(patch);
+  }
+  async function write(body) {
     try {
       await session();
       const saved = await read(office, body);
       await session();
-      projectLayout(saved);
       if (signal.aborted || saved.id !== plan.id) deny();
+      projectLayout(saved, plan);
+      if (body.agentTeams || body.agentLimit) {
+        const confirmed = capacity(5, saved);
+        if (
+          (body.agentLimit && confirmed.agentLimit !== body.agentLimit) ||
+          (body.agentTeams &&
+            JSON.stringify(confirmed.agentTeams) !==
+              JSON.stringify(body.agentTeams))
+        )
+          deny();
+      }
       revision++;
       plan = saved;
       send();
@@ -213,5 +237,13 @@ function openProject(project, publish, transport, previous) {
     });
     if (!result.ok) deny();
   }
-  return { ready: refresh(), select, save, close, logout, suspend };
+  return {
+    ready: refresh(),
+    select,
+    save,
+    saveStaffing,
+    close,
+    logout,
+    suspend,
+  };
 }

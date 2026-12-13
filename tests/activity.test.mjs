@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { officeLayout, seatFor } from "../src/view/site.mjs";
+import { day, handoffs, period, staff } from "../src/view/day.mjs";
+import { activity } from "../src/view/activity.mjs";
+import { visit, liftX, stairX, rise } from "../src/view/visit.mjs";
 
 const snapshot = (...states) =>
   states.map((state, i) => ({
@@ -238,6 +242,7 @@ test("el SubCEO sale de su despacho, baja, recibe el encargo delante del CEO y r
   const { visit } = await import("../src/view/visit.mjs");
   for (const mode of ["stairs", "lift", "both"]) {
     const trip = visit(2, mode);
+    checkLandings(trip, 2);
     const frames = Array.from(
       { length: Math.ceil(trip.duration * 20) + 1 },
       (_, i) => trip.at(i / 20),
@@ -569,11 +574,17 @@ async function textStudio(t) {
   emit("draft", 1);
   return { get, emit, source, focused, calls, errors, contexts };
 }
-test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+test("sin WebGL se actualizan también los puestos de la ampliación y un enlace HTTP no abre una sesión", async (t) => {
   const { get, emit, source, calls, errors, contexts } = await textStudio(t);
-  assert.match(get("members").children.at(-1).textContent, /Borrador/);
+  assert.match(
+    get("members").children.at(-1).children[1].children[0].textContent,
+    /Borrador/,
+  );
   emit("running", 2);
-  assert.match(get("members").children.at(-1).textContent, /En curso/);
+  assert.match(
+    get("members").children.at(-1).children[1].children[0].textContent,
+    /En curso/,
+  );
   source.onerror();
   assert.ok(source.closed);
   assert.equal(calls.at(-1)?.active, false);
@@ -649,7 +660,8 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   assert.equal(get("project-gate").open, false);
   assert.equal(get("profile-editor").hidden, true);
   assert.equal(get("members").children.length, 5);
-  assert.equal(get("rooms").children.length, 7);
+  assert.equal(get("rooms").children.length, 8);
+  assert.ok(get("rooms").children.some((b) => b.dataset.room === "hr"));
   const beforeHide = source();
   changes.length = 0;
   document.hidden = true;
@@ -794,7 +806,7 @@ test("RRHH conserva puesto y título al recuperar el flujo, incluso sin silla li
   });
   emit([...team, hire, ...[7, 8].map((desk) => ({ ...hire, desk }))]);
   assert.equal(members.at(-1).title, "RRHH");
-  assert.equal(members.at(-1).id, undefined);
+  assert.ok(members.at(-1).id >= 10);
   stop();
 });
 
@@ -1121,4 +1133,349 @@ test("la reconexión ignora aperturas tardías y espera la retirada de la cookie
   assert.equal(get("project-name").textContent, portal.name);
   get("switch-project").onclick();
   assert.equal(timers.size, 0);
+});
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const roomAt = (site, id) => site.rooms.find((r) => r.id === id);
+const layouts = [
+  officeLayout("norte", 8),
+  officeLayout("plaza", 12),
+  officeLayout("patio", 12, 1),
+  officeLayout("taller", 37, 2),
+  officeLayout("sur", 100),
+];
+
+function checkWalk(site, pose) {
+  const { x, z, action } = pose;
+  assert.ok(
+    Number.isFinite(pose.angle) &&
+      x > site.left &&
+      x < site.right &&
+      z > site.back &&
+      z < site.front,
+  );
+  if (action !== "walk") return;
+  for (const room of site.rooms) {
+    const dx = Math.abs(x - room.x),
+      dz = Math.abs(z - room.z);
+    if (dx >= room.w / 2 || dz >= room.d / 2) continue;
+    if (Math.abs(z - room.door) < 0.08)
+      assert.ok(dx < 1.12, "Acceso por la puerta");
+    if (room.kind === "desks") {
+      const row = site.seats.filter((s) => s.roomId === room.id);
+      const half = Math.ceil(row.length / 2) * 1.06;
+      assert.ok(dx > half + 0.12 || dz > 1.55, "Mesa de trabajo");
+      const edge = room.w / 2;
+      if (room.w - (2 * half + 0.05) > 2.65) {
+        assert.ok(
+          Math.abs(x - room.x + edge - 0.64) > 0.62 || dz > 1.3,
+          "Armario lateral",
+        );
+        assert.ok(
+          Math.hypot(x - room.x - edge + 0.64, z - room.z + 1.95) > 0.49,
+          "Lámpara",
+        );
+      }
+      assert.ok(
+        Math.hypot(x - room.x - edge + 0.62, z - room.z - 2.02) > 0.49,
+        "Planta junto a los puestos",
+      );
+    } else if (room.kind === "ceo") {
+      assert.ok(dx > 2.26 || Math.abs(z + 3.914) > 1, "Mesa de dirección");
+    } else if (room.kind === "meeting") {
+      assert.ok(dx > 1.96 || Math.abs(z + 3.85) > 1.19, "Mesa de reunión");
+    } else {
+      const u = x - room.x + 7.6;
+      assert.ok(u < 8 || z - room.aisle > 1.91, "Encimera");
+      assert.ok(
+        Math.hypot((u - 6.25) / 1.21, (z - 4.47) / 1.01) > 1,
+        "Mesa del café",
+      );
+    }
+  }
+}
+
+function checkFrame(site, frame, prev, maxStep, time) {
+  for (const [i, p] of frame.entries()) {
+    checkWalk(site, p);
+    if (prev)
+      assert.ok(
+        distance(p, prev[i]) <= maxStep,
+        "Salto en " + time + " de " + (i + 1),
+      );
+    for (const [j, other] of frame.entries())
+      if (i < j)
+        assert.ok(
+          distance(p, other) > 0.78,
+          "Cruce en " +
+            time +
+            " de " +
+            (i + 1) +
+            " y " +
+            (j + 1) +
+            " en " +
+            site.limit,
+        );
+  }
+  assert.ok(frame.filter((p) => p.action === "coffee").length <= 1);
+}
+
+test("la jornada sigue puestos, puertas, encuentros, café y entregas de cada distribución", () => {
+  for (const site of layouts) {
+    const sample = day(undefined, site);
+    const served = new Set();
+    let previous;
+    for (let i = 0; i <= period * 20; i++) {
+      const time = i / 20;
+      const frame = staff.map((p) => sample(p, time));
+      checkFrame(site, frame, previous, 0.65, time);
+      previous = frame;
+      for (const [index, p] of frame.entries())
+        if (p.action === "coffee") {
+          served.add(index + 1);
+          assert.ok(Math.abs(p.x - roomAt(site, "break").x - 1.565) < 1e-6);
+          assert.ok(p.z > roomAt(site, "break").door + 1.4);
+        }
+    }
+    assert.equal(served.size, 7);
+    for (const person of staff) {
+      const pose = sample(person, 53.4);
+      assert.ok(distance(pose, seatFor(site, person)) < 1e-6);
+      assert.deepEqual(sample(person, period), sample(person, 0));
+    }
+    for (const { from, to, at } of handoffs) {
+      for (const time of [at, at + 1.25]) {
+        const a = sample(staff[from - 1], time),
+          b = sample(staff[to - 1], time);
+        assert.equal(a.action, "talk");
+        assert.equal(b.action, "talk");
+        assert.equal(a.place, b.place);
+        assert.ok(Math.abs(b.x - roomAt(site, a.place).x) < 2.1);
+      }
+    }
+  }
+});
+
+test("al salir de una mesa larga el último miembro puede volver sin saltar al final de la escena", () => {
+  for (const site of [
+    officeLayout("demo/office/finance", 97),
+    officeLayout("demo/office/finance", 100),
+    officeLayout("test-office-35", 91, 16),
+    officeLayout("test-office-153", 85, 1),
+  ]) {
+    const sample = day(undefined, site);
+    const previous = staff.map((p) => sample(p, 38));
+    for (let i = 761; i <= 1068; i++) {
+      const current = staff.map((p) => sample(p, i / 20));
+      for (const [j, p] of current.entries()) {
+        assert.ok(
+          distance(p, previous[j]) <= 0.65,
+          "salto de " + (j + 1) + " a los " + i / 20 + " segundos",
+        );
+        previous[j] = p;
+      }
+    }
+    for (const [j, p] of previous.entries())
+      assert.ok(distance(p, seatFor(site, staff[j])) < 1e-6);
+  }
+});
+
+test("los eventos usan los puestos reales, incluso los no consecutivos y los de otras bandas", () => {
+  const site = officeLayout("galería", 100);
+  const scene = activity(undefined, site);
+  const members = [
+    { id: 2, desk: 98, role: "leader", room: "sun", state: "running" },
+    { id: 3, desk: 100, role: "specialist", room: "sun", state: "review" },
+    { id: 10, desk: 77, role: "specialist", state: "planned", group: 7 },
+  ];
+  scene.update(members, true);
+  for (const person of members) {
+    const seat = seatFor(site, person);
+    const pose = scene.pose(person.id);
+    assert.ok(distance(pose, seat) < 1e-6);
+    assert.equal(pose.angle, seat.angle);
+    assert.equal(pose.place, seat.roomId);
+    assert.ok(distance(day(undefined, site)(person, 53.4), seat) < 1e-6);
+  }
+  assert.equal(scene.pose(3).action, "check");
+  assert.equal(scene.pose(10).action, "type");
+  assert.equal(scene.pose(9), undefined);
+  scene.update(members.map((p) => ({ ...p, state: "planned" })));
+  let usedLane = false;
+  for (let i = 0; i < 800; i++) {
+    const previous = scene.pose(3);
+    scene.step(0.05);
+    const p = scene.pose(3);
+    assert.ok(
+      distance(previous, p) <= 0.31,
+      "Paso continuo desde la última banda",
+    );
+    if (p.z > 7 && Math.abs(p.x - site.lane) < 0.01) usedLane = true;
+    checkWalk(site, p);
+  }
+  assert.ok(usedLane);
+  assert.equal(scene.pose(3).place, "sun");
+});
+
+test("la actividad separa trayectos interrumpidos y reparte tarjetas en la sala correcta", () => {
+  for (const site of [officeLayout("muestra", 5), ...layouts]) {
+    const scene = activity(undefined, site);
+    const team = staff.slice(0, Math.min(8, site.limit));
+    const set = (state, instant = false) =>
+      scene.update(
+        team.map((p) => ({ ...p, state })),
+        instant,
+      );
+    set("draft", true);
+    let previous,
+      seen = new Set();
+    for (let i = 0; i < 2100; i++) {
+      if (i === 0 || i === 43) set("planned");
+      if (i === 32 || i === 1200) set("running");
+      if (i === 1630) set("accepted");
+      scene.step(0.05);
+      const frame = team.map((p) => scene.pose(p.id));
+      checkFrame(site, frame, previous, 0.65, i / 20);
+      previous = frame;
+      for (const { to, sender, recipient, progress } of scene.cards) {
+        assert.equal(sender.place, recipient.place);
+        assert.equal(recipient.action, "talk");
+        assert.ok(progress > 0 && progress < 1);
+        assert.ok(distance(recipient, scene.pose(to)) < 1e-6);
+        seen.add(to);
+      }
+      if (i === 1199)
+        assert.deepEqual(
+          [...seen].sort(),
+          team.length === 5 ? [2, 3, 4] : [2, 3, 4, 6, 7, 8],
+        );
+      if (i === 1629)
+        for (const person of team)
+          assert.ok(
+            distance(scene.pose(person.id), seatFor(site, person)) < 1e-6,
+          );
+    }
+    for (const p of team) assert.equal(scene.pose(p.id).place, "break");
+  }
+});
+
+function checkLandings(trip, level) {
+  const { enterMain, enterUpper, meeting, duration } = trip;
+  assert.ok(0 < enterMain && enterMain < meeting);
+  assert.ok(meeting + 5.6 < enterUpper && enterUpper < duration);
+  assert.equal(trip.at(enterMain - 1e-7).floor, level);
+  assert.equal(trip.at(enterMain).floor, 0);
+  assert.equal(trip.at(enterUpper - 1e-7).floor, 0);
+  assert.equal(trip.at(enterUpper).floor, level);
+}
+
+test("las visitas usan los accesos de cada planta y solo entregan la tarjeta en dirección", () => {
+  for (const mode of ["stairs", "lift", "both"])
+    for (const [main, upper] of [
+      [officeLayout("oficina", 5), officeLayout("oficina", 1, 3)],
+      [officeLayout("oficina", 5), officeLayout("oficina", 12, 3)],
+      [officeLayout("oficina", 5), officeLayout("oficina", 18, 3)],
+      [layouts[0], layouts.at(-1)],
+      [layouts.at(-1), layouts[1]],
+      [layouts[2], layouts[1]],
+    ]) {
+      const route = visit(3, mode, { main, upper });
+      checkLandings(route, 3);
+      const boss = upper.seats[0];
+      assert.equal(route.at(route.meeting + 2.6).action, "talk");
+      assert.ok(route.at(route.meeting + 2.6).card > 0);
+      assert.equal(route.at(route.duration - 1).floor, 3);
+      assert.ok(distance(route.at(0), boss) < 1e-6);
+      assert.ok(distance(route.at(route.duration), boss) < 1e-6);
+      let previous,
+        card = false;
+      for (let i = 0; i <= Math.ceil(route.duration * 30); i++) {
+        const p = route.at(i / 30);
+        const site = p.floor ? upper : main;
+        const t = i / 30;
+        assert.equal(
+          p.floor,
+          t >= route.enterMain && t < route.enterUpper ? 0 : 3,
+        );
+        const local = { ...p, x: p.x - site.right };
+        if (previous) {
+          const prior = previous.floor ? upper : main;
+          const dx =
+            p.floor === previous.floor
+              ? p.x - previous.x
+              : local.x - (previous.x - prior.right);
+          assert.ok(
+            Math.hypot(
+              dx,
+              p.z - previous.z,
+              p.y +
+                (p.floor ? rise : 0) -
+                previous.y -
+                (previous.floor ? rise : 0),
+            ) < 0.12,
+          );
+        }
+        if (p.x < site.right) checkWalk(site, p);
+        if (p.y > 0.1)
+          assert.ok(
+            Math.abs(
+              local.x + 11.5 - (p.via === "lift" ? liftX(mode) : stairX),
+            ) < 1e-6,
+          );
+        if (p.card) {
+          card = true;
+          assert.equal(p.floor, 0);
+          assert.equal(p.action, "talk");
+          assert.ok(Math.abs(p.x - main.seats[0].x - 1.25) < 1e-6);
+        }
+        previous = p;
+      }
+      assert.ok(card);
+    }
+});
+
+test("la PoC de cinco personas conserva su jornada y admite altas estáticas sin inventar puestos", () => {
+  for (const limit of [5, 6, 12, 18, 100]) {
+    const site = officeLayout("proyecto", limit);
+    const team = staff.slice(0, 5);
+    const sample = day(undefined, site);
+    const extras = site.seats.slice(5).map(({ desk }) => ({
+      desk,
+      id: desk + 4,
+      state: desk === 6 ? "review" : "running",
+    }));
+    const scene = activity(undefined, site);
+    scene.update(
+      [...team.map((p) => ({ ...p, state: "running" })), ...extras],
+      true,
+    );
+    for (const person of extras) {
+      const expected = seatFor(site, person);
+      for (const pose of [
+        scene.pose(person.id),
+        sample(person, 32),
+        sample(person, 67),
+      ]) {
+        assert.equal(pose.place, expected.roomId);
+        assert.equal(pose.action, person.desk === 6 ? "check" : "type");
+        assert.equal(pose.sit, 1);
+        assert.ok(distance(pose, expected) < 1e-6);
+      }
+    }
+    const empty = { id: 200, desk: limit + 1 };
+    assert.equal(sample(empty, 0), undefined);
+    assert.equal(scene.pose(empty.id), undefined);
+    for (let i = 0; i < period * 12; i++) {
+      const poses = team.map((person) => sample(person, i / 12));
+      for (const pose of poses) {
+        checkWalk(site, pose);
+        for (const seat of site.seats.slice(5))
+          assert.ok(distance(pose, seat) > 0.78);
+      }
+    }
+    assert.equal(sample(team[1], 14.25).place, "ceo");
+    assert.equal(sample(team[2], 32.05).place, "sun");
+    for (const person of team)
+      assert.ok(distance(sample(person, 53.4), seatFor(site, person)) < 1e-6);
+  }
 });

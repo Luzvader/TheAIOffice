@@ -1,6 +1,8 @@
+import { capacity, extraStaff } from "./staffing.mjs";
+import { seatFor } from "./site.mjs";
 import { actor, cast } from "./activity.mjs";
 import { mergeScene } from "./office.mjs";
-import { rooms, staff } from "./day.mjs";
+import { meetingRoute, rooms, staff } from "./day.mjs";
 
 const roomsByDesk = ["director", "team", "studio", "studio", "audit"];
 const icons = {
@@ -20,8 +22,12 @@ const text = (name, size) =>
   name.length <= size &&
   !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(name);
 
-// Una sola transformación del plano v1 para cámaras, mobiliario y agentes.
-export function projectLayout(plan) {
+// Conserva el contrato y las comprobaciones del plano v1 almacenado.
+export function projectLayout(plan, previous) {
+  const limits = capacity(5, plan);
+  if (previous) capacity(5, limits, previous);
+  const extra = extraStaff(5, limits);
+  const total = 5 + extra.length;
   const { width, height, corridor, entrance } = plan;
   if (
     plan.version !== 1 ||
@@ -42,9 +48,9 @@ export function projectLayout(plan) {
     entrance.y !== corridor.y + 1.5 ||
     plan.rooms.length !== 6 ||
     new Set(plan.rooms.map((r) => r.id)).size !== 6 ||
-    plan.agents.length !== 5 ||
-    new Set(plan.agents.map((a) => a.id)).size !== 5 ||
-    new Set(plan.agents.map((a) => a.desk)).size !== 5
+    plan.agents.length !== total ||
+    new Set(plan.agents.map((a) => a.id)).size !== total ||
+    new Set(plan.agents.map((a) => a.desk)).size !== total
   )
     bad();
   const sx = 22.8 / width,
@@ -91,28 +97,47 @@ export function projectLayout(plan) {
     }
     if (edge !== width) bad();
   }
-  const seats = plan.agents.map((a) => {
-    const r = plan.rooms.find((r) => r.id === a.roomId);
+  const seats = [];
+  const prior = new Map(previous?.agents.map((a) => [a.desk, a.id]));
+  for (const a of plan.agents) {
     if (
-      !r ||
       !Number.isInteger(a.desk) ||
       a.desk < 1 ||
-      a.desk > 5 ||
-      a.roomId !== roomsByDesk[a.desk - 1] ||
-      a.role !== staff[a.desk - 1].role ||
+      a.desk > total ||
       !/^agent-[a-f0-9]{24}$/.test(a.id) ||
+      (prior.has(a.desk) && prior.get(a.desk) !== a.id) ||
       !text(a.name, 18) ||
-      !text(a.title, 25) ||
       !Number.isInteger(a.look) ||
       a.look < 0 ||
       a.look > 7 ||
-      ![null, undefined, "man", "woman", "nonbinary"].includes(a.gender) ||
+      ![null, undefined, "man", "woman", "nonbinary"].includes(a.gender)
+    )
+      bad();
+    if (a.desk > 5) {
+      // El formato v1 conserva estas coordenadas, independientes de la vista actual.
+      const i = a.desk - 6;
+      if (
+        a.roomId !== "annex" ||
+        a.role !== extra[i].role ||
+        a.title !== extra[i].title ||
+        a.x !== 4 + 8 * (i % 4) ||
+        a.y !== height + 4 + 8 * Math.floor(i / 4)
+      )
+        bad();
+      continue;
+    }
+    const r = plan.rooms.find((r) => r.id === a.roomId);
+    if (
+      !r ||
+      a.roomId !== roomsByDesk[a.desk - 1] ||
+      a.role !== staff[a.desk - 1].role ||
+      !text(a.title, 25) ||
       a.x !== r.door.x + (a.desk === 3 ? -2.2 : a.desk === 4 ? 2.2 : 0) ||
       a.y !== r.y + r.height / 2
     )
       bad();
-    return { desk: a.desk, x: x(a.x), z: z(a.y), roomId: a.roomId };
-  });
+    seats.push({ desk: a.desk, x: x(a.x), z: z(a.y), roomId: a.roomId });
+  }
   return {
     rooms: [rooms[0], ...layout],
     seats,
@@ -123,24 +148,24 @@ export function projectLayout(plan) {
 }
 
 export function projectStaff(plan, snapshot) {
-  const states = mergeScene(snapshot);
-  if (
-    states.some(
-      (row) =>
-        !plan.agents.some((a) => a.desk === row.desk && a.role === row.role),
-    )
-  )
-    bad();
-  return cast(
-    plan.agents.map(({ desk, role }) => ({
-      desk,
-      role,
-      state: states.find((s) => s.desk === desk)?.state,
-    })),
-  ).map((p) => {
-    const a = plan.agents.find((a) => a.desk === p.desk);
+  const byDesk = new Map(plan.agents.map((a) => [a.desk, a]));
+  const states = new Map();
+  for (const row of mergeScene(snapshot)) {
+    if (byDesk.get(row.desk)?.role !== row.role) bad();
+    states.set(row.desk, row);
+  }
+  const base = cast(
+    plan.agents
+      .filter((a) => a.desk <= 5)
+      .map(({ desk, role }) => ({ desk, role })),
+  );
+  return [...base, ...extraStaff(5, plan)].map((p) => {
+    const a = byDesk.get(p.desk);
+    const published = states.get(p.desk);
     return {
       ...p,
+      state: published?.state,
+      version: published?.version,
       name: a.name,
       title: a.title,
       look: a.look + 1,
@@ -151,48 +176,80 @@ export function projectStaff(plan, snapshot) {
   });
 }
 
-// Mantener el movimiento del motor original y calcular cada recorrido desde el pasillo real.
-export function projectActivity(floor) {
-  const actors = new Map();
-  const meeting = floor.rooms.find((r) => r.id === "meet");
-  const update = (staff, instant = false) => {
-    for (const p of staff) {
-      const seat = floor.seats.find((s) => s.desk === p.desk);
-      const room = floor.rooms.find((r) => r.id === seat.roomId);
-      const meet = p.state === "planned";
-      const target = meet ? meeting : room;
-      const side = target.z > floor.aisle ? 1 : -1;
-      const offset = meet
-        ? [-1.8, -0.9, 0, 0.9, 1.8][p.desk - 1]
-        : seat.x - room.x;
-      const path = [
-        [target.x, floor.aisle],
-        [target.x, target.door + side * 0.56],
-        [target.x + offset, target.door + side * 0.56],
-        [
-          meet ? target.x + offset : seat.x,
-          meet ? target.z - side * 1.1 : seat.z,
-        ],
-      ];
-      const action = meet
-        ? "talk"
-        : p.state === "running"
-          ? "type"
-          : p.state && p.state !== "accepted"
-            ? "check"
-            : "stand";
-      const dest = {
-        place: target.id,
-        action,
-        path,
-        sit: meet ? 0 : 1,
-        angle: meet && side < 0 ? Math.PI : 0,
-      };
-      if (!actors.has(p.id)) actors.set(p.id, actor(dest));
-      actors.get(p.id).go(dest, 0, instant);
-      if (instant) actors.get(p.id).step(1);
-    }
+// Al cambiar de destino, actor() desanda la ruta hasta el tramo compartido.
+// Solo hay que llegar al pasillo lateral si se cambia de banda.
+function approach(lane, room) {
+  const path = [
+    [room.x, room.aisle],
+    [room.x, room.door],
+  ];
+  if (lane !== undefined) path.unshift([lane, room.aisle]);
+  return path;
+}
+
+function workplace(lane, room, seat) {
+  const path = approach(lane, room);
+  const { x, z, angle } = seat;
+  if (room.kind === "ceo") {
+    const side = x - 2.35;
+    path.push([x, room.door - 0.8], [side, room.door - 0.8], [side, z]);
+  } else {
+    const near = room.z - 2.3;
+    path.push([room.x, near]);
+    if (angle) {
+      const side = room.x + (x < room.x ? -3.2 : 3.2);
+      path.push([side, near], [side, room.z + 2.3], [x, room.z + 2.3]);
+    } else path.push([x, near]);
+  }
+  path.push([x, z]);
+  return { place: room.id, path, angle, sit: 1 };
+}
+
+function meeting(lane, room, index) {
+  const { path, sit, angle } = meetingRoute(room, index);
+  return {
+    place: room.id,
+    path: [
+      ...approach(lane, room),
+      [room.x, Math.max(room.door - 0.8, path[0][1])],
+      ...path,
+    ],
+    action: "talk",
+    sit,
+    angle,
   };
+}
+
+export function projectActivity(site) {
+  const actors = new Map();
+  const rooms = new Map(site.rooms.map((r) => [r.id, r]));
+  const meetings = new Map(
+    site.rooms.filter((r) => r.kind === "meeting").map((r) => [r.number, r]),
+  );
+  function update(staff, instant = false) {
+    for (const p of staff) {
+      const seat = seatFor(site, p);
+      const office = rooms.get(seat.roomId);
+      const conference = meetings.get(Math.ceil(p.desk / 6));
+      const lane = office.aisle === conference.aisle ? undefined : site.lane;
+      const dest =
+        p.state === "planned"
+          ? meeting(lane, conference, (p.desk - 1) % 6)
+          : {
+              ...workplace(lane, office, seat),
+              action:
+                p.state === "running"
+                  ? "type"
+                  : p.state && p.state !== "accepted"
+                    ? "check"
+                    : "stand",
+            };
+      if (!actors.has(p.id)) actors.set(p.id, actor(dest));
+      const person = actors.get(p.id);
+      person.go(dest, 0, instant);
+      if (instant) person.step(1);
+    }
+  }
   return {
     update,
     step: (dt) => {

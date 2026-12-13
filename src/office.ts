@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  agentLimit,
+  DEFAULT_AGENT_LIMIT,
+  MAX_AGENT_LIMIT,
+} from "./capacity.ts";
 import { hiringTask, planHiring, selectResources } from "./hiring.ts";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
@@ -44,6 +49,7 @@ const model = z.strictObject({
 export const policySchema = z.strictObject({
   ...scope,
   members: z.array(id),
+  agentLimit: agentLimit.default(DEFAULT_AGENT_LIMIT),
   tokenLimit: tokens,
   staffing: staffing.optional(),
   permissions,
@@ -84,14 +90,16 @@ const taskSchema = z.strictObject({
   limit: tokens,
 });
 
-const planSchema = z.strictObject({
+// Comprobar el ámbito y la longitud antes de recorrer los encargos.
+const planHeader = z.strictObject({
   ...scope,
-  tasks: z.array(taskSchema).min(1).max(100),
+  tasks: z.custom<unknown[]>(Array.isArray),
 });
+const planTasks = z.array(taskSchema).min(1);
 
 type Role = z.infer<typeof taskRole>;
 export type Task = Omit<z.infer<typeof taskSchema>, "role"> & { role: Role };
-export type Policy = z.infer<typeof policySchema>;
+export type Policy = z.input<typeof policySchema>;
 
 const reports: Record<Role, Role[]> = {
   ceo: ["leader", "infrastructure", "ciso", "auditor", "hr"],
@@ -112,7 +120,7 @@ function route(task: Task, models: Policy["models"]) {
   return match.id;
 }
 
-type Allocation = { task: Task; available: number };
+type Allocation = { task: Task; parent?: Allocation; available: number };
 
 // La identidad y la política proceden del servidor. La propuesta solo contiene trabajo compartido.
 export function planWork(policy: unknown, actor: string, proposal: unknown) {
@@ -124,7 +132,7 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   const config = policySchema.safeParse(policy);
   if (!config.success) throw new Error("INVALID_POLICY");
   const project = config.data;
-  const parsed = planSchema.safeParse(proposal);
+  const parsed = planHeader.safeParse(proposal);
   if (!parsed.success) throw new Error("INVALID_PLAN");
   const plan = parsed.data;
   const inventory = project.staffing?.inventory;
@@ -137,10 +145,13 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
     project.projectId !== plan.projectId
   )
     throw new Error("FORBIDDEN");
+  if (plan.tasks.length > project.agentLimit) throw new Error("AGENT_LIMIT");
+  const checked = planTasks.safeParse(plan.tasks);
+  if (!checked.success) throw new Error("INVALID_PLAN");
+  const tasks = checked.data;
 
-  // Validar también la ruta antes de descontar saldo en las ampliaciones.
   const allocations = new Map<string, Allocation>();
-  const allocate = (task: Task) => {
+  function authorize(task: Task): Allocation {
     if (allocations.has(task.id)) throw new Error("DUPLICATE");
     const parent =
       task.parentId === null ? undefined : allocations.get(task.parentId);
@@ -158,7 +169,19 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
       (task.role === "auditor" && task.permissions.includes("draft"))
     )
       throw new Error("PERMISSION");
+    return { task, parent, available: task.limit };
+  }
 
+  // El catálogo solo puede intervenir cuando se ha autorizado todo el plan.
+  for (const task of tasks) allocations.set(task.id, authorize(task));
+  const atLimit =
+    allocations.size === project.agentLimit
+      ? planHiring(tasks, project.staffing)
+      : undefined;
+  if (atLimit?.hires.length) throw new Error("AGENT_LIMIT");
+
+  function allocate(slot: Allocation) {
+    const { task, parent } = slot;
     // El límite de un hijo incluye todo su subárbol. No puede gastarse en otro hermano.
     if (
       task.tokens > task.limit ||
@@ -168,23 +191,32 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
     }
     const model = route(task, project.models);
     if (parent) parent.available -= task.limit;
-    allocations.set(task.id, { task, available: task.limit - task.tokens });
+    slot.available -= task.tokens;
     return { ...task, model };
-  };
-  const planned = plan.tasks.map(allocate);
+  }
+  const planned = [...allocations.values()].map(allocate);
   function reserveHiring(count: number) {
     if (!count) return;
+    // Los encargos de RRHH comparten un residente. Cada lote conserva su
+    // propia clave de evento, incluso después de cerrar la consulta.
+    if (
+      tasks.length >= project.agentLimit ||
+      allocations.size >= MAX_AGENT_LIMIT
+    )
+      throw new Error("AGENT_LIMIT");
     if (!project.staffing?.tokensPerHire) throw new Error("BUDGET");
-    if (allocations.size >= 100) throw new Error("INVALID_PLAN");
-    return allocate(
+    const slot = authorize(
       hiringTask(
         planned[0]!.id,
         new Set(allocations.keys()),
         count * project.staffing.tokensPerHire,
       ),
     );
+    const assignment = allocate(slot);
+    allocations.set(slot.task.id, slot);
+    return assignment;
   }
-  const { resources, hires } = planHiring(plan.tasks, project.staffing);
+  const { resources, hires } = atLimit ?? planHiring(tasks, project.staffing);
   const hr = reserveHiring(hires.length);
   if (hr) planned.splice(1, 0, hr);
   const assignments = planned.map((task) => ({

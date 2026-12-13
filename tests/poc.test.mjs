@@ -10,7 +10,7 @@ const guide = () => import("../src/view/tour.mjs");
 
 test("la guía usa las seis proyecciones del motor, sin el contenido del hilo", async () => {
   const { story } = await server();
-  const { frames, budget } = story();
+  const { frames, budget, revisions } = story();
   const run = officeRun();
   const expected = [run.snapshot()];
   for (const step of ["meet", "assign", "work", "review", "finish"]) {
@@ -27,7 +27,7 @@ test("la guía usa las seis proyecciones del motor, sin el contenido del hilo", 
     ]);
   }
   assert.deepEqual(budget, { reserved: 8500, limit: 10000 });
-  assert.deepEqual(story(), { frames, budget });
+  assert.deepEqual(story(), { frames, budget, revisions });
 });
 
 test("avanzar, volver, pausar, saltar y reiniciar solo cambian la reproducción", async () => {
@@ -193,11 +193,26 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     /default-src 'self'/,
   );
   assert.match(await page.text(), /poc.mjs/);
+  const styles = await (await get("/poc.css")).text();
+  assert.match(styles, /#office\s*\{[^}]*pointer-events:\s*auto\b/);
   const assets = [
     "/poc.mjs",
     "/tour.mjs",
     "/poc.css",
+    "/poc-run.css",
+    "/poc-deliveries.css",
+    "/poc-handoff.mjs",
+    "/poc-run.mjs",
+    "/poc-staff.mjs",
+    "/site.mjs",
+    "/site-model.mjs",
+    "/poc-map.mjs",
+    "/poc-map.css",
     "/stage.mjs",
+    "/expansion.mjs",
+    "/staffing.mjs",
+    "/staffing-ui.mjs",
+    "/staffing.css",
     "/activity.mjs",
     "/node_modules/three/build/three.module.js",
   ];
@@ -212,6 +227,7 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
   for (const path of [
     "/index.html",
     "/studio.mjs",
+    "/site.d.mts",
     "/local/events",
     "/project.json",
     "/package.json",
@@ -234,7 +250,17 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
 
 // Exercise real controls with either a test renderer or no WebGL.
 // Use the IDs of the shipped HTML rather than silently accepting missing controls.
-async function textGuide(t, reduced, { available = true, view } = {}) {
+async function textGuide(
+  t,
+  reduced,
+  {
+    available = true,
+    view,
+    beforeStage,
+    projects = false,
+    storage = new Map(),
+  } = {},
+) {
   const { openGuide } = await import("../src/view/poc.mjs");
   const html = await readFile(
     new URL("../src/view/poc.html", import.meta.url),
@@ -256,6 +282,7 @@ async function textGuide(t, reduced, { available = true, view } = {}) {
     children: [],
     attrs: new Map(),
     classList: { toggle() {}, remove() {} },
+    scrollIntoView() {},
     focus() {
       document.activeElement = this;
     },
@@ -298,9 +325,14 @@ async function textGuide(t, reduced, { available = true, view } = {}) {
     keydown;
   const { story } = await server();
   const env = {
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, val) => storage.set(key, val),
+    },
     document: {
       getElementById: get,
       createElement: element,
+      createElementNS: element,
       addEventListener(key, fn) {
         if (key === "keydown") keydown = fn;
       },
@@ -328,8 +360,18 @@ async function textGuide(t, reduced, { available = true, view } = {}) {
         : Reflect.deleteProperty(globalThis, k),
     );
   }
+  get("poc").hidden = true;
+  get("zoom").hidden = /<div id="zoom" hidden>/.test(html);
   get("fallback").hidden = true;
-  await openGuide(view ? async () => ({ stage: () => view }) : undefined);
+  await openGuide(
+    view
+      ? async () => {
+          beforeStage?.(get);
+          return { stage: () => view };
+        }
+      : undefined,
+    projects ? "project" : "guide",
+  );
   if (!available) return { get };
   assert.equal(get("poc").hidden, false);
   assert.equal(get("fallback").hidden, !!view);
@@ -739,3 +781,1267 @@ for (const method of ["draw", "configure"]) {
     },
   );
 }
+
+test("la guía sirve el asistente y su memoria solo en el origen local", async (t) => {
+  const { createPoc } = await server();
+  const app = createPoc();
+  app.listen(0, "127.0.0.1");
+  await once(app, "listening");
+  t.after(() => {
+    app.closeAllConnections();
+    app.close();
+  });
+  const base = "http://127.0.0.1:" + app.address().port;
+  const get = (path, options) => fetch(base + path, options);
+  const page = await get("/asistente");
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type"), /^text\/html/);
+  assert.match(
+    page.headers.get("content-security-policy"),
+    /frame-ancestors 'none'/,
+  );
+  assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.match(await page.text(), /assistant\.mjs/);
+  for (const name of ["assistant.css", "assistant.mjs", "brain.mjs"]) {
+    assert.equal((await get("/" + name)).status, 200);
+  }
+  for (const path of [
+    "/asistente?access=otra",
+    "/assistant/config?debug",
+    "/examples/assistant.mjs",
+    "/model-provider.ts",
+    "/.env",
+    "/brain.json",
+    "/src/view/brain.mjs",
+  ]) {
+    assert.equal((await get(path)).status, 404);
+  }
+  assert.equal(
+    (
+      await get("/asistente", {
+        headers: { Origin: "https://example.invalid" },
+      })
+    ).status,
+    404,
+  );
+  assert.deepEqual(await (await get("/assistant/config")).json(), {
+    connection: null,
+  });
+  const headers = { "Content-Type": "application/json", Origin: base };
+  const task = {
+    caseId: "web",
+    role: "specialist",
+    prompt: "Entrega una portada.",
+    provider: "builtin",
+    notes: ["Usar verde pino"],
+  };
+  const send = (path, input) =>
+    get(path, { method: "POST", headers, body: JSON.stringify(input) });
+  const answer = await (await send("/assistant/run", task)).json();
+  assert.equal(answer.provider, "builtin");
+  assert.ok(answer.text.includes(task.notes[0]));
+  assert.equal(
+    (await send("/assistant/prepare", { ...task, provider: "nvidia" })).status,
+    403,
+  );
+  const frames = await (await get("/story.json")).text();
+  assert.ok(!frames.includes(task.prompt) && !frames.includes(task.notes[0]));
+});
+
+test("la conexión pertenece a un proceso, viaja por cabecera y nunca entra en la historia compartida", async (t) => {
+  const { createPoc } = await server();
+  const calls = [];
+  const model = {
+    info: {
+      id: "agent",
+      label: "Ejemplo",
+      model: "local-1",
+      origin: "http://127.0.0.1:8080",
+      fingerprint: "huella",
+      remote: false,
+      maxTokens: 1024,
+    },
+    async complete(messages) {
+      calls.push(messages);
+      return {
+        text: "Respuesta local de prueba",
+        usage: null,
+        truncated: false,
+      };
+    },
+  };
+  async function start() {
+    const app = createPoc({ model });
+    app.listen(0, "127.0.0.1");
+    await once(app, "listening");
+    t.after(() => {
+      app.closeAllConnections();
+      app.close();
+    });
+    return {
+      base: "http://127.0.0.1:" + app.address().port,
+      access: app.assistantAccess,
+    };
+  }
+  const { base, access } = await start();
+  assert.match(access, /^[a-zA-Z0-9_-]{43}$/);
+  const headers = {
+    "Content-Type": "application/json",
+    Origin: base,
+    "X-Office-Session": access,
+  };
+  const config = await (
+    await fetch(base + "/assistant/config", { headers })
+  ).json();
+  assert.deepEqual(config, { connection: model.info });
+  const second = await start();
+  const old = await fetch(second.base + "/assistant/config", {
+    headers: { ...headers, Origin: second.base },
+  });
+  assert.deepEqual(await old.json(), { connection: null });
+  const task = {
+    caseId: "dev",
+    role: "ceo",
+    prompt: "Propón una validación",
+    provider: "agent",
+    notes: [],
+  };
+  const post = async (path, payload) =>
+    (
+      await fetch(base + "/assistant/" + path, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      })
+    ).json();
+  const preview = await post("prepare", task);
+  assert.equal(calls.length, 0);
+  const result = await post("run", { ...task, ticket: preview.ticket });
+  assert.equal(result.text, "Respuesta local de prueba");
+  assert.deepEqual(calls, [preview.messages]);
+  for (const path of ["/", "/story.json", "/asistente", "/assistant/config"]) {
+    const value = await (await fetch(base + path)).text();
+    assert.ok(
+      !value.includes(access) &&
+        !value.includes(task.prompt) &&
+        !value.includes(result.text),
+    );
+  }
+});
+
+// The normal entry point runs an editable project. The original guided
+// examples remain available without sharing the project's clock or draft.
+test("un proyecto arranca en el editor, sigue el puesto activo y la guía conserva la decisión pendiente", async (t) => {
+  const locations = [];
+  const view = {
+    configure() {},
+    location(room, person) {
+      locations.push([room.id, person?.id]);
+    },
+    draw() {},
+    invalidate() {},
+    magnify() {},
+  };
+  const { get, click, key, advance } = await textGuide(t, false, {
+    projects: true,
+    view,
+  });
+  assert.equal(get("project-panel").hidden, false);
+  assert.equal(get("guide-panel").hidden, true);
+  assert.match(get("project-prompt").value, /correo obligatorio/);
+  click("change-prompt");
+  const prompt = get("project-prompt").value;
+  assert.match(prompt, /correo opcional/);
+  click("begin-project");
+  assert.equal(get("run-index").textContent, "1 / 7");
+  assert.match(get("run-speaker").textContent, /Vera/);
+  assert.equal(locations.at(-1)[1], 1);
+  advance(10);
+  assert.equal(get("run-index").textContent, "2 / 7");
+  click("pause");
+  advance(20);
+  assert.equal(get("run-index").textContent, "2 / 7");
+  click("pause");
+  click("run-next");
+  click("run-next");
+  assert.equal(get("run-gate").hidden, false);
+  assert.equal(get("delivery-view").hidden, false);
+  assert.equal(get("world").hidden, true);
+  click("return-scene");
+  assert.equal(get("world").hidden, false);
+  assert.equal(locations.at(-1)[1], 4);
+  click("guide-mode");
+  assert.equal(get("project-panel").hidden, true);
+  assert.equal(get("guide-panel").hidden, false);
+  click("next");
+  click("next");
+  advance(14);
+  click("project-mode");
+  assert.equal(get("run-rail").hidden, false);
+  assert.equal(
+    get("run-rail").children[3].getAttribute("aria-current"),
+    "step",
+  );
+  assert.equal(get("guide-panel").hidden, true);
+  assert.equal(get("run-gate").hidden, false);
+  assert.equal(get("project-prompt").value, prompt);
+  key("End");
+  key("ArrowRight");
+  assert.equal(get("run-index").textContent, "4 / 7");
+  click("run-approve");
+  assert.equal(get("run-index").textContent, "5 / 7");
+  assert.equal(get("delivery-view").hidden, true);
+  click("run-next");
+  click("run-next");
+  assert.match(get("run-outcome").textContent, /Acepta el alta/);
+  assert.equal(get("delivery-view").hidden, false);
+  click("view-first");
+  click("view-second");
+  assert.equal(get("view-second").getAttribute("aria-pressed"), "true");
+  click("return-scene");
+  click("inspect-project");
+  assert.equal(document.activeElement, get("delivery-host"));
+  get("view-first").focus();
+  click("view-first");
+  assert.equal(document.activeElement, get("view-first"));
+  key("Home");
+  assert.equal(get("project-prompt").value, prompt);
+  assert.equal(get("project-work").hidden, true);
+});
+
+test("sin WebGL se completan catorce proyectos, se ven las cuatro plantas y la consultora puede quedar en espera", async (t) => {
+  const { get, click, key, advance, roster } = await textGuide(t, true, {
+    projects: true,
+  });
+  assert.equal(get("fallback").hidden, false);
+  for (const id of [
+    "dev",
+    "sysadmin",
+    "soc",
+    "finance",
+    "personal",
+    "web",
+    "consulting",
+  ]) {
+    click("choose-" + id);
+    let outcome;
+    for (const second of [false, true]) {
+      if (second) click("change-prompt");
+      assert.equal(get("begin-project").disabled, false, id);
+      click("begin-project");
+      advance(18);
+      assert.match(get("run-index").textContent, /^1 \/ /);
+      const floors = new Set();
+      let approvals = 0;
+      for (let n = 0; n < 9 && get("run-result").hidden; n++) {
+        if (id === "consulting" && n >= 2 && n <= 5)
+          floors.add(get("room").textContent);
+        if (!get("run-gate").hidden) {
+          approvals++;
+          key("ArrowRight");
+          key("End");
+          assert.equal(get("run-gate").hidden, false);
+          click("run-approve");
+        } else click("run-next");
+      }
+      assert.equal(approvals, 1, id);
+      assert.equal(get("run-result").hidden, false, id);
+      if (id === "consulting") {
+        assert.deepEqual(
+          [...floors],
+          ["Desarrollo", "Sistemas", "SOC", "Finanzas"],
+        );
+        assert.equal(get("run-result").dataset.hold, String(second));
+        if (second)
+          assert.ok(
+            !get("people").children.some(
+              (r) => r.children[2].textContent === "Aceptada",
+            ),
+          );
+      }
+      if (id === "web") assert.equal(get("save-site").hidden, false);
+      if (!get("delivery-view").hidden) click("return-scene");
+      assert.equal(get("list").hidden, false);
+      assert.equal(roster().length, 5);
+      click("run-history");
+      assert.match(get("record-content").textContent, /Decisión tomada/);
+      click("record-close");
+      if (second) assert.notEqual(outcome, get("run-outcome").textContent, id);
+      outcome = get("run-outcome").textContent;
+      click("run-edit");
+    }
+  }
+});
+
+test("las tareas devueltas por el motor coinciden con el agente responsable de repetirlas", async () => {
+  const { briefFor, planProject } = await import("../src/view/poc-briefs.mjs");
+  const { story } = await server();
+  const { frames, revisions } = story();
+  for (const [id, states] of Object.entries(revisions)) {
+    const { steps } = planProject(id, briefFor(id).prompt);
+    const retry = steps[steps.findIndex((step) => step.gate) + 1];
+    const changed = states.decision.findIndex((d) => d.state === "planned");
+    assert.equal(changed + 1, retry.actor, id);
+    assert.ok(states.working[changed].version > frames[3][changed].version);
+  }
+});
+
+function panelFields(host) {
+  const fields = {};
+  function scan(node) {
+    if (node.dataset?.staffing) fields[node.dataset.staffing] = node;
+    node.children?.forEach(scan);
+  }
+  scan(host);
+  return fields;
+}
+
+test("la oficina gana puestos con cada alta y mantiene su proyecto al cambiar el límite", async (t) => {
+  const scenes = [];
+  let follow;
+  const view = {
+    configure(config) {
+      scenes.push(config);
+    },
+    location(room, person) {
+      follow = person;
+    },
+    draw() {},
+    invalidate() {},
+  };
+  const { get, click, roster, key, advance } = await textGuide(t, false, {
+    projects: true,
+    view,
+  });
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.equal(scenes.at(-1).staff.length, 5);
+  click("change-prompt");
+  const prompt = get("project-prompt").value;
+  click("begin-project");
+  click("staff-open");
+  assert.equal(get("staff-dialog").open, true);
+  advance(15);
+  assert.equal(key("ArrowRight"), false);
+  assert.equal(get("run-index").textContent, "1 / 7");
+  const f = panelFields(get("staff-controls"));
+  f.team.value = "Soporte";
+  f.size.value = "7";
+  await f.add.onclick();
+  assert.equal(get("staff-count").textContent, "12/12");
+  assert.equal(roster().length, 12);
+  assert.ok(roster().some((name) => name.includes("Líder · Soporte")));
+  const first = scenes.at(-1).staff;
+  assert.equal(first.length, 12);
+  assert.ok(!first.find((p) => p.id === 9));
+  assert.equal(f.add.disabled, true);
+  f.limit.value = "14";
+  await f.save.onclick();
+  assert.equal(get("staff-count").textContent, "12/14");
+  assert.equal(scenes.at(-1).staff.length, 12);
+  f.team.value = "Datos";
+  f.size.value = "1";
+  await f.add.onclick();
+  assert.equal(get("staff-count").textContent, "13/14");
+  const scene = scenes.at(-1);
+  assert.equal(scene.staff.length, 13);
+  assert.deepEqual(scene.staff.slice(0, 12), first);
+  const added = scene.staff.slice(5);
+  const positions = added.map((p) => {
+    const pose = scene.sample(p);
+    assert.ok(Number.isFinite(pose.x) && Number.isFinite(pose.z));
+    return [pose.x, pose.z].join();
+  });
+  assert.equal(new Set(positions).size, added.length);
+  assert.equal(follow, undefined);
+  click("staff-done");
+  assert.equal(get("staff-dialog").open, false);
+  assert.equal(get("project-prompt").value, prompt);
+  click("team-view");
+  get("people").children.at(-1).children[1].onclick();
+  assert.equal(follow.id, scene.staff.at(-1).id);
+  assert.equal(get("world").hidden, false);
+  click("run-next");
+  assert.equal(get("run-index").textContent, "2 / 7");
+  assert.equal(roster().length, 13);
+  click("choose-soc");
+  assert.equal(get("staff-count").textContent, "5/12");
+  click("choose-dev");
+  assert.equal(get("staff-count").textContent, "13/14");
+});
+
+test("la consultora permite recorrer y ampliar sus cuatro suboficinas de forma independiente sin WebGL", async (t) => {
+  const { get, click, roster } = await textGuide(t, true, { projects: true });
+  click("choose-consulting");
+  click("staff-open");
+  const picker = get("staff-floor");
+  assert.equal(picker.children.length, 5);
+  const show = (i) => {
+    picker.value = String(i);
+    picker.onchange();
+  };
+  for (let i = 0; i < 4; i++) {
+    show(i);
+    const f = panelFields(get("staff-controls"));
+    assert.equal(get("staff-count").textContent, "5/12");
+    f.team.value = "Apoyo " + i;
+    f.size.value = String(i + 1);
+    f.limit.value = String(14 + i);
+    await f.save.onclick();
+    await f.add.onclick();
+    assert.equal(roster().length, 6 + i);
+  }
+  show(-1);
+  assert.equal(get("staff-count").textContent, "5/12");
+  for (let i = 3; i >= 0; i--) {
+    show(i);
+    assert.equal(get("staff-count").textContent, 6 + i + "/" + (14 + i));
+    assert.ok(
+      roster()
+        .at(-1)
+        .includes("Apoyo " + i),
+    );
+  }
+  click("staff-done");
+  assert.equal(get("room").textContent, "Desarrollo");
+  click("staff-back");
+  assert.equal(roster().length, 5);
+  assert.equal(get("staff-back").hidden, true);
+  click("begin-project");
+  click("run-next");
+  assert.equal(get("staff-count").textContent, "5/12");
+  for (let i = 0; i < 4; i++) {
+    click("run-next");
+    assert.equal(get("staff-count").textContent, 6 + i + "/" + (14 + i));
+  }
+  click("choose-sysadmin");
+  assert.equal(get("staff-count").textContent, "5/12");
+});
+
+test("la visita no consume plazas permanentes ni traslada a la plantilla entre pisos", async (t) => {
+  const { get, click, jump, roster } = await textGuide(t, true);
+  click("staff-open");
+  const principal = panelFields(get("staff-controls"));
+  principal.team.value = "Soporte";
+  await principal.add.onclick();
+  click("staff-done");
+  jump(4);
+  click("meeting");
+  assert.equal(get("staff-count").textContent, "8/12");
+  assert.equal(roster().length, 9);
+  click("outbound");
+  assert.equal(get("staff-count").textContent, "1/12");
+  click("staff-open");
+  const design = panelFields(get("staff-controls"));
+  design.team.value = "Color";
+  design.size.value = "2";
+  await design.add.onclick();
+  click("staff-done");
+  assert.equal(roster().length, 3);
+  assert.ok(roster().some((title) => title.includes("Color")));
+  click("meeting");
+  assert.equal(get("staff-count").textContent, "8/12");
+  assert.ok(!roster().some((title) => title.includes("Color")));
+  assert.ok(roster().some((title) => title.includes("Soporte")));
+});
+
+test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar los prompts y solo se restablecen con confirmación", async (t) => {
+  const data = new Map();
+  let ui = await textGuide(t, true, { projects: true, storage: data });
+  ui.get("project-prompt").value = "Encargo único";
+  ui.click("staff-open");
+  const fields = panelFields(ui.get("staff-controls"));
+  fields.team.value = "Datos";
+  await fields.add.onclick();
+  ui.click("staff-done");
+  assert.equal(data.size, 1);
+  assert.deepEqual(JSON.parse(Array.from(data.values())[0]), {
+    agentLimit: 12,
+    agentTeams: ["Datos", "Datos", "Datos"],
+  });
+  ui = await textGuide(t, true, { projects: true, storage: data });
+  assert.equal(ui.roster().length, 8);
+  ui.click("staff-open");
+  ui.click("staff-reset");
+  ui.click("staff-cancel");
+  ui.click("staff-clear");
+  assert.equal(ui.roster().length, 8);
+  ui.click("staff-reset");
+  ui.click("staff-clear");
+  assert.equal(ui.roster().length, 5);
+  data.set(Array.from(data.keys())[0], "{");
+  ui = await textGuide(t, true, { projects: true, storage: data });
+  assert.equal(ui.get("staff-count").textContent, "5/12");
+});
+
+test("la oficina confirma el traspaso solo con el borrador visible y respeta el cambio de caso", async (t) => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
+  t.after(() =>
+    prior
+      ? Object.defineProperty(globalThis, "window", prior)
+      : Reflect.deleteProperty(globalThis, "window"),
+  );
+  for (const mode of ["success", "changed", "unavailable"]) {
+    const draft = {
+      caseId: "web",
+      prompt: "  Diseña la web de mi panadería  ",
+    };
+    const origin = "http://127.0.0.1:4174";
+    const states = [];
+    let loading;
+    const page = {
+      location: new URL("/#draft=" + "b".repeat(48), origin),
+      history: {
+        replaceState(_state, _title, href) {
+          page.location = new URL(href, origin);
+        },
+      },
+      crypto: globalThis.crypto,
+      addEventListener() {},
+      removeEventListener() {},
+      setTimeout,
+      clearTimeout,
+      BroadcastChannel: class {
+        postMessage({ type, receiver, destination }) {
+          if (type === "ready") {
+            loading = document.getElementById("poc").hidden;
+            document.getElementById("pause").onclick();
+            queueMicrotask(() => {
+              if (mode === "changed") {
+                document.getElementById("choose-soc").onclick();
+                document.getElementById("project-prompt").value = "Mi edición";
+              }
+              this.onmessage?.({
+                origin,
+                data: {
+                  type: "draft",
+                  receiver,
+                  destination,
+                  draft,
+                  receipt: "c".repeat(48),
+                },
+              });
+            });
+          }
+          if (type === "ack")
+            states.push(document.getElementById("project-prompt").value);
+        }
+        close() {}
+      },
+    };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: page,
+    });
+    const { get } = await textGuide(t, true, {
+      available: mode !== "unavailable",
+      projects: true,
+    });
+    if (mode !== "unavailable") assert.equal(loading, true);
+    assert.deepEqual(states, mode === "success" ? [draft.prompt] : []);
+    if (mode === "success") {
+      assert.equal(get("project-prompt").value, draft.prompt);
+      assert.equal(get("choose-web").getAttribute("aria-current"), "true");
+      assert.equal(get("project-work").hidden, true);
+    }
+    if (mode === "changed")
+      assert.equal(get("project-prompt").value, "Mi edición");
+    if (mode === "unavailable") assert.equal(get("poc").hidden, true);
+  }
+});
+
+test("una visita de Sistemas identifica la sede central al añadir personal en Dirección", async (t) => {
+  const { get, click, jump, roster } = await textGuide(t, true);
+  click("choose-consulting");
+  jump(2);
+  const controls = (name) =>
+    get("story-page").children[2].children.find((n) => n.className === name)
+      .children;
+  controls("departments")[1].onclick();
+  controls("stops")[1].onclick();
+  click("overview");
+  assert.equal(get("room").textContent, "Sede central");
+  click("staff-open");
+  assert.equal(get("staff-title").textContent, "Sede central");
+  const fields = panelFields(get("staff-controls"));
+  fields.team.value = "Compras";
+  await fields.add.onclick();
+  click("staff-done");
+  assert.equal(get("room").textContent, "Sede central");
+  assert.equal(get("staff-count").textContent, "8/12");
+  assert.equal(roster().length, 9);
+  controls("stops")[0].onclick();
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.equal(get("room").textContent, "Planta de Sistemas");
+  assert.ok(!roster().some((name) => name.includes("Compras")));
+});
+
+test("si se pierde la vista 3D, la lista deja de ofrecer botones sin destino", async (t) => {
+  const view = { configure() {}, location() {}, invalidate() {}, draw() {} };
+  const { get, advance } = await textGuide(t, false, { view });
+  const first = () => get("people").children[0].children[1];
+  assert.equal(typeof first().onclick, "function");
+  view.draw = () => {
+    throw Error("Fallo gráfico de prueba");
+  };
+  advance(0.3);
+  assert.equal(get("list").hidden, false);
+  assert.equal(first().onclick, undefined);
+});
+
+function floorCamera() {
+  const scenes = [];
+  let room, person;
+  return {
+    scenes,
+    get room() {
+      return room;
+    },
+    get follow() {
+      return person;
+    },
+    view: {
+      configure(c) {
+        scenes.push(c);
+      },
+      location(value, target) {
+        room = value;
+        person = target;
+      },
+      draw() {},
+      invalidate() {},
+    },
+  };
+}
+test("subir el máximo redimensiona toda la planta vacía y cada alta solo ocupa puestos existentes", async (t) => {
+  const camera = floorCamera();
+  const { get, click, roster } = await textGuide(t, true, {
+    view: camera.view,
+    projects: true,
+  });
+  const latest = () => camera.scenes.at(-1);
+  const first = latest().site;
+  assert.equal(first.limit, 12);
+  assert.equal(first.meetings, 2);
+  assert.equal(first.seats.length, 12);
+  assert.equal(roster().length, 5);
+  assert.equal(get("scene").dataset.expanded, "true");
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "18";
+  await f.save.onclick();
+  const resize = latest().site;
+  assert.ok(resize.width > first.width && resize.depth > first.depth);
+  assert.equal(resize.meetings, 3);
+  assert.equal(resize.seats.length, 18);
+  assert.equal(roster().length, 5);
+  f.team.value = "Web";
+  f.size.value = "4";
+  await f.add.onclick();
+  f.team.value = "QA";
+  f.size.value = "3";
+  await f.add.onclick();
+  assert.deepEqual(latest().site, resize);
+  assert.equal(roster().length, 12);
+  for (const p of latest().staff.slice(5)) {
+    const pose = latest().sample(p);
+    const seat = resize.seats[p.desk - 1];
+    assert.deepEqual(
+      [pose.x, pose.z, pose.angle],
+      [seat.x, seat.z, seat.angle],
+    );
+  }
+  f.limit.value = "11";
+  await f.save.onclick();
+  assert.equal(latest().site.limit, 18);
+  f.limit.value = "12";
+  await f.save.onclick();
+  assert.deepEqual(latest().site, first);
+  assert.equal(roster().length, 12);
+  click("staff-done");
+  click("begin-project");
+  click("run-next");
+  assert.deepEqual(latest().site, first);
+});
+test("la consultora conserva cinco planos distintos y recupera su sede y la fase de trabajo", async (t) => {
+  const camera = floorCamera();
+  const { get, click } = await textGuide(t, true, {
+    view: camera.view,
+    projects: true,
+  });
+  const site = () => camera.scenes.at(-1).site;
+  click("choose-consulting");
+  const headquarters = site();
+  assert.equal(headquarters.limit, 12);
+  click("staff-open");
+  const picker = get("staff-floor");
+  const select = (n) => {
+    picker.value = String(n);
+    picker.onchange();
+  };
+  const sites = [];
+  for (let i = 0; i < 4; i++) {
+    select(i);
+    sites.push(site());
+  }
+  assert.equal(
+    new Set(
+      [headquarters, ...sites].map((s) => s.rooms.map((r) => r.id).join()),
+    ).size,
+    5,
+  );
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "24";
+  await f.save.onclick();
+  assert.equal(site().meetings, 4);
+  sites[3] = site();
+  select(0);
+  assert.deepEqual(site(), sites[0]);
+  click("staff-done");
+  click("staff-back");
+  assert.deepEqual(site(), headquarters);
+  click("begin-project");
+  click("run-next");
+  for (const expected of sites) {
+    click("run-next");
+    assert.deepEqual(site(), expected);
+  }
+  click("choose-web");
+  assert.notDeepEqual(site(), sites[0]);
+});
+test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampliar la planta", async (t) => {
+  const camera = floorCamera();
+  const storage = new Map();
+  const { get, click } = await textGuide(t, true, {
+    view: camera.view,
+    projects: true,
+    storage,
+  });
+  const latest = () => camera.scenes.at(-1);
+  const site = latest().site;
+  assert.ok(site.hrSeat);
+  assert.equal(latest().selectOnly, true);
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.match(get("team-hr-status").textContent, /En espera/);
+  assert.ok(!latest().staff.some((p) => p.role === "hr"));
+  click("staff-open");
+  assert.equal(get("staff-hr").textContent, "Llamar a RRHH");
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "6/12");
+  assert.equal(latest().site, site);
+  assert.equal(latest().staff.filter((p) => p.role === "hr").length, 1);
+  const resident = latest().staff.find((p) => p.role === "hr");
+  assert.equal(resident.name, "Clara");
+  const pose = latest().sample(resident);
+  assert.equal(pose.place, "hr");
+  assert.equal(pose.x, site.hrSeat.x);
+  assert.equal(pose.z, site.hrSeat.z);
+  assert.equal(storage.size, 0);
+  const f = panelFields(get("staff-controls"));
+  assert.equal(f.limit.min, "6");
+  assert.equal(f.size.max, "6");
+  f.limit.value = "5";
+  await f.save.onclick();
+  assert.equal(get("staff-count").textContent, "6/12");
+  click("staff-hr-view");
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("staff-dialog").open, false);
+  assert.equal(get("hr-card").hidden, false);
+  click("team-view");
+  assert.equal(get("hr-card").hidden, true);
+  click("team-view");
+  assert.equal(get("hr-card").hidden, false);
+  assert.equal(camera.room.id, "hr");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /6 de 12.*6 libres/);
+  const picker = get("map-select");
+  picker.value = "hr";
+  picker.onchange();
+  assert.match(get("map-detail").textContent, /Clara.*En consulta/);
+  const rooms = get("map-image").children[0].children;
+  const hr = rooms.find((n) => n.getAttribute("data-zone") === "hr");
+  assert.equal(hr.getAttribute("data-hr"), "active");
+  assert.equal(
+    rooms
+      .flatMap((n) => n.children)
+      .filter((s) => s.getAttribute("data-used") === "true").length,
+    5,
+  );
+  click("map-view");
+  click("hr-quick");
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.match(get("team-hr-status").textContent, /En espera/);
+  assert.equal(latest().site, site);
+  assert.equal(latest().staff.length, 5);
+  click("overview");
+  assert.equal(get("hr-card").hidden, true);
+  latest().onResident();
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("hr-card").hidden, false);
+  assert.equal(get("staff-count").textContent, "5/12");
+});
+
+test("llamar mientras se configura un equipo conserva el borrador y vuelve a comprobar las plazas", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("staff-open");
+  const fields = () => panelFields(get("staff-controls"));
+  const draft = fields();
+  draft.limit.value = "14";
+  draft.team.value = "Compras";
+  draft.size.value = "7";
+  click("staff-hr");
+  const active = fields();
+  assert.equal(active.team.value, "Compras");
+  assert.equal(active.size.value, "7");
+  assert.equal(active.limit.value, "14");
+  assert.equal(active.size.max, "6");
+  await active.add.onclick();
+  assert.equal(get("staff-count").textContent, "6/12");
+  await active.save.onclick();
+  await active.add.onclick();
+  assert.equal(get("staff-count").textContent, "13/14");
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "12/14");
+});
+
+test("la consulta se limita a su planta y se puede terminar sin WebGL", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("choose-consulting");
+  click("staff-open");
+  const select = (n) => {
+    get("staff-floor").value = String(n);
+    get("staff-floor").onchange();
+  };
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "6/12");
+  select(0);
+  assert.equal(get("staff-count").textContent, "5/12");
+  const f = panelFields(get("staff-controls"));
+  f.team.value = "RRHH";
+  f.size.value = "7";
+  await f.add.onclick();
+  assert.equal(get("staff-hr").disabled, true);
+  assert.match(get("staff-hr-status").textContent, /plaza libre/);
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "12/12");
+  select(-1);
+  assert.equal(get("staff-count").textContent, "6/12");
+  assert.equal(get("staff-hr").textContent, "Finalizar consulta");
+  click("staff-done");
+  click("team-hr");
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.match(get("team-hr-status").textContent, /En espera/);
+});
+
+test("solo el capítulo de la llamada activa automáticamente a RRHH y respeta el aforo", async (t) => {
+  const camera = floorCamera();
+  const { get, click, jump } = await textGuide(t, true, { view: camera.view });
+  jump(3);
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("staff-count").textContent, "6/12");
+  assert.match(get("hr-guide").textContent, /En consulta/);
+  click("pause");
+  click("pause");
+  assert.equal(get("staff-count").textContent, "6/12");
+  jump(2);
+  assert.equal(get("staff-count").textContent, "5/12");
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "5";
+  await f.save.onclick();
+  click("staff-done");
+  jump(3);
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("staff-count").textContent, "5/5");
+  assert.match(get("hr-guide").textContent, /plaza libre/);
+  jump(0);
+  assert.equal(get("staff-count").textContent, "5/5");
+});
+
+test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible sin avanzar el proyecto", async (t) => {
+  const camera = floorCamera();
+  const { get, click, advance, key } = await textGuide(t, false, {
+    view: camera.view,
+    projects: true,
+  });
+  click("begin-project");
+  click("map-open");
+  assert.equal(get("map-dialog").open, true);
+  advance(20);
+  assert.equal(key("ArrowRight"), false);
+  assert.equal(get("run-index").textContent, "1 / 7");
+  assert.match(get("map-summary").textContent, /5 de 12.*7 libres.*2 salas/);
+  assert.equal(get("map-select").children.length, 8);
+  const svg = get("map-image").children[0];
+  assert.ok(svg.getAttribute("viewBox"));
+  const picker = get("map-select");
+  picker.value = "moon";
+  picker.onchange();
+  click("map-view");
+  assert.equal(get("map-dialog").open, false);
+  assert.equal(camera.room.id, "moon");
+  assert.equal(get("room").textContent, "Sala Luna");
+  assert.equal(camera.follow, undefined);
+  click("overview");
+  assert.equal(camera.room.id, "all");
+  click("map-open");
+  click("map-edit");
+  assert.equal(get("staff-dialog").open, true);
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "6";
+  await f.save.onclick();
+  click("staff-done");
+  click("map-open");
+  assert.match(
+    get("map-summary").textContent,
+    /5 de 6.*1 libre.*1 sala de reuniones/,
+  );
+  assert.equal(get("map-select").children.length, 6);
+  assert.ok(!get("map-select").children.some((o) => o.value === "moon"));
+  click("map-close");
+});
+test("el plano explica el mobiliario de la sala sin sumar sillas a la plantilla", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  const numbers = [];
+  for (const limit of [12, 25, 19, 12]) {
+    click("staff-open");
+    const f = panelFields(get("staff-controls"));
+    f.limit.value = String(limit);
+    await f.save.onclick();
+    click("staff-done");
+    click("map-open");
+    const picker = get("map-select");
+    const counts = [];
+    for (const [id, noun] of [
+      ["sun", "sillas"],
+      ["break", "asientos"],
+    ]) {
+      picker.value = id;
+      picker.onchange();
+      const words = get("map-detail").textContent;
+      const count = Number(words.match(new RegExp("(\\d+) " + noun))?.[1]);
+      assert.ok(count >= 3, words);
+      counts.push(count);
+    }
+    numbers.push(counts);
+    assert.equal(get("staff-count").textContent, "5/" + limit);
+    click("map-close");
+  }
+  assert.ok(numbers[1][0] > numbers[0][0]);
+  assert.ok(numbers[2][1] > numbers[0][1]);
+  assert.deepEqual(numbers.at(-1), numbers[0]);
+});
+test("las salas de descanso se pueden recorrer y desaparecen al reducir el máximo", async (t) => {
+  const camera = floorCamera();
+  const { get, click } = await textGuide(t, false, {
+    view: camera.view,
+    projects: true,
+  });
+  for (const limit of [13, 18, 24, 25, 100, 12]) {
+    click("staff-open");
+    const f = panelFields(get("staff-controls"));
+    f.limit.value = String(limit);
+    await f.save.onclick();
+    click("staff-done");
+    const n = Math.ceil(limit / 12);
+    const label = n + (n === 1 ? " sala" : " salas") + " de descanso";
+    assert.ok(get("map-open").getAttribute("aria-label").includes(label));
+    click("map-open");
+    assert.ok(get("map-summary").textContent.includes(label));
+    const picker = get("map-select");
+    const lounges = picker.children.filter((o) => o.value.startsWith("break"));
+    assert.equal(lounges.length, n);
+    const last = lounges.at(-1);
+    const zone = get("map-image").children[0].children.find(
+      (g) => g.getAttribute("data-zone") === last.value,
+    );
+    zone.onclick();
+    assert.equal(picker.value, last.value);
+    assert.match(get("map-detail").textContent, /descanso y café/);
+    click("map-view");
+    assert.equal(camera.room.id, n === 1 ? "break" : "break-" + n);
+    assert.equal(
+      get("room").textContent,
+      n === 1 ? "Descanso" : "Descanso " + n,
+    );
+  }
+});
+
+test("el plano sigue disponible sin WebGL y la visita no figura como puesto adicional", async (t) => {
+  const { get, click, jump } = await textGuide(t, true);
+  jump(4);
+  click("meeting");
+  click("map-open");
+  assert.equal(get("map-view").hidden, true);
+  assert.match(get("map-summary").textContent, /5 de 12.*7 libres/);
+  click("map-close");
+  click("outbound");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /1 de 12.*11 libres/);
+  click("map-edit");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "1";
+  await f.save.onclick();
+  click("staff-done");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /1 de 1.*0 libres/);
+  click("map-close");
+  click("meeting");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /5 de 12.*7 libres/);
+});
+
+test("la ampliación del plano conserva la sala elegida y el texto permite localizar puestos sin 3D", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "100";
+  await f.save.onclick();
+  click("staff-done");
+  click("map-open");
+  const picker = get("map-select");
+  picker.value = "break-9";
+  picker.onchange();
+  assert.match(get("map-detail").textContent, /descanso y café/);
+  assert.equal(get("map-view").hidden, true);
+  picker.value = "desks-17";
+  picker.onchange();
+  assert.match(get("map-detail").textContent, /Libres [0-9]+, [0-9]+/);
+  assert.equal(get("map-image").dataset.zoom, "false");
+  click("map-zoom");
+  assert.equal(get("map-image").dataset.zoom, "true");
+  assert.equal(picker.value, "desks-17");
+  click("map-zoom");
+  assert.equal(get("map-image").dataset.zoom, "false");
+  const svg = get("map-image").children[0];
+  const zone = svg.children.find((g) => g.getAttribute("data-zone") === "ceo");
+  zone.onclick();
+  assert.equal(picker.value, "ceo");
+  assert.match(get("map-detail").textContent, /Dirección.*1 de 1.*Ocupado.*1/);
+  click("map-close");
+});
+
+test("una confirmación abierta no puede restablecer la plantilla de otra oficina", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("choose-soc");
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.team.value = "Turno";
+  f.size.value = "2";
+  await f.add.onclick();
+  click("staff-done");
+  click("choose-dev");
+  click("staff-open");
+  click("staff-reset");
+  // Forzar una actualización de la vista entre la confirmación y su evento.
+  click("choose-soc");
+  assert.equal(get("staff-count").textContent, "7/12");
+  click("staff-clear");
+  assert.equal(get("staff-count").textContent, "7/12");
+});
+test("el cierre pendiente del panel anterior no desmonta el de la nueva planta", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("staff-open");
+  click("staff-done");
+  click("staff-open");
+  get("staff-dialog").onclose();
+  const f = panelFields(get("staff-controls"));
+  assert.ok(f.team);
+  f.team.value = "Edición";
+  f.size.value = "1";
+  await f.add.onclick();
+  assert.equal(get("staff-count").textContent, "6/12");
+});
+
+test("la ida y la vuelta permanecen en la suboficina al reducir el máximo y al restablecer la plantilla", async (t) => {
+  const { get, click, jump, roster } = await textGuide(t, true);
+  click("choose-consulting");
+  click("staff-open");
+  const main = panelFields(get("staff-controls"));
+  main.size.value = "2";
+  main.team.value = "Compras";
+  await main.add.onclick();
+  click("staff-done");
+  jump(2);
+  const controls = (name) =>
+    get("story-page").children[2].children.find((n) => n.className === name)
+      .children;
+  for (const [number, name] of [
+    "Desarrollo",
+    "Sistemas",
+    "SOC",
+    "Finanzas",
+  ].entries()) {
+    controls("departments")[number].onclick();
+    for (const i of [0, 2]) {
+      controls("stops")[i].onclick();
+      assert.equal(get("room").textContent, "Planta de " + name);
+      click("staff-open");
+      const f = panelFields(get("staff-controls"));
+      for (const limit of [6, 100, 5, 12, 6]) {
+        f.limit.value = String(limit);
+        await f.save.onclick();
+        assert.equal(
+          get("staff-count").textContent,
+          "5/" + limit,
+          name + " con " + limit,
+        );
+        assert.equal(get("room").textContent, "Planta de " + name);
+        assert.ok(!roster().some((row) => row.includes("Compras")));
+      }
+      f.team.value = "Turno";
+      f.size.value = "1";
+      await f.add.onclick();
+      assert.equal(get("staff-count").textContent, "6/6");
+      click("staff-reset");
+      click("staff-clear");
+      assert.equal(get("staff-count").textContent, "5/12");
+      click("staff-done");
+      controls("stops")[1].onclick();
+      assert.equal(get("staff-count").textContent, "7/12");
+      assert.ok(roster().some((row) => row.includes("Compras")));
+    }
+  }
+});
+test("el cambio de máximo respeta cada cruce de planta en ambos sentidos durante el viaje", async () => {
+  const { shot, chapters } = await guide();
+  const { officeLayout } = await import("../src/view/site.mjs");
+  const { story } = await server();
+  const { frames } = story();
+  const cue = chapters.find((c) => c.id === "floors");
+  const visitor = { id: 9 };
+  const sites = [5, 12, 100].map((n) =>
+    officeLayout("demo/office/consulting", n),
+  );
+  const upper = officeLayout("demo/office/consulting", 12, 2);
+  for (const initial of sites) {
+    const route = visit(1, "both", { main: initial, upper });
+    const stops = [
+      route.enterMain - 0.01,
+      route.enterMain + 0.01,
+      route.meeting + 2.6,
+      route.enterUpper - 0.01,
+      route.enterUpper + 0.01,
+    ];
+    for (const instant of stops) {
+      const scene = shot(frames, cue, 0, true, false, {
+        id: "consulting",
+        floor: "Sistemas",
+      });
+      scene.locate(initial, upper);
+      scene.stop("outbound");
+      // Avanzar con el mismo reloj que la guía, incluso si se alarga el viaje.
+      const delta = scene.remaining - (route.duration - instant) / 1.8;
+      assert.ok(delta >= 0);
+      scene.step(delta);
+      const expected = route.at(instant);
+      assert.equal(scene.sample(visitor).floor, expected.floor);
+      const phase = scene.phase;
+      for (const target of sites.toReversed()) {
+        scene.locate(target, upper);
+        assert.equal(scene.phase, phase);
+        assert.equal(scene.sample(visitor).floor, expected.floor);
+      }
+      scene.locate(initial, upper);
+      const pose = scene.sample(visitor);
+      assert.ok(Math.hypot(pose.x - expected.x, pose.z - expected.z) < 1e-5);
+    }
+  }
+});
+for (const limit of [55, 100])
+  test(
+    "la guía automática espera la vuelta a la planta de origen con " +
+      limit +
+      " puestos",
+    async (t) => {
+      const storage = new Map(
+        [-1, 0].map((floor) => [
+          "TheAIOffice:demo:staff:1:dev:" + floor,
+          JSON.stringify({ agentLimit: limit, agentTeams: [] }),
+        ]),
+      );
+      const { get, click, jump, advance, roster } = await textGuide(t, false, {
+        storage,
+      });
+      jump(4);
+      assert.equal(get("staff-count").textContent, "1/" + limit);
+      click("auto");
+      // El recorrido dura más cuanto más alejada esté la dirección del ascensor.
+      const phases = [];
+      let seconds = 0;
+      while (seconds < 75 && !get("floors").hidden) {
+        const phase = get("trip-status").textContent + " · " + roster().length;
+        if (phases.at(-1) !== phase) phases.push(phase);
+        if (roster().length === 1)
+          assert.equal(get("staff-count").textContent, "1/" + limit);
+        advance(1);
+        seconds++;
+      }
+      assert.deepEqual(phases, [
+        "Ida · 1",
+        "Ida · 6",
+        "Entrega · 6",
+        "Vuelta · 6",
+        "Vuelta · 1",
+      ]);
+      // En esta semilla la planta de 55 plazas tiene los despachos más lejos.
+      const { officeLayout } = await import("../src/view/site.mjs");
+      const layout = (floor) => officeLayout("demo/office/dev", limit, floor);
+      const route = visit(1, "both", { main: layout(0), upper: layout(1) });
+      const elapsed =
+        (route.duration - Math.min(10, route.enterMain - 2.7)) / 1.8;
+      assert.ok(
+        seconds >= Math.max(26, elapsed) && seconds < Math.max(26, elapsed) + 2,
+      );
+      if (limit === 55) assert.ok(seconds > 27 && seconds < 75);
+      assert.equal(get("work").hidden, false);
+    },
+  );
+
+test("la oficina ofrece el enlace al asistente una vez seleccionado el caso", async (t) => {
+  const html = await readFile(
+    new URL("../src/view/poc.html", import.meta.url),
+    "utf8",
+  );
+  for (const id of ["assistant-link", "restart", "keys", "routes"]) {
+    const tag = html.match(new RegExp('<[^>]*\\bid="' + id + '"[^>]*>'))?.[0];
+    assert.match(tag, /\bhidden\b/, id);
+  }
+  const { get, click } = await textGuide(t, true, { projects: true });
+  for (const id of ["assistant-link", "restart", "keys", "routes"])
+    assert.equal(get(id).hidden, false, id);
+  assert.equal(get("assistant-link").href, "/asistente#dev");
+  click("choose-web");
+  assert.equal(get("assistant-link").href, "/asistente#web");
+});
+test("el acceso independiente al asistente se conserva si falla la oficina", async (t) => {
+  const { get } = await textGuide(t, false, { available: false });
+  assert.equal(get("assistant-link").hidden, false);
+  assert.equal(get("assistant-link").href, "/asistente");
+});
+
+test("el zoom solo se activa cuando la vista 3D está lista y visible", async (t) => {
+  const camera = floorCamera();
+  let pending;
+  const { get, click } = await textGuide(t, true, {
+    projects: true,
+    view: camera.view,
+    beforeStage(node) {
+      pending = node("zoom").hidden;
+      node("team-view").onclick();
+      node("team-view").onclick();
+      pending &&= node("zoom").hidden;
+    },
+  });
+  assert.equal(pending, true);
+  assert.equal(get("zoom").hidden, false);
+  click("team-view");
+  assert.equal(get("zoom").hidden, true);
+  click("team-view");
+  assert.equal(get("zoom").hidden, false);
+  camera.view.draw = () => {
+    throw Error("Fallo de prueba");
+  };
+  click("overview");
+  assert.equal(get("zoom").hidden, true);
+});

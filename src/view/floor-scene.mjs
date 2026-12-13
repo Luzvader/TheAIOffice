@@ -1,9 +1,17 @@
-import { rooms, staff, sample } from "./day.mjs";
+import { staff, sample } from "./day.mjs";
+import {
+  meetingFurniture,
+  officeLayout,
+  roomSummary,
+  roomViews,
+  seatFor,
+} from "./site.mjs";
 
-const $ = (selector) => document.querySelector(selector);
 const icons = { planned: "📋", running: "💻", review: "🔎", accepted: "✅" };
 
 function slot(actor, scene) {
+  // Actor 9 visits the floor. Desk 9 is occupied by actor 10.
+  if (actor.id > staff.length && actor.desk === undefined) return;
   const desk = actor.desk ?? actor.id;
   return scene.find((agent) => agent.desk === desk);
 }
@@ -13,29 +21,70 @@ export function deskFor(actor, scene) {
   return slot(actor, scene)?.desk ?? null;
 }
 
-// Use fixed desk and meeting poses. Only an authorized snapshot can move
-// an agent to a different phase, even when animations are running.
-export function deskPose(actor, scene) {
+// Only a new authorized snapshot moves an agent between work and a meeting.
+export function deskPose(actor, scene, site) {
   const agent = slot(actor, scene);
   if (!agent) return null;
   const { desk, state } = agent;
-  const meeting = state === "planned" || (state === "review" && desk === 5);
-  const pose = sample({ id: desk }, meeting ? 34 : 1);
-  if ((state === "draft" || state === "accepted") && pose.action === "type")
-    pose.action = "idle";
-  pose.emoji = icons[state];
-  return pose;
+  const emoji = icons[state];
+  if (!site) {
+    const meeting = state === "planned" || (state === "review" && desk === 5);
+    const pose = sample({ id: desk }, meeting ? 34 : 1);
+    if ((state === "draft" || state === "accepted") && pose.action === "type")
+      pose.action = "idle";
+    return { ...pose, emoji };
+  }
+  const seat = seatFor(site, actor);
+  if (!seat) return null;
+  const teamRoom =
+    state === "planned" && staff.find((p) => p.id === desk)?.room;
+  if (teamRoom) {
+    const room =
+      site.rooms.find((r) => r.id === teamRoom) ??
+      site.rooms.find((r) => r.id === "sun");
+    const index =
+      agent.role === "leader" ? 0 : desk === 3 || desk === 7 ? 1 : 2;
+    const chair = meetingFurniture(room).chairs[index];
+    return {
+      x: room.x + chair.x,
+      z: room.z + chair.z,
+      angle: chair.angle,
+      place: room.id,
+      action: "talk",
+      sit: 1,
+      emoji,
+    };
+  }
+  const { x, z, angle, roomId } = seat;
+  const action =
+    state === "review" && desk === 5
+      ? "check"
+      : state === "draft" || state === "accepted"
+        ? "idle"
+        : "type";
+  return { x, z, angle, place: roomId, action, sit: 1, emoji };
+}
+
+// Only visual attributes and local seat numbers cross the renderer boundary.
+function avatar({ id, desk, look, color, group, role }) {
+  return { id, desk, look, color, group, role };
 }
 
 // Keep task references, names, credentials and authorizations in the board.
-export function floorScene(select) {
+export function floorScene(
+  select,
+  { doc = document, loadStage = () => import("./stage.mjs") } = {},
+) {
+  const $ = (selector) => doc.querySelector(selector);
+  const win = doc.defaultView;
   const canvas = $("#floor-view");
   const messages = $("#bubbles");
   const camera = $(".camera");
   const pause = $("#pause-motion");
   const room = $("#room-view");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = win.matchMedia("(prefers-reduced-motion: reduce)");
   let view,
+    views = [],
     active,
     rendered,
     following,
@@ -45,25 +94,23 @@ export function floorScene(select) {
     time = 0;
   let failed = false,
     paused = reduced.matches;
-  for (const r of rooms) room.add(new Option(r.label, r.id));
 
   function fallback() {
     failed = true;
-    cancelAnimationFrame(frame);
+    hide();
     messages.replaceChildren();
-    $("#viewport").classList.add("fallback");
-    camera.hidden = true;
     $("#no-scene").hidden = false;
     $("#no-scene").textContent =
       "Vista 3D no disponible. Elige un agente de la lista para consultar sus tareas.";
+    $("#viewport").classList.add("fallback");
   }
   function focus(id) {
     following = id;
     room.value = "all";
-    if (view && !failed)
+    if (view && active && !failed)
       view.location(
-        rooms[0],
-        staff.find((p) => (p.desk ?? p.id) === id),
+        views[0],
+        active.roster.find((p) => (p.desk ?? p.id) === id),
       );
   }
   // A lost rendering context must never clear a valid board or its controls.
@@ -84,7 +131,7 @@ export function floorScene(select) {
       time += dt;
       view.invalidate();
     }
-    if (draw(dt, paused)) frame = requestAnimationFrame(run);
+    if (draw(dt, paused)) frame = win.requestAnimationFrame(run);
   }
   function controls() {
     pause.textContent = paused ? "Reanudar" : "Pausar";
@@ -92,25 +139,56 @@ export function floorScene(select) {
   }
   function paint() {
     if (!active || failed || !view) return;
-    const switched = active.number !== rendered?.number;
-    if (switched) {
-      time = last = 0;
-      focus(following);
+    const switched =
+      active.number !== rendered?.number ||
+      active.project !== rendered?.project;
+    const rebuilt = active.site !== rendered?.site;
+    const recast = active.cast !== rendered?.cast;
+    const previousRoom = room.value;
+    if (rebuilt) {
+      views = roomViews(active.site);
+      room.replaceChildren(...views.map((r) => new win.Option(r.label, r.id)));
     }
+    if (rebuilt || recast) {
+      const { site, cast, roster } = active;
+      view.configure({
+        site,
+        staff: roster,
+        // A retired configuration cannot read the next floor's activity.
+        sample: (actor) =>
+          active?.site === site && active.cast === cast
+            ? (active.poses.get(actor.id) ?? null)
+            : null,
+        cards: () => [],
+      });
+    }
+    if (switched) time = last = 0;
     if (
       switched ||
+      active.refocus ||
+      ((rebuilt || recast) && following !== null)
+    )
+      focus(following);
+    else if (rebuilt) {
+      const target = views.find((r) => r.id === previousRoom) ?? views[0];
+      room.value = target.id;
+      view.location(target);
+    }
+    if (
+      rebuilt ||
+      recast ||
       JSON.stringify(active.scene) !== JSON.stringify(rendered.scene)
     )
       view.invalidate();
     rendered = active;
-    canvas.hidden = camera.hidden = false;
+    canvas.hidden = messages.hidden = camera.hidden = false;
     $("#no-scene").hidden = true;
-    if (draw(0, switched || paused) && !frame)
-      frame = requestAnimationFrame(run);
+    if (draw(0, rebuilt || paused) && !frame)
+      frame = win.requestAnimationFrame(run);
   }
   async function start() {
     try {
-      const { stage } = await import("./stage.mjs");
+      const { stage } = await loadStage();
       view = stage(
         canvas,
         messages,
@@ -120,33 +198,61 @@ export function floorScene(select) {
           if (desk !== null) select(desk);
         },
         () => {
+          if (!active || failed) return;
           following = null;
           select(null, { keepCamera: true });
         },
       );
-      view.configure({
-        staff,
-        sample: (actor) => deskPose(actor, active.scene),
-        // Renderers with animated assignments must suppress scripted cards.
-        cards: () => [],
-      });
       paint();
     } catch {
       fallback();
     }
   }
-  function update(number, scene, desk) {
+  function update(number, scene, desk, roster, { project, limit }) {
+    const site =
+      active?.project === project &&
+      active.number === number &&
+      active.site.limit === limit
+        ? active.site
+        : officeLayout(project, limit, number);
+    const free = site.limit - roster.length;
+    $("#space-summary").textContent =
+      (free === 1 ? "1 puesto libre" : free + " puestos libres") +
+      " · " +
+      roomSummary(site);
     if (failed) return;
-    active = { number, scene };
-    if (following !== desk) focus(desk);
-    if (!view) loading ??= start();
-    else paint();
+    const actors = roster.map(avatar);
+    active = {
+      project,
+      number,
+      site,
+      scene,
+      refocus: following !== desk,
+      roster: actors,
+      cast: JSON.stringify(actors),
+      poses: new Map(
+        actors.map((actor) => [actor.id, deskPose(actor, scene, site)]),
+      ),
+    };
+    following = desk;
+    if (!view) return (loading ??= start());
+    try {
+      paint();
+    } catch {
+      fallback();
+    }
   }
-  function clear() {
-    cancelAnimationFrame(frame);
+  function hide() {
+    win.cancelAnimationFrame(frame);
     frame = last = time = 0;
     active = following = rendered = null;
-    canvas.hidden = camera.hidden = true;
+    views = [];
+    room.replaceChildren();
+    canvas.hidden = messages.hidden = camera.hidden = true;
+  }
+  function clear() {
+    hide();
+    $("#space-summary").textContent = "";
     for (const bubble of messages.children) {
       bubble.hidden = true;
       bubble.textContent = "";
@@ -154,7 +260,8 @@ export function floorScene(select) {
   }
   canvas.addEventListener("webglcontextlost", fallback);
   room.onchange = () => {
-    const target = rooms.find((r) => r.id === room.value);
+    const target = views.find((r) => r.id === room.value);
+    if (!target || failed) return;
     following = null;
     select(null, { keepCamera: true });
     view.location(target);

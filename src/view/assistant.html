@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Asistente personal · The AI Office</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/assistant.css" />
+    <script type="module" src="/assistant.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg class="logo" aria-hidden="true" viewBox="0 0 42 46">
+          <path fill="#ed884a" d="m2 12 19-10 19 10-19 10z" />
+          <path fill="#264943" d="M2 12l19 10v22L2 34z" />
+          <path fill="#639d8b" d="M40 12 21 22v22l19-10z" />
+          <path
+            stroke="#fffbea"
+            stroke-width="3"
+            d="m7 21 3 1.6m3 1.6 3 1.6M7 28l3 1.6m3 1.6 3 1.6m11-7 3-1.6m3-1.6 3-1.6m-9 12 3-1.6m3-1.6 3-1.6"
+          />
+        </svg>
+        The AI Office
+      </div>
+      <p id="loading" role="status">Abriendo el asistente…</p>
+      <a id="guide" href="/#dev" hidden
+        ><svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M20 12H4m6-6-6 6 6 6" />
+        </svg>
+        Volver a la oficina</a
+      >
+    </header>
+    <main id="assistant" hidden>
+      <div class="intro">
+        <div>
+          <h1>Asistente personal</h1>
+          <p>Elige quién se ocupa del encargo y qué notas puede consultar.</p>
+        </div>
+        <button type="button" id="help">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              d="m15 7 4-4m-1 7 4-4M7 12l5-5 6 6-5 5a4 4 0 0 1-6-6Zm1 5-5 5M5 10l9 9"
+            />
+          </svg>
+          Conexiones
+        </button>
+      </div>
+      <div class="layout">
+        <div class="left">
+          <section class="panel" aria-labelledby="job">
+            <h2 id="job">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m14 5 5 5M4 20l5-1L21 7 17 3 5 15zM12 20h8" />
+              </svg>
+              Nuevo encargo
+            </h2>
+            <form id="request-form" autocomplete="off">
+              <div class="pair">
+                <label
+                  >Caso<select id="case">
+                    <option value="dev">Desarrollo</option>
+                    <option value="sysadmin">Sistemas</option>
+                    <option value="soc">SOC</option>
+                    <option value="finance">Firma de inversión</option>
+                    <option value="personal">Finanzas personales</option>
+                    <option value="web">Agencia web</option>
+                    <option value="consulting">Consultora TI</option>
+                  </select></label
+                >
+                <label
+                  >Rol<select id="role">
+                    <option value="ceo">Dirección (CEO)</option>
+                    <option value="specialist">Especialista</option>
+                    <option value="auditor">Auditoría</option>
+                  </select></label
+                >
+              </div>
+              <label
+                >Destino<select id="provider" aria-describedby="connection">
+                  <option value="builtin">Planificador local</option>
+                </select></label
+              >
+              <p id="connection" class="hint" role="status">
+                Usa reglas locales sin clave ni cuaderno.
+              </p>
+              <div class="row prompt-row">
+                <label for="prompt">Encargo</label
+                ><button id="example" type="button" class="subtle">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                      d="M12 3c0 6-3 9-9 9 6 0 9 3 9 9 0-6 3-9 9-9-6 0-9-3-9-9Zm7-1v5m-2.5-2.5h5"
+                    />
+                  </svg>
+                  Usar ejemplo
+                </button>
+              </div>
+              <div class="editor">
+                <textarea
+                  id="prompt"
+                  rows="5"
+                  required
+                  maxlength="4000"
+                  placeholder="Describe el objetivo, los límites y el resultado que necesitas."
+                  aria-describedby="count"
+                ></textarea>
+                <div class="row">
+                  <a href="#memory" id="included"
+                    ><svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path
+                        d="M5 4a2 2 0 0 1 2-2h12v17H7a2 2 0 0 0 0 4h12M5 4v17M9 2v17m3-12h4"
+                      /></svg
+                    ><span id="selection">Sin notas adjuntas</span></a
+                  ><small id="count">0 / 2000</small>
+                </div>
+              </div>
+              <p role="status" id="draft-status"></p>
+              <p role="status" id="notice"></p>
+              <div class="row actions">
+                <small id="policy"
+                  >Solo se incluye lo que escribas y las notas que
+                  marques.</small
+                >
+                <button type="button" id="cancel" hidden>Cancelar</button>
+                <button class="primary" type="submit" id="send">
+                  <span id="action">Generar plan</span
+                  ><svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M4 12h16m-6-6 6 6-6 6" />
+                  </svg>
+                </button>
+              </div>
+            </form>
+            <div class="row draft-actions">
+              <button
+                id="to-office"
+                type="button"
+                aria-describedby="draft-help"
+                disabled
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M10 5H4v15h15v-6M14 4h6v6M20 4l-10 10" />
+                </svg>
+                Probar en la oficina
+              </button>
+              <button id="save-prompt" type="button" hidden>
+                Guardar encargo
+              </button>
+              <small id="draft-help"
+                >La oficina abre otra pestaña con el caso y el texto del
+                encargo. Las notas adjuntas, la respuesta y el acceso privado se
+                quedan aquí.</small
+              >
+            </div>
+          </section>
+          <section
+            class="panel"
+            id="result"
+            hidden
+            aria-labelledby="result-title"
+            tabindex="-1"
+          >
+            <h2 id="result-title">Respuesta</h2>
+            <p id="usage" class="hint"></p>
+            <p id="partial" hidden></p>
+            <div id="answer" dir="auto"></div>
+            <button id="save-answer" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M5 4a2 2 0 0 1 2-2h12v17H7a2 2 0 0 0 0 4h12M5 4v17M9 2v17m3-12h4"
+                />
+              </svg>
+              Guardar respuesta
+            </button>
+          </section>
+        </div>
+        <aside aria-labelledby="memory" class="panel">
+          <div class="row">
+            <h2 id="memory" tabindex="-1">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M5 4a2 2 0 0 1 2-2h12v17H7a2 2 0 0 0 0 4h12M5 4v17M9 2v17m3-12h4"
+                />
+              </svg>
+              Segundo cerebro
+            </h2>
+            <button id="lock" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3" />
+              </svg>
+              Bloquear
+            </button>
+          </div>
+          <div id="locked">
+            <svg
+              class="art"
+              aria-hidden="true"
+              viewBox="0 0 300 152"
+              fill="none"
+            >
+              <ellipse cx="153" cy="134" rx="111" ry="8" fill="#c6d6c6" />
+              <circle cx="152" cy="75" r="72" fill="#fbe7b4" />
+              <g
+                stroke="#34584c"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M66 103c-10 0-10 26 0 26h136l37-21-19-13Z"
+                  fill="#be693e"
+                />
+                <path d="M77 106h129l30-16v14l-32 19H77Z" fill="#fff6dc" />
+                <path d="M65 103h139l34-19-133-1Z" fill="#e88f58" />
+                <path
+                  d="M88 79c-10 0-10 24 0 24h113l28-16-3-17Z"
+                  fill="#347465"
+                />
+                <path d="M95 84h105l29-15v13l-29 16H95Z" fill="#fffef4" />
+                <path d="M88 79h112l30-17-111-6Z" fill="#7fae98" />
+                <path d="m161 89 18-1v24l-9-6-9 6Z" fill="#ef8750" />
+                <path
+                  d="M110 71V28c18-4 38-1 50 9 13-9 32-13 49-9v43c-19-3-37-1-49 8-14-9-30-10-50-8Z"
+                  fill="#fffdf3"
+                />
+                <path
+                  d="M160 38v40m-41-39 28 4m-28 6 28 4m-28 6 17 2m64-22-28 4m28 6-28 4m28 6-17 2"
+                  stroke="#90a496"
+                />
+                <path
+                  d="M57 115C45 95 43 79 41 62m6 29c9-22 23-22 26-21 1 13-12 23-26 21Zm-5-13C27 71 25 57 29 49c14 4 19 13 13 29Z"
+                  fill="#719b79"
+                />
+                <path
+                  d="m250 32 3 10 10 3-10 3-3 10-3-10-10-3 10-3Zm-164-9 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"
+                  fill="#eb9949"
+                />
+              </g>
+            </svg>
+            <h3>Tu cuaderno privado</h3>
+            <p>
+              Guarda ideas y respuestas por caso. Tú eliges qué notas añadir a
+              cada encargo.
+            </p>
+            <button class="primary wide" id="create-book">
+              Crear cuaderno
+            </button>
+            <button class="wide" id="open-book">Abrir cuaderno</button>
+            <button class="subtle wide" id="restore-book">
+              Restaurar una copia cifrada
+            </button>
+          </div>
+          <div id="workspace" hidden>
+            <p id="scope"></p>
+            <div class="row">
+              <button id="new-note">+ Nueva nota</button
+              ><button id="backup">Descargar copia</button>
+            </div>
+            <label
+              >Buscar notas<input
+                id="search"
+                maxlength="12000"
+                type="search"
+                autocomplete="off"
+                placeholder="Palabras del encargo"
+            /></label>
+            <div class="row">
+              <button class="subtle" id="match">Buscar por encargo</button
+              ><button class="subtle" id="unselect">Desmarcar</button>
+            </div>
+            <p class="hint" id="selected-count">Marca hasta 3 notas.</p>
+            <ul id="notes"></ul>
+            <p id="empty">Todavía no hay notas para este caso.</p>
+            <button id="clear" class="danger">Vaciar este caso</button>
+          </div>
+          <p id="memory-status" role="status"></p>
+          <p class="privacy">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3" /></svg
+            ><span
+              >El cuaderno se cifra con tu frase y se guarda en este navegador
+              para esta dirección y puerto. Descarga una copia antes de cambiar
+              de perfil o borrar los datos.</span
+            >
+          </p>
+        </aside>
+      </div>
+    </main>
+    <dialog id="access" aria-labelledby="access-title">
+      <div class="row">
+        <h2 id="access-title">Abrir cuaderno</h2>
+        <button
+          type="button"
+          id="close-access"
+          class="icon dismiss"
+          aria-label="Cerrar"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <form id="access-form" method="dialog" autocomplete="off">
+        <label
+          >Nombre del cuaderno<input
+            id="book-name"
+            required
+            pattern="[a-z][a-z0-9\-]{0,47}"
+            maxlength="48"
+            autocomplete="off"
+            placeholder="mi-cuaderno"
+            aria-describedby="name-hint"
+        /></label>
+        <small id="name-hint"
+          >Empieza por una letra. Usa minúsculas de la a a la z, números y
+          guiones. Al restaurar usa el nombre original en un perfil sin ese
+          cuaderno.</small
+        >
+        <label
+          >Frase de acceso<input
+            id="password"
+            type="password"
+            autocomplete="off"
+            required
+            minlength="12"
+            maxlength="512"
+            aria-describedby="password-hint"
+        /></label>
+        <small id="password-hint"
+          >Entre 12 y 256 caracteres. Si la olvidas, no podrás recuperar tus
+          notas.</small
+        >
+        <label id="file-label" hidden
+          >Copia cifrada<input type="file" id="file"
+        /></label>
+        <p id="access-status" role="status"></p>
+        <button id="access-submit" class="primary wide" type="submit">
+          Abrir
+        </button>
+      </form>
+    </dialog>
+    <dialog id="edit" aria-labelledby="edit-title">
+      <div class="row">
+        <h2 id="edit-title">Nueva nota</h2>
+        <button
+          type="button"
+          id="close-edit"
+          class="icon dismiss"
+          aria-label="Cerrar"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <form id="note-form" method="dialog" autocomplete="off">
+        <label
+          >Texto de la nota<textarea
+            id="note"
+            rows="8"
+            required
+            maxlength="12000"
+          ></textarea>
+        </label>
+        <small
+          >Hasta 6000 caracteres. Guarda solo el texto que quieras
+          conservar.</small
+        >
+        <p role="status" id="edit-status"></p>
+        <button class="primary wide" id="save-note" type="submit">
+          Guardar nota
+        </button>
+      </form>
+    </dialog>
+    <dialog id="approval" aria-labelledby="approval-title">
+      <div class="row">
+        <h2 id="approval-title" tabindex="-1" autofocus>Revisar el envío</h2>
+      </div>
+      <p id="destination"></p>
+      <p id="cost"></p>
+      <div id="messages"></div>
+      <p class="hint">
+        Autorización de un solo uso, válida durante dos minutos. Comprueba los
+        textos completos antes de continuar.
+      </p>
+      <div class="row">
+        <button id="decline">Cancelar</button
+        ><button id="confirm-send" class="primary">Confirmar envío</button>
+      </div>
+    </dialog>
+    <dialog id="connections" aria-labelledby="help-title">
+      <div class="row">
+        <h2 id="help-title">Conexiones</h2>
+        <button
+          type="button"
+          id="close-help"
+          class="icon dismiss"
+          aria-label="Cerrar"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <p>
+        La guía es una simulación. El asistente usa un planificador de reglas en
+        este equipo o una conexión que actives desde la terminal. Solo se admite
+        una por proceso.
+      </p>
+      <p>
+        Los borradores de la oficina se abren sin credenciales. Para probar un
+        proveedor autorizado, vuelve a la pestaña privada del asistente, elige
+        el mismo caso y recupera el texto del cuaderno con «Usar como encargo».
+        Selecciona el proveedor en Destino y revisa el envío antes de
+        confirmarlo.
+      </p>
+      <p>
+        Desde la carpeta del proyecto, detén la guía con Ctrl+C y elige una
+        orden. Abre el enlace privado que aparezca en la terminal. No lo
+        compartas.
+      </p>
+      <dl>
+        <dt>Planificador local sin clave</dt>
+        <dd><code>npm run poc</code></dd>
+        <dt>Ollama sin nube · 127.0.0.1:11434</dt>
+        <dd><code>npm run poc -- --ollama NOMBRE</code></dd>
+        <dt>LM Studio · 127.0.0.1:1234</dt>
+        <dd><code>npm run poc -- --lm-studio NOMBRE</code></dd>
+        <dt>Agente local compatible con Chat Completions · 127.0.0.1:8080</dt>
+        <dd><code>npm run poc -- --agent NOMBRE</code></dd>
+        <dt>Nemotron · NVIDIA Build</dt>
+        <dd><code>npm run poc -- --nvidia</code></dd>
+      </dl>
+      <p>
+        Sustituye NOMBRE por el modelo que ya tengas en servicio. Elige un
+        servicio de confianza que no reenvíe a otras redes ni ejecute
+        herramientas. La guía no inicia esos procesos.
+      </p>
+      <p>
+        Con proveedor hay 12 intentos por proceso y un máximo de 1024 tokens de
+        salida por intento.
+      </p>
+      <p>
+        Para NVIDIA, introduce la clave en el aviso oculto de la terminal o usa
+        la variable NVIDIA_API_KEY del proceso. Comprueba si queda cuota
+        gratuita antes de enviar.
+      </p>
+      <a
+        href="https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b"
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerpolicy="no-referrer"
+        >Crear una clave o consultar la cuota en NVIDIA Build (se abre en una
+        nueva pestaña)</a
+      >
+      <p>
+        El puerto predeterminado es 4174. Puedes poner otro número antes de la
+        opción de conexión. Ctrl+C revoca el enlace y permite cambiar de
+        proveedor.
+      </p>
+    </dialog>
+  </body>
+</html>

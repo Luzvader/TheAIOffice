@@ -1,5 +1,9 @@
-import { crew, activeFloor, validDetail } from "./floor-team.mjs";
-import { staff } from "./day.mjs";
+import {
+  crew,
+  activeFloor,
+  validDetail,
+  staffingPanel,
+} from "./floor-team.mjs";
 import { floorScene } from "./floor-scene.mjs";
 import {
   actionsFor,
@@ -78,6 +82,9 @@ let focused = null,
   detail,
   renderedFloor;
 const scene = floorScene(selectAgent);
+const teamSettings = $("#team-settings");
+const staffingError = $("#staffing-error");
+const panel = staffingPanel($("#staffing"), send);
 const activityLabels = {
   draft: "Disponible",
   planned: "En planificación",
@@ -115,9 +122,10 @@ function floorButton(f) {
   return control;
 }
 
-const people = new Map(staff.map((person) => [person.id, person]));
 function displayName(desk) {
-  return desk === 1 && selected ? "Sub-CEO " + selected : people.get(desk).name;
+  return desk === 1 && selected
+    ? "Sub-CEO " + selected
+    : projection.people.get(desk).name;
 }
 
 function selectAgent(desk, { keepCamera = false, showAgent = false } = {}) {
@@ -147,7 +155,7 @@ function selectAgent(desk, { keepCamera = false, showAgent = false } = {}) {
 function renderWork(f) {
   const focus = document.activeElement.dataset.key;
   const controls = projection.scene.map(({ desk, state }) => {
-    const person = people.get(desk);
+    const person = projection.people.get(desk);
     const label = displayName(desk);
     const description =
       desk === 1 ? (selected ? "Dirección" : "CEO") : person.title;
@@ -160,7 +168,11 @@ function renderWork(f) {
     const initials = node("i", label[0]);
     initials.setAttribute("aria-hidden", "true");
     const info = activityLabels[state] + (count ? " · " + count : "");
-    control.append(initials, node("b", label), node("small", info));
+    control.append(
+      initials,
+      node("b", label),
+      node("small", person.team ? description + " · " + info : info),
+    );
     control.dataset.key = "agent-" + desk;
     control.setAttribute("aria-pressed", String(focused === desk));
     control.title = description + " · " + info;
@@ -178,7 +190,7 @@ function renderWork(f) {
   const title = focused
     ? displayName(focused) +
       " · " +
-      (focused === 1 ? boss(f) : people.get(focused).title)
+      (focused === 1 ? boss(f) : projection.people.get(focused).title)
     : "Objetivos y tareas";
   $("#results").textContent = title;
   $("#show-all").hidden = !focused;
@@ -291,11 +303,21 @@ function render() {
     return;
   }
   if (renderedFloor !== f.number) {
+    staffingError.textContent = "";
     focused = null;
     $("#tasks").scrollTop = 0;
   }
   selected = renderedFloor = f.number;
   projection = crew(f);
+  if (!projection.links.has(focused)) focused = null;
+  $("#occupancy").textContent =
+    projection.roster.length + " de " + projection.settings.agentLimit;
+  teamSettings.hidden = !board.manager || !!f.expired;
+  if (teamSettings.hidden) {
+    teamSettings.open = false;
+    staffingError.textContent = "";
+  }
+  panel.update(board, f);
   profile.value = board.user;
   project.value = board.project;
   project.hidden = !board.manager;
@@ -349,7 +371,10 @@ function render() {
   $("#office").hidden = false;
   $("#viewport").dataset.floor = String(f.number % 3);
   renderWork(f);
-  scene.update(f.number, projection.scene, focused);
+  scene.update(f.number, projection.scene, focused, projection.roster, {
+    project: board.project,
+    limit: projection.settings.agentLimit,
+  });
   if (focus)
     ($('[data-key="' + focus + '"]') ?? $("#heading")).focus({
       preventScroll: true,
@@ -378,8 +403,16 @@ async function request(path, data) {
   return res.json();
 }
 const endpoint = () => "/projects/" + project.value + "/floors";
-function clear() {
+function clearTeam() {
   scene.clear();
+  panel.clear();
+  staffingError.textContent = "";
+  teamSettings.open = false;
+  teamSettings.hidden = true;
+  $("#occupancy").textContent = "";
+}
+function clear() {
+  clearTeam();
   projection = renderedFloor = focused = detail = null;
   $("#agents").replaceChildren();
   $("#suggestion p").textContent =
@@ -413,7 +446,7 @@ async function refresh() {
     // Una pestaña puede haber cambiado la sesión compartida entre dos sondeos.
     if (csrf !== token) {
       dialog.close();
-      scene.clear();
+      clearTeam();
       focused = renderedFloor = null;
     }
     csrf = token;
@@ -483,7 +516,8 @@ async function enter(login) {
   }
 }
 async function send(cmd) {
-  if (busy) return;
+  if (busy) return false;
+  if (cmd.action === "staffing") staffingError.textContent = "";
   ++generation;
   lock(true);
   message("");
@@ -503,8 +537,15 @@ async function send(cmd) {
     )
       selected = board.floors.length;
     await refresh();
+    if (cmd.action === "staffing") return result.changed === true;
     if (board) $("#heading").focus({ preventScroll: true });
   } catch (error) {
+    if (cmd.action === "staffing" && error.message === "409") {
+      staffingError.textContent =
+        "La plantilla de esta planta ha cambiado. Revisa el límite y las plazas disponibles antes de volver a intentarlo.";
+      await refresh();
+      return false;
+    }
     const text =
       error.message === "409"
         ? "Hay un duplicado o han cambiado el encargo o su destino. Revisa la versión actual."
@@ -512,6 +553,7 @@ async function send(cmd) {
     if (dialog.open) $("#error").textContent = text;
     else message(text);
     await refresh();
+    return false;
   } finally {
     lock(false);
   }

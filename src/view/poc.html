@@ -3,10 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Recorrido guiado · The AI Office</title>
+    <title>Proyectos · The AI Office</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/poc.css" />
     <link rel="stylesheet" href="/poc-web.css" />
+    <link rel="stylesheet" href="/staffing.css" />
+    <link rel="stylesheet" href="/poc-run.css" />
+    <link rel="stylesheet" href="/poc-map.css" />
+    <link rel="stylesheet" href="/poc-deliveries.css" />
     <script type="module" src="/poc.mjs"></script>
   </head>
   <body>
@@ -63,41 +67,53 @@
       </div>
       <span class="context" id="case-label">Recorrido guiado</span>
       <span class="badge">Simulación local</span>
+      <a id="assistant-link" href="/asistente#dev" hidden
+        ><svg aria-hidden="true" viewBox="0 0 24 24">
+          <path
+            d="M12 3c0 6-3 9-9 9 6 0 9 3 9 9 0-6 3-9 9-9-6 0-9-3-9-9Zm7-1v5m-2.5-2.5h5"
+          /></svg
+        >Asistente</a
+      >
       <button
         id="keys"
+        hidden
         aria-label="Atajos de teclado"
         title="Atajos de teclado"
       >
         <svg aria-hidden="true"><use href="#i-keys" /></svg>
       </button>
-      <button id="restart" aria-label="Reiniciar" title="Reiniciar">
+      <button id="restart" hidden aria-label="Reiniciar" title="Reiniciar">
         <svg aria-hidden="true"><use href="#i-reset" /></svg
         ><span>Reiniciar</span>
       </button>
     </header>
-    <nav id="routes" aria-label="Elegir recorrido">
+    <nav id="routes" hidden aria-label="Elegir recorrido">
       <button id="choose-dev">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" /></svg
-        >Desarrollo
+        ><span class="route-label"
+          >Desarrollo<small>Control de calidad</small></span
+        >
       </button>
       <button id="choose-sysadmin">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="2" y="3" width="20" height="8" rx="2" />
           <rect x="2" y="14" width="20" height="7" rx="2" />
           <path d="M6 7h1m4 0h6M6 17.5h1m4 0h6" /></svg
-        >Sistemas
+        ><span class="route-label">Sistemas<small>Reintentos</small></span>
       </button>
       <button id="choose-soc">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z" />
           <path d="m8 12 3 3 5-6" /></svg
-        >SOC
+        ><span class="route-label">SOC<small>Privacidad</small></span>
       </button>
       <button id="choose-funds" aria-haspopup="dialog" aria-controls="chooser">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 20V9h5v11m0 0V4h6v16m0 0v-7h5v7M2 20h20" /></svg
-        >Finanzas
+        ><span class="route-label"
+          >Finanzas<small>Auditoría y memoria</small></span
+        >
         <svg class="down" viewBox="0 0 24 24" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
@@ -106,37 +122,108 @@
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="2" y="3" width="20" height="18" rx="2" />
           <path d="M2 8h20m-14 0v13M6 5.5h.2" /></svg
-        >Agencia web
+        ><span class="route-label"
+          >Agencia web<small>Cadena de agentes</small></span
+        >
       </button>
       <button id="choose-consulting">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg
-        >Consultora TI
+        ><span class="route-label"
+          >Consultora TI<small>Suboficinas</small></span
+        >
       </button>
     </nav>
-    <div id="loading" role="status">Abriendo la oficina…</div>
+    <div id="loading" role="status">
+      Abriendo la oficina… Si no se abre, comprueba el servidor local y recarga
+      la página.
+    </div>
     <main id="poc" hidden>
-      <section class="scene" aria-label="Oficina del recorrido">
+      <nav id="run-rail" aria-label="Fases del proyecto" hidden></nav>
+      <section class="scene" id="scene" aria-label="Oficina del recorrido">
         <div class="scene-heading" id="scene-heading">
           <div class="location">
             <svg aria-hidden="true"><use href="#i-map" /></svg
             ><span id="room">Planta principal</span>
           </div>
-          <button id="team-view" aria-pressed="false">
-            <svg aria-hidden="true"><use href="#i-agents" /></svg>Equipo
+          <button
+            id="staff-back"
+            hidden
+            title="Volver a la fase actual del proyecto"
+          >
+            Volver
           </button>
+          <div class="scene-actions">
+            <button
+              id="staff-open"
+              aria-haspopup="dialog"
+              aria-controls="staff-dialog"
+              title="Ampliar oficina y ajustar el límite de agentes"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 12h14M12 5v14" />
+              </svg>
+              <span class="staff-open-text">Ampliar</span>
+              <span id="staff-count">5/12</span>
+            </button>
+            <button
+              id="team-view"
+              aria-label="Equipo"
+              aria-pressed="false"
+              title="Ver el equipo y seleccionar agentes"
+            >
+              <svg aria-hidden="true"><use href="#i-agents" /></svg
+              ><span>Equipo</span>
+            </button>
+          </div>
         </div>
         <div id="world" aria-hidden="true">
           <canvas id="office"></canvas>
           <div id="bubbles"></div>
         </div>
-        <div class="roster" id="list" hidden>
+        <div id="hr-card" class="hr-panel" hidden>
+          <div>
+            <strong>Clara · RRHH</strong
+            ><span id="hr-status" role="status"></span>
+          </div>
+          <button type="button" id="hr-quick"></button>
+        </div>
+        <div
+          class="roster"
+          id="list"
+          role="region"
+          aria-label="Plantilla de la oficina"
+          tabindex="0"
+          hidden
+        >
           <p id="fallback" hidden>Vista de equipo · 3D no disponible</p>
+          <div class="hr-panel">
+            <div>
+              <strong>Clara · RRHH</strong><span id="team-hr-status"></span>
+            </div>
+            <button type="button" id="team-hr"></button>
+          </div>
           <ul id="people"></ul>
         </div>
         <div id="preview-host" hidden></div>
+        <div id="delivery-view" hidden>
+          <div class="delivery-header">
+            <button id="return-scene">
+              <svg aria-hidden="true"><use href="#i-map" /></svg>Oficina
+            </button>
+            <div
+              role="group"
+              aria-label="Comparar versiones disponibles"
+              class="version-buttons"
+            >
+              <button id="view-first" aria-pressed="false">v1</button
+              ><button id="view-second" aria-pressed="false">v2</button>
+            </div>
+          </div>
+          <div id="delivery-host" tabindex="-1"></div>
+        </div>
         <div class="toolbar" id="toolbar">
-          <div id="zoom">
+          <div id="zoom" hidden>
             <button id="less" aria-label="Alejar" title="Alejar">−</button>
             <button
               id="overview"
@@ -147,13 +234,171 @@
             </button>
             <button id="more" aria-label="Acercar" title="Acercar">+</button>
           </div>
+          <button
+            id="map-open"
+            title="Ver el plano, las salas y los puestos"
+            aria-haspopup="dialog"
+            aria-controls="map-dialog"
+            aria-label="Plano de la oficina"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 3h18v18H3zM3 12h5m5 0h8M12 3v5m3 4v4m0 4v1" />
+            </svg>
+            <span>Plano</span><span id="map-count"></span>
+          </button>
           <button id="pause">
             <svg aria-hidden="true"><use id="play-icon" href="#i-pause" /></svg
             ><span id="pause-text">Pausar</span>
           </button>
         </div>
       </section>
-      <section class="guide" aria-label="Recorrido guiado">
+      <section
+        class="guide project-panel"
+        id="project-panel"
+        aria-label="Proyecto interactivo"
+        hidden
+      >
+        <div class="guide-head project-head">
+          <span class="kicker" id="project-feature"></span>
+          <button
+            id="guide-mode"
+            title="Ver guía paso a paso"
+            aria-label="Ver guía paso a paso"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M12 6C8 3 4 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-2-1-6-2-10 1Zm0 0v14"
+              /></svg
+            >Guía
+          </button>
+        </div>
+        <div id="project-draft">
+          <h1 id="project-title" tabindex="-1"></h1>
+          <p id="project-lesson" class="project-intro"></p>
+          <div class="prompt-field">
+            <div class="prompt-head">
+              <label for="project-prompt">Prompt del proyecto</label>
+              <button id="reset-prompt" title="Restaurar el ejemplo">
+                <svg aria-hidden="true"><use href="#i-reset" /></svg>Restaurar
+              </button>
+            </div>
+            <textarea
+              id="project-prompt"
+              dir="auto"
+              rows="5"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="project-hint project-check"
+            ></textarea>
+            <div class="prompt-tools">
+              <button id="change-prompt">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m16 4 4 4-4 4M4 8h16m-12 4-4 4 4 4m12-4H4" /></svg
+                ><span id="change-label"></span></button
+              ><span id="prompt-length"></span>
+            </div>
+          </div>
+          <p id="project-hint"></p>
+          <div class="interpretation" id="interpretation">
+            <b id="check-label">Requisito detectado</b
+            ><span role="status" id="project-check"></span>
+          </div>
+          <button id="begin-project" class="run-primary">
+            Iniciar proyecto
+            <svg aria-hidden="true"><use href="#i-arrow" /></svg>
+          </button>
+          <p class="project-fine" id="project-local">
+            Simulación por reglas en tu navegador. Usa datos ficticios.
+          </p>
+          <button
+            id="send-prompt"
+            class="run-link"
+            aria-describedby="draft-transfer-hint"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M14 3h7v7m0-7L10 14m0-9H4v15h15v-6" /></svg
+            >Abrir prompt en el asistente
+          </button>
+          <div class="sr" id="draft-transfer-hint">
+            Copia solo el prompt en otra pestaña local. El asistente espera tu
+            confirmación para enviarlo a un modelo.
+          </div>
+        </div>
+        <div id="project-work" hidden>
+          <div class="run-meta">
+            <span id="run-phase"></span
+            ><span id="countdown" aria-hidden="true" hidden></span
+            ><span id="run-index"></span>
+          </div>
+          <h1 id="run-title" tabindex="-1"></h1>
+          <div class="run-speech">
+            <span class="run-avatar" id="run-avatar" aria-hidden="true"></span>
+            <div>
+              <strong id="run-speaker"></strong>
+              <p id="run-action"></p>
+            </div>
+          </div>
+          <section class="project-evidence" aria-labelledby="run-artifact">
+            <h2 id="run-artifact"></h2>
+            <dl id="run-rows"></dl>
+            <button id="inspect-project" hidden></button>
+          </section>
+          <div id="run-gate" hidden>
+            <b id="gate-title"></b>
+            <p id="gate-reason"></p>
+          </div>
+          <div id="run-result" hidden>
+            <strong id="run-outcome"></strong>
+            <p id="run-previous" hidden></p>
+            <div class="project-outputs">
+              <button id="save-site" class="run-primary" hidden>
+                Descargar web HTML
+              </button>
+              <button id="save-report">Descargar acta</button>
+              <button id="share-report">Llevar al segundo cerebro</button>
+            </div>
+            <p id="report-hint" class="project-fine"></p>
+          </div>
+          <div class="run-navigation">
+            <button
+              id="run-back"
+              aria-label="Paso anterior"
+              title="Paso anterior"
+            >
+              <svg aria-hidden="true"><use href="#i-arrow" /></svg>
+            </button>
+            <button id="run-next" class="run-primary">
+              Siguiente <svg aria-hidden="true"><use href="#i-arrow" /></svg>
+            </button>
+            <button id="run-approve" class="run-primary" hidden></button>
+            <button id="run-edit">Cambiar encargo</button>
+          </div>
+          <div class="run-footer">
+            <button id="run-history" aria-haspopup="dialog">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <rect x="4" y="3" width="16" height="18" rx="3" />
+                <path d="M8 8h8M8 12h8M8 16h4" /></svg
+              >Historial
+            </button>
+            <button id="run-auto" role="switch" aria-checked="false">
+              <svg aria-hidden="true">
+                <use id="auto-icon" href="#i-pause" /></svg
+              ><span id="run-auto-text">Automático</span>
+            </button>
+          </div>
+        </div>
+        <p class="project-notice" id="transfer-status" role="status"></p>
+      </section>
+
+      <section
+        class="guide"
+        id="guide-panel"
+        aria-label="Recorrido guiado"
+        hidden
+      >
+        <button id="project-mode" class="run-link">
+          <svg aria-hidden="true"><use href="#i-play" /></svg>Volver al proyecto
+        </button>
         <div class="guide-head">
           <span class="kicker" id="label"></span>
           <span class="counter" id="counter"></span>
@@ -223,16 +468,16 @@
           <article id="hiring" data-label="RRHH" hidden>
             <h1>Un refuerzo para QA</h1>
             <p>
-              Nico pide a Vera una habilidad para probar el alta con teclado.
-              Clara, de RRHH, busca primero una opción ya aprobada y compatible.
+              Nico necesita probar el alta con teclado. Al llamar a Clara, de
+              RRHH, se ocupa una plaza hasta que termina la consulta.
             </p>
             <div class="example lilac">
-              <div class="caption">Solicitud simulada</div>
+              <div class="caption" id="hr-guide">Solicitud simulada</div>
               <strong>Navegación por teclado</strong>
               <div class="row"><span>Permiso</span><b>Solo lectura</b></div>
               <small
-                >Si falta, RRHH propone el alta y otra persona la revisa. Aquí
-                no se instala nada.</small
+                >Clara busca una opción aprobada. Si falta, propone el alta y
+                otra persona la revisa. Aquí no se instala nada.</small
               >
             </div>
           </article>
@@ -375,6 +620,96 @@
       </section>
       <div id="announce" class="sr" role="status"></div>
     </main>
+    <dialog
+      id="map-dialog"
+      aria-labelledby="map-title"
+      aria-describedby="map-summary"
+    >
+      <div class="guide-head">
+        <span class="kicker">Plano de la oficina</span
+        ><button id="map-close" aria-label="Cerrar plano">×</button>
+      </div>
+      <h2 id="map-title"></h2>
+      <p id="map-summary"></p>
+      <div
+        id="map-image"
+        role="region"
+        aria-label="Distribución de salas y puestos"
+        tabindex="0"
+      ></div>
+      <div class="map-key">
+        <span class="key-busy">Ocupado</span><span class="key-free">Libre</span
+        ><span class="key-meet">Reuniones</span>
+        <button id="map-zoom" aria-controls="map-image">Ampliar plano</button>
+      </div>
+      <div class="map-actions">
+        <label for="map-select">Espacio</label>
+        <select id="map-select"></select>
+        <button id="map-view">
+          Ver en 3D <svg aria-hidden="true"><use href="#i-arrow" /></svg>
+        </button>
+      </div>
+      <p id="map-detail" role="status"></p>
+      <button id="map-edit">Ajustar capacidad y equipo</button>
+    </dialog>
+    <dialog
+      id="staff-dialog"
+      aria-labelledby="staff-title"
+      aria-describedby="staff-info"
+    >
+      <div class="guide-head">
+        <span class="kicker">Plantilla de la oficina</span>
+        <button id="staff-close" aria-label="Cerrar plantilla">×</button>
+      </div>
+      <h2 id="staff-title">Planta principal</h2>
+      <label id="staff-selector" hidden
+        >Oficina o suboficina
+        <select id="staff-floor"></select>
+      </label>
+      <p id="staff-info">
+        El máximo determina el tamaño de la planta. Hay una sala de reuniones
+        por cada seis plazas y una de descanso por cada doce, redondeando hacia
+        arriba.
+      </p>
+      <div class="hr-panel">
+        <div>
+          <strong>Clara · RRHH</strong
+          ><span id="staff-hr-status" role="status"></span>
+        </div>
+        <button type="button" id="staff-hr"></button>
+        <button type="button" id="staff-hr-view" class="run-link">
+          Ver despacho
+        </button>
+      </div>
+      <div id="staff-controls"></div>
+      <button id="staff-done" class="run-primary">
+        Ver oficina <svg aria-hidden="true"><use href="#i-arrow" /></svg>
+      </button>
+      <p id="staff-persistence"></p>
+      <button id="staff-reset" class="run-link">
+        Restablecer esta plantilla
+      </button>
+      <div id="staff-confirm" hidden>
+        <p>
+          ¿Quitar solo las altas de esta planta de la demo y volver al límite de
+          12?
+        </p>
+        <button id="staff-cancel">Cancelar</button>
+        <button id="staff-clear">Restablecer</button>
+      </div>
+    </dialog>
+    <dialog id="run-record" aria-labelledby="record-heading">
+      <div class="guide-head">
+        <span class="kicker">Historial del proyecto</span>
+        <button id="record-close" aria-label="Cerrar historial">×</button>
+      </div>
+      <h2 id="record-heading">Del encargo a la entrega</h2>
+      <p>
+        Este registro solo contiene los requisitos interpretados y el trabajo
+        que ya has visto.
+      </p>
+      <pre id="record-content" tabindex="0"></pre>
+    </dialog>
     <dialog id="chooser" aria-labelledby="chooser-title">
       <div class="guide-head">
         <span class="kicker">Finanzas</span
@@ -387,11 +722,14 @@
       </p>
       <button id="choose-finance">
         <b>Firma de inversión</b
-        ><small>Concilia movimientos y revisa el informe.</small>
+        ><small>Una auditoría independiente detecta un apunte duplicado.</small>
       </button>
       <button id="choose-personal">
         <b>Finanzas personales</b
-        ><small>Prepara y comprueba un presupuesto.</small>
+        ><small
+          >Guarda un presupuesto en el segundo cerebro y recupéralo otro
+          mes.</small
+        >
       </button>
     </dialog>
     <dialog id="help" aria-labelledby="help-title">
@@ -401,7 +739,10 @@
       </div>
       <div class="row"><span>Pausar o reanudar</span><kbd>Espacio</kbd></div>
       <div class="row"><span>Reiniciar</span><kbd>Inicio</kbd></div>
-      <div class="row"><span>Ir a la entrega</span><kbd>Fin</kbd></div>
+      <div class="row"><span>Último paso disponible</span><kbd>Fin</kbd></div>
+      <div class="row">
+        <span>Iniciar desde el prompt</span><kbd>Ctrl + Intro</kbd>
+      </div>
       <div class="row"><span>Vista general o cerrar</span><kbd>Esc</kbd></div>
       <p>
         Tab recorre los controles. Sobre un botón, Espacio o Intro lo activa.

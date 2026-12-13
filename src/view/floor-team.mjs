@@ -1,4 +1,6 @@
 import { staff } from "./day.mjs";
+import { capacity, extraStaff } from "./staffing.mjs";
+import { mountStaffing } from "./staffing-ui.mjs";
 
 // The local cast is independent of the human worker. Derive a stable seat
 // from the task ID, even when another task moves or the list is reordered.
@@ -18,10 +20,15 @@ const states = {
 const priority = ["draft", "accepted", "planned", "review", "running"];
 
 export function crew(floor, team = staff) {
-  const links = new Map(team.map(({ id }) => [id, []]));
+  const settings = capacity(staff.length, floor);
+  const roster = [...team, ...extraStaff(staff.length, settings)];
+  const people = new Map(
+    roster.map((person) => [person.desk ?? person.id, person]),
+  );
+  const links = new Map([...people.keys()].map((desk) => [desk, []]));
   const desks = new Map();
-  const scene = team.map(({ id, role }) => ({
-    desk: id,
+  const scene = roster.map(({ id, desk, role }) => ({
+    desk: desk ?? id,
     role,
     state: "draft",
     version: 1,
@@ -46,7 +53,7 @@ export function crew(floor, team = staff) {
     assign(specialist, item);
     if (review) assign(5, item);
   }
-  return { scene, links, desks };
+  return { scene, links, desks, roster, settings, people };
 }
 
 export function activeFloor(board, selected) {
@@ -78,4 +85,67 @@ export function validDetail(previous, next, selected, item) {
       i.version === item.version &&
       JSON.stringify(i.proposal) === JSON.stringify(item.proposal),
   );
+}
+
+// Keep drafts across polling. The current response, not the outgoing
+// command, determines which team belongs to this floor.
+export function staffingPanel(host, send, mount = mountStaffing) {
+  let active;
+  function clear() {
+    active?.dispose();
+    active = undefined;
+    host.hidden = true;
+  }
+  function update(board, floor) {
+    if (!board.manager || floor.expired) return clear();
+    const scope = JSON.stringify([board.project, board.user, floor.number]);
+    const settings = capacity(staff.length, floor);
+    const saved = JSON.stringify(settings);
+    if (
+      active?.scope === scope &&
+      (saved === JSON.stringify(active.confirmed) || saved === active.pending)
+    ) {
+      active.confirmed = settings;
+      return;
+    }
+    install(scope, floor.number, settings);
+  }
+  function install(scope, number, settings) {
+    clear();
+    host.hidden = false;
+    const context = { scope, confirmed: settings };
+    active = context;
+    context.dispose = mount(host, {
+      base: staff.length,
+      settings,
+      async onChange(next) {
+        if (active !== context || context.pending) return false;
+        context.pending = JSON.stringify(next);
+        try {
+          const accepted = await send({
+            action: "staffing",
+            floor: number,
+            agentLimit: next.agentLimit,
+            agentTeams: next.agentTeams,
+            expected: {
+              agentLimit: context.confirmed.agentLimit,
+              agents: staff.length + context.confirmed.agentTeams.length,
+            },
+          });
+          if (
+            active !== context ||
+            JSON.stringify(context.confirmed) !== context.pending
+          )
+            return false;
+          // A failed POST can still be followed by a GET that confirms
+          // this roster. Rebuild the control from that confirmed state.
+          if (!accepted) install(scope, number, next);
+          return accepted;
+        } finally {
+          context.pending = undefined;
+        }
+      },
+    });
+  }
+  return { update, clear };
 }

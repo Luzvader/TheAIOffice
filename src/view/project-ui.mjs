@@ -1,3 +1,5 @@
+import { capacity } from "./staffing.mjs";
+import { mountStaffing } from "./staffing-ui.mjs";
 import { readNames, drawNames, changeSet } from "./editor.mjs";
 import { connectProject, login } from "./studio-link.mjs";
 
@@ -28,7 +30,54 @@ export function projectUI({ apply, clear, options, inspect }) {
     generation = 0,
     pendingLogin,
     closing = false,
-    saving = false;
+    saving = false,
+    unmount,
+    pendingStaff;
+
+  function clearStaffing() {
+    unmount?.();
+    unmount = pendingStaff = undefined;
+    $("project-occupancy").textContent = "";
+  }
+  async function resize(next) {
+    if (!state?.canEdit || !link || saving) return false;
+    const current = link;
+    pendingStaff = next;
+    saving = editor.disabled = true;
+    try {
+      await current.saveStaffing(next);
+      return link === current;
+    } catch {
+      return false;
+    } finally {
+      if (link === current) {
+        pendingStaff = undefined;
+        saving = editor.disabled = false;
+      }
+    }
+  }
+  function showStaffing(previous) {
+    const settings = capacity(5, state.plan);
+    if (!state.canEdit) {
+      $("project-occupancy").textContent =
+        state.plan.agents.length + " de " + settings.agentLimit + " agentes";
+      return;
+    }
+    // El panel confirma su propia operación al resolver onChange.
+    // Una plantilla llegada por otro cliente sí requiere un montaje nuevo.
+    if (
+      unmount &&
+      JSON.stringify(settings) ===
+        JSON.stringify(pendingStaff ?? capacity(5, previous))
+    )
+      return;
+    clearStaffing();
+    unmount = mountStaffing($("project-staffing"), {
+      base: 5,
+      settings,
+      onChange: resize,
+    });
+  }
 
   function feedback(text = "", error = false) {
     $("editor-feedback").textContent = text;
@@ -44,7 +93,7 @@ export function projectUI({ apply, clear, options, inspect }) {
   }
   function reset(previous) {
     const next = structuredClone(state.plan);
-    // Al volver, aplicar solo los campos editados localmente sobre el plano vigente.
+    // Aplicar solo los campos editados localmente sobre el plano vigente.
     if (previous) {
       for (const key of ["name", "theme"])
         if (draft[key] !== previous[key]) next[key] = draft[key];
@@ -104,7 +153,6 @@ export function projectUI({ apply, clear, options, inspect }) {
         "Sin conexión o acceso. Comprueba tu sesión y vuelve a abrir el proyecto.",
       );
     const previous = state;
-    const returning = previous && $("studio").hidden;
     state = next;
     $("studio").hidden = false;
     if (!previous) {
@@ -120,9 +168,12 @@ export function projectUI({ apply, clear, options, inspect }) {
       editor.hidden = !next.canEdit;
       $("office-toggle").focus({ preventScroll: true });
     }
-    if (JSON.stringify(previous?.plan) !== JSON.stringify(next.plan)) {
+    const changed =
+      JSON.stringify(previous?.plan) !== JSON.stringify(next.plan);
+    if (changed || !unmount) showStaffing(previous?.plan);
+    if (changed) {
       if (next.canEdit) {
-        reset(returning ? previous.plan : undefined);
+        reset(previous?.plan);
         if (previous && !saving)
           feedback(
             "La oficina ha cambiado. Revisa los datos antes de guardar.",
@@ -147,6 +198,7 @@ export function projectUI({ apply, clear, options, inspect }) {
   }
   // Una respuesta anterior no puede montar la escena ni cerrar la sesión siguiente.
   function disconnect() {
+    clearStaffing();
     generation++;
     pendingLogin?.abort();
     pendingLogin = undefined;
@@ -395,6 +447,7 @@ export function projectUI({ apply, clear, options, inspect }) {
         if (pendingLogin || (link && !state)) return lock();
         if (!link) return;
         $("studio").hidden = true;
+        clearStaffing();
         resume = link.suspend();
         link = undefined;
         // Detener la escena y el sonido sin destruir el formulario.

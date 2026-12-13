@@ -1,0 +1,251 @@
+/* El plano usa el mismo sistema de coordenadas que la oficina 3D. */
+.toolbar {
+  gap: 10px;
+  container-type: inline-size;
+}
+#map-open {
+  padding: 0 12px;
+  gap: 7px;
+  white-space: nowrap;
+}
+#map-open svg {
+  stroke: #296350;
+  width: 18px;
+  height: 18px;
+}
+#map-count {
+  padding-left: 9px;
+  border-left: 1px solid #becfc3;
+  color: #4e665d;
+  font-weight: 600;
+}
+#map-open:hover,
+#map-close:hover,
+#map-edit:hover {
+  background: #e8f4e9;
+}
+#map-dialog {
+  width: min(820px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 22px 26px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+#map-dialog .guide-head {
+  margin: 0 0 2px;
+}
+#map-close {
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 23px;
+  background: #edf2ea;
+}
+#map-title {
+  font-size: clamp(22px, 3vw, 30px);
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+#map-summary {
+  font-size: 15px;
+  line-height: 1.55;
+  font-weight: 600;
+  color: #39594e;
+}
+#map-image {
+  background: #f7f6eb;
+  border: 1px solid #d5dacd;
+  border-radius: 16px;
+  overflow: auto;
+  padding: 12px;
+  max-height: 52dvh;
+  overscroll-behavior: contain;
+}
+#map-image:focus-visible,
+#map-select:focus-visible {
+  outline: 3px solid #006cbd;
+  outline-offset: 2px;
+}
+#map-image svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  stroke: none;
+  fill: none;
+  stroke-width: 0;
+}
+#map-image[data-zoom="false"] svg {
+  max-height: 44dvh;
+}
+#map-image[data-zoom="true"] svg {
+  min-width: 940px;
+}
+#map-image[data-zoom="true"] svg[data-size="large"] {
+  min-width: 1480px;
+}
+#map-image[data-zoom="true"] svg[data-size="wide"] {
+  min-width: 1140px;
+}
+#map-zoom {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #225345;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 0 6px;
+}
+#map-image [data-zone] {
+  cursor: pointer;
+}
+#map-image [data-zone]:hover > rect:first-child,
+#map-image [data-selected="true"] > rect:first-child {
+  stroke: #18553f;
+  stroke-width: 0.19;
+  fill: #d7e9db;
+}
+.map-key,
+.map-actions,
+.map-key span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.map-key {
+  justify-content: center;
+  gap: 18px;
+  color: #425b51;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 6px 0 11px;
+}
+.map-key span {
+  gap: 6px;
+}
+.map-key span:before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background: #235e4c;
+  border-radius: 50%;
+  border: 1.5px solid #235e4c;
+}
+.map-key .key-free:before {
+  background: white;
+}
+.map-key .key-meet:before {
+  width: 14px;
+  height: 10px;
+  background: #fce4b8;
+  border-color: #94552e;
+  border-radius: 3px;
+}
+.map-actions label {
+  font-size: 14px;
+  font-weight: 700;
+}
+#map-select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid #788e83;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+#map-view {
+  background: var(--green);
+  color: white;
+  padding: 0 18px;
+}
+#map-view:hover {
+  background: #183f35;
+}
+#map-view svg {
+  width: 16px;
+  height: 16px;
+}
+#map-detail {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #465e54;
+  margin: 10px 0 0;
+}
+#map-edit {
+  margin-top: 8px;
+  color: #24594d;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@container (max-width:640px) {
+  #map-count {
+    display: none;
+  }
+}
+@container (max-width:480px) {
+  #map-open {
+    padding: 0 9px;
+    gap: 5px;
+  }
+}
+@container (max-width:354px) {
+  #map-open span {
+    display: none;
+  }
+  #map-open {
+    padding: 0 6px;
+    min-width: 40px;
+  }
+  #pause {
+    padding: 0 9px;
+  }
+}
+@container (max-width:305px) {
+  #pause svg {
+    display: none;
+  }
+  #zoom button {
+    min-width: 38px;
+  }
+}
+@media (max-width: 580px) {
+  #map-dialog {
+    padding: 15px;
+    width: calc(100vw - 18px);
+    max-height: calc(100dvh - 18px);
+    scrollbar-gutter: auto;
+  }
+  #map-image {
+    padding: 5px;
+    border-radius: 12px;
+  }
+  .map-actions {
+    gap: 6px;
+  }
+  .map-key {
+    gap: 7px 12px;
+    font-size: 12px;
+  }
+  #map-summary {
+    font-size: 14px;
+  }
+  .map-actions label {
+    width: 100%;
+  }
+  #map-select {
+    padding: 5px;
+  }
+  #map-view {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 340px) {
+  #map-view svg {
+    display: none;
+  }
+}

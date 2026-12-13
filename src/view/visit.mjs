@@ -20,12 +20,30 @@ export const bossRoute = [
   boss,
 ];
 
-export function visit(level, mode) {
+// The return corridor stays in front of both guest chairs.
+export function officeRoute(site) {
+  if (!site) return bossRoute;
+  const { x, z } = site.seats[0];
+  return [
+    [x, -0.42],
+    [x, -1.8],
+    [x - 2.45, -1.8],
+    [x - 2.45, z],
+    [x, z],
+  ];
+}
+
+export function visit(level, mode, { main, upper } = {}) {
+  const office = officeRoute(upper);
+  const offset = (site) => (site ? site.right - 11.5 : 0);
+  const top = offset(upper),
+    bottom = offset(main);
+  const guest = main?.seats[0].x ?? boss[0];
   const path = [];
   let floor = level,
     via = "",
     time = 0,
-    point = [...boss, 0];
+    point = [...office.at(-1), 0];
   function move(to, options = {}) {
     const [x, z, y = 0] = point;
     const [tx, tz, ty = 0] = to;
@@ -56,14 +74,14 @@ export function visit(level, mode) {
   function stairs(up) {
     via = "stairs";
     const approach = [
-      [12.12, -0.42],
-      [12.12, -4.72],
-      [stairX, -4.72],
+      [12.12 + top, -0.42],
+      [12.12 + top, -4.72],
+      [stairX + top, -4.72],
     ];
     const steps = [
-      [stairX, -0.42, 0],
-      [stairX, -4.1, rise],
-      [stairX, -4.72, rise],
+      [stairX + bottom, -0.42, 0],
+      [stairX + bottom, -4.1, rise],
+      [stairX + bottom, -4.72, rise],
     ];
     if (up) {
       walk(steps);
@@ -80,17 +98,19 @@ export function visit(level, mode) {
   }
   function lift(up) {
     via = "lift";
-    const x = liftX(mode);
+    let x = liftX(mode) + (up ? bottom : top);
     move([x, -0.42]);
     move(point, { duration: 0.56, doors: [0, 1], angle: Math.PI });
     move([x, -2.61], { doors: [1, 1] });
     move(point, { duration: 0.58, doors: [1, 0] });
     if (!up) {
       floor = 0;
+      x = liftX(mode) + bottom;
       point = [x, -2.61, rise];
     }
     move([x, -2.61, up ? rise : 0], { duration: 1.55, inside: true });
     floor = up ? level : 0;
+    x = liftX(mode) + (up ? top : bottom);
     point = [x, -2.61];
     move(point, { duration: 0.58, doors: [0, 1] });
     move([x, -0.42], { doors: [1, 1] });
@@ -98,31 +118,34 @@ export function visit(level, mode) {
     via = "";
   }
   move(point, { duration: 1, emoji: "📞", sit: 1 });
-  walk(bossRoute.slice(0, -1).reverse());
-  move([11.55, -0.42]);
+  walk(office.slice(0, -1).reverse());
+  move([11.55 + top, -0.42]);
   if (mode === "stairs") stairs(false);
   else lift(false);
   if (mode === "both")
     walk([
-      [liftX(mode), 0.12],
-      [11.55, 0.12],
-      [11.55, -0.42],
+      [liftX(mode) + bottom, 0.12],
+      [11.55 + bottom, 0.12],
+      [11.55 + bottom, -0.42],
     ]);
-  move([-6.98, -0.42]);
-  move([-6.98, -1.92]);
-  move([-6.35, -2.62]);
+  move([guest + 0.62, -0.42]);
+  move([guest + 0.62, -1.92]);
+  move([guest + 1.25, -2.62]);
   const meeting = time;
   move(point, { duration: 5.6, sit: 1, angle: -Math.PI + 0.43 });
-  move([-6.98, -1.92]);
-  move([-6.98, -0.42]);
-  move([11.55, -0.42]);
+  move([guest + 0.62, -1.92]);
+  move([guest + 0.62, -0.42]);
+  move([11.55 + bottom, -0.42]);
   if (mode === "lift") lift(true);
   else stairs(true);
-  walk(bossRoute);
+  walk(office);
   move(point, { duration: 1, sit: 1, emoji: "✅" });
   return {
     duration: time,
     meeting,
+    enterMain: path.find((leg) => leg.floor === 0).start,
+    enterUpper: path.find((leg) => leg.floor === level && leg.start > meeting)
+      .start,
     at(seconds) {
       const t = Math.max(0, Math.min(time, seconds));
       const p = path.find((s) => t < s.end) ?? path.at(-1);

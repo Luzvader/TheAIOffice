@@ -248,7 +248,14 @@ main {
   inset: 0;
   width: 100%;
   height: 100%;
+}
+#world,
+#bubbles {
   pointer-events: none;
+}
+#office {
+  pointer-events: auto;
+  touch-action: pan-y pinch-zoom;
 }
 #world {
   overflow: hidden;
@@ -1095,5 +1102,60 @@ kbd {
 @media (max-width: 400px) {
   #story-page h1 {
     font-size: 22px;
+  }
+}
+
+#assistant-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 0 12px;
+  background: var(--green);
+  color: white;
+  border-radius: 12px;
+  text-decoration: none;
+}
+#assistant-link:hover {
+  background: #143f36;
+}
+#assistant-link:focus-visible {
+  outline: 3px solid #006cbd;
+  outline-offset: 2px;
+}
+@media (max-width: 1070px) {
+  header .context {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  header {
+    position: relative;
+  }
+  header .brand {
+    padding-bottom: 14px;
+  }
+  header .badge {
+    position: absolute;
+    bottom: 6px;
+    left: 47px;
+    font-size: 10px;
+    background: none;
+    padding: 0;
+  }
+  #assistant-link {
+    margin-left: auto;
+    font-size: 13px;
+    padding: 0 9px;
+  }
+}
+@media (max-width: 375px) {
+  #assistant-link svg {
+    display: none;
+  }
+  header .brand {
+    font-size: 16px;
   }
 }

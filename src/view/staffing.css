@@ -1,0 +1,168 @@
+.staffing-panel {
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: #233f37;
+  font:
+    500 14px/1.45 "Avenir Next",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  text-align: left;
+}
+.staffing-panel * {
+  box-sizing: border-box;
+}
+.staffing-heading,
+.staffing-quota,
+.staffing-row {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.staffing-heading {
+  align-items: center;
+}
+.staffing-panel .staffing-count {
+  font-size: 16px;
+  font-weight: 750;
+}
+.staffing-panel .staffing-space {
+  color: #465f55;
+  font-size: 13px;
+  font-weight: 600;
+}
+.staffing-panel .staffing-meter {
+  width: 100%;
+  height: 8px;
+  margin: -5px 0 0;
+  display: block;
+  border: none;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #e2ebe2;
+  color: #32755f;
+  accent-color: #32755f;
+}
+.staffing-meter::-webkit-progress-bar {
+  background: #e2ebe2;
+}
+.staffing-meter::-webkit-progress-value {
+  background: #32755f;
+  border-radius: 12px;
+}
+.staffing-meter::-moz-progress-bar {
+  background: #32755f;
+  border-radius: 12px;
+}
+.staffing-panel .staffing-field {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 110px;
+  gap: 5px;
+  font-weight: 650;
+  font-size: 13px;
+  margin: 0;
+  color: #27463c;
+}
+.staffing-panel .staffing-row .staffing-field:last-child {
+  flex: 0 1 85px;
+}
+.staffing-panel .staffing-field input,
+.staffing-panel button {
+  min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  margin: 0;
+  border-radius: 10px;
+  border: 1px solid #788e83;
+  color: #23443b;
+  background: #fff;
+  box-shadow: none;
+  font: inherit;
+  font-size: 14px;
+}
+.staffing-panel .staffing-field input {
+  width: 100%;
+  font-size: 16px;
+}
+.staffing-panel button {
+  cursor: pointer;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.staffing-panel .staffing-save {
+  background: #f3f8f2;
+}
+.staffing-panel .staffing-add {
+  background: #24594d;
+  color: white;
+  border: 1px solid #24594d;
+}
+.staffing-panel button:not(:disabled):hover {
+  background: #daecdf;
+  color: #193e37;
+}
+.staffing-panel :is(input, button):focus-visible {
+  outline: 3px solid #a34920;
+  outline-offset: 3px;
+}
+.staffing-panel :is(input, button):disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.staffing-panel .staffing-groups:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 102px;
+  overflow: auto;
+  padding: 5px;
+  margin: -4px;
+}
+.staffing-panel .staffing-chip {
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 20px;
+  font-size: 13px;
+  background: #edf5ed;
+  border-color: #c5d4c9;
+  overflow-wrap: anywhere;
+}
+.staffing-panel :is(.staffing-hint, .staffing-status) {
+  font: inherit;
+  font-size: 13px;
+  color: #465f55;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.staffing-panel .staffing-layout {
+  margin: -4px 0 0;
+  color: #35584c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+}
+.staffing-panel .staffing-status {
+  color: #185343;
+  font-weight: 650;
+}
+.staffing-panel .staffing-status[data-error="true"] {
+  color: #973a1b;
+}
+.staffing-panel .staffing-status:empty {
+  margin-top: -12px;
+}
+@container (max-width: 255px) {
+  .staffing-panel .staffing-save {
+    width: 100%;
+  }
+  .staffing-panel .staffing-row .staffing-field:last-child {
+    flex: 1 1 74px;
+  }
+}
