@@ -29,8 +29,52 @@ type Config = {
 type Identity = { id: string; workspaceId: string; ownerId: string };
 type Sealed = Identity & { iv: string; ciphertext: string; tag: string };
 
-function associatedData({ workspaceId, ownerId, id }: Identity) {
-  return Buffer.from(JSON.stringify(["api-v1", workspaceId, ownerId, id]));
+type Envelope = { iv: Buffer; ciphertext: Buffer; tag: Buffer };
+
+function associatedData(
+  { workspaceId, ownerId, id }: Identity,
+  version?: number,
+) {
+  return Buffer.from(
+    JSON.stringify(
+      version === undefined
+        ? ["api-v1", workspaceId, ownerId, id]
+        : ["office-vault-v1", workspaceId, ownerId, id, version],
+    ),
+  );
+}
+
+export function encryptValue(
+  key: KeyObject,
+  identity: Identity,
+  value: string,
+  version?: number,
+): Envelope {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(associatedData(identity, version));
+  const ciphertext = Buffer.concat([
+    cipher.update(value, "utf8"),
+    cipher.final(),
+  ]);
+  return { iv, ciphertext, tag: cipher.getAuthTag() };
+}
+
+export function decryptValue(
+  key: KeyObject,
+  identity: Identity,
+  entry: Envelope,
+  version?: number,
+) {
+  const decipher = createDecipheriv("aes-256-gcm", key, entry.iv, {
+    authTagLength: 16,
+  });
+  decipher.setAAD(associatedData(identity, version));
+  decipher.setAuthTag(entry.tag);
+  return Buffer.concat([
+    decipher.update(entry.ciphertext),
+    decipher.final(),
+  ]).toString("utf8");
 }
 
 // Contrato local. La configuración y el proveedor de sesiones son internos al servidor.
@@ -73,18 +117,12 @@ export function createVault(config: Config) {
   function seal(session: string, value: string): Sealed {
     const actor = identify(session);
     const identity = { id: randomUUID(), workspaceId, ownerId: actor.userId };
-    const iv = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", key, iv);
-    cipher.setAAD(associatedData(identity));
-    const ciphertext = Buffer.concat([
-      cipher.update(value, "utf8"),
-      cipher.final(),
-    ]);
+    const { iv, ciphertext, tag } = encryptValue(key, identity, value);
     return {
       ...identity,
       iv: iv.toString("base64"),
       ciphertext: ciphertext.toString("base64"),
-      tag: cipher.getAuthTag().toString("base64"),
+      tag: tag.toString("base64"),
     };
   }
 
@@ -99,16 +137,11 @@ export function createVault(config: Config) {
     if (!actor.reauthenticated || !access(actor, proof)(entry))
       throw new Error("DENIED");
     try {
-      const decipher = createDecipheriv(
-        "aes-256-gcm",
-        key,
-        Buffer.from(entry.iv, "base64"),
-        { authTagLength: 16 },
-      );
-      decipher.setAAD(associatedData(entry));
-      decipher.setAuthTag(Buffer.from(entry.tag, "base64"));
-      const data = decipher.update(entry.ciphertext, "base64");
-      return Buffer.concat([data, decipher.final()]).toString("utf8");
+      return decryptValue(key, entry, {
+        iv: Buffer.from(entry.iv, "base64"),
+        tag: Buffer.from(entry.tag, "base64"),
+        ciphertext: Buffer.from(entry.ciphertext, "base64"),
+      });
     } catch {
       throw new Error("DENIED");
     }

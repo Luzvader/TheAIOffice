@@ -17,6 +17,8 @@
 /src/*
 !/src/office.ts
 !/src/vault.ts
+!/src/postgres-vault.ts
+!/src/vault-schema.ts
 
 !/examples/
 /examples/*
@@ -38,6 +40,7 @@
 !/src/team.ts
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
+!/tests/postgres-vault.test.mjs
 !/tests/publication.test.mjs
 
 !/src/tasks.ts
