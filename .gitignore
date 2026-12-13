@@ -36,6 +36,7 @@
 !/tests/tasks.test.mjs
 
 !/src/postgres.ts
+!/src/migrations.ts
 !/tests/postgres-cluster.mjs
 !/tests/postgres.test.mjs
 
