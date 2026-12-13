@@ -850,3 +850,146 @@ test("la lectura que falla tras cancelar una confirmación no bloquea la siguien
     ["/assistant/config", "/assistant/prepare", "/assistant/prepare"],
   );
 });
+
+test("la guía conserva los siete casos al volver del asistente, cambiar y recargar", async (t) => {
+  const { openGuide } = await import("../src/view/poc.mjs");
+  await import("../src/view/assistant.mjs");
+  const { story } = await import("../examples/poc.mjs");
+  const ids = [...(await source("poc.html")).matchAll(/\bid="([^"]+)"/g)].map(
+    ([, id]) => id,
+  );
+  const node = () =>
+    Object.assign(element(), {
+      dataset: {},
+      classList: { toggle() {}, remove() {} },
+      getContext() {
+        return null;
+      },
+      addEventListener() {},
+      removeAttribute(key) {
+        delete this[key];
+      },
+      querySelector() {
+        return this;
+      },
+      contains() {
+        return false;
+      },
+    });
+  const location = new URL("http://127.0.0.1:4174/#web");
+  const nodes = new Map();
+  const env = {
+    location,
+    history: {
+      replaceState(state, title, url) {
+        location.href = new URL(url, location).href;
+      },
+    },
+    document: {
+      getElementById: (key) => nodes.get(key),
+      createElement: node,
+      addEventListener() {},
+    },
+    fetch: async (path) => {
+      assert.equal(path, "/story.json");
+      return Response.json(story());
+    },
+    requestAnimationFrame() {},
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() =>
+      previous
+        ? Object.defineProperty(globalThis, key, previous)
+        : Reflect.deleteProperty(globalThis, key),
+    );
+  }
+  async function reload(id) {
+    for (const key of ids) nodes.set(key, node());
+    await openGuide();
+    assert.equal(nodes.get("poc").hidden, false);
+    assert.equal(nodes.get("choose-" + id)["aria-current"], "true");
+  }
+  await reload("web");
+  for (const id of [
+    "web",
+    "soc",
+    "sysadmin",
+    "finance",
+    "personal",
+    "consulting",
+    "dev",
+  ]) {
+    nodes.get("choose-" + id).click();
+    assert.equal(location.hash, "#" + id);
+    await reload(id);
+    const target = new URL(nodes.get("assistant-link").href, location);
+    assert.equal(target.pathname, "/asistente");
+    const assistant = await setup({ hash: target.hash });
+    assert.equal(assistant.get("case").value, id);
+    location.href = new URL(assistant.get("guide").href, location).href;
+    await reload(id);
+  }
+});
+
+test("la ayuda enlaza a NVIDIA Build sin cargar recursos externos ni compartir el origen", async () => {
+  const html = await source("assistant.html");
+  const help = html.slice(html.indexOf('<dialog id="connections"'));
+  const matches = [...help.matchAll(/<a\b([^>]*)>([\s\S]+?)<\/a\s*>/g)];
+  assert.equal(matches.length, 1);
+  const [, attrs, content] = matches[0];
+  assert.ok(
+    attrs.includes(
+      'href="https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b"',
+    ),
+  );
+  assert.match(attrs, /target="_blank"/);
+  assert.match(attrs, /rel="noopener noreferrer"/);
+  assert.match(attrs, /referrerpolicy="no-referrer"/);
+  assert.match(content, /NVIDIA Build/);
+  assert.match(content, /clave/);
+  assert.match(content, /cuota/);
+  assert.match(content, /nueva pestaña/);
+  assert.doesNotMatch(
+    html,
+    /<(?:script|link|img|iframe)\b[^>]*(?:src|href)="https?:/i,
+  );
+});
+
+test("el aviso distingue la referencia recortada del plan local del límite de salida del modelo", async () => {
+  const { get, change, click, submit } = await setup({
+    connection: profile,
+    send: ({ url, body }) =>
+      url.endsWith("prepare")
+        ? ticket
+        : { ...success, provider: body.provider, truncated: true },
+  });
+  click("example");
+  await submit("request-form");
+  assert.equal(get("partial").hidden, false);
+  assert.match(get("partial").textContent, /referencia.*600 caracteres/i);
+  assert.doesNotMatch(get("partial").textContent, /límite de salida/);
+  await change("provider", "agent");
+  await submit("request-form");
+  await click("confirm-send");
+  assert.match(get("partial").textContent, /límite de salida/);
+  assert.doesNotMatch(get("partial").textContent, /600 caracteres/);
+});
+
+test("los errores del proveedor explican cómo recuperar el acceso o comprobar la cuota", async () => {
+  for (const error of ["AUTH", "LIMIT"]) {
+    const { get, change, click, submit, calls } = await setup({
+      connection: profile,
+      send: () => ({ error }),
+    });
+    await change("provider", "agent");
+    click("example");
+    await submit("request-form");
+    const message = get("notice").textContent;
+    if (error === "AUTH") assert.match(message, /clave.*terminal/i);
+    else assert.match(message, /intentos.*vistas.*cuota/i);
+    assert.equal(calls.length, 2);
+  }
+});

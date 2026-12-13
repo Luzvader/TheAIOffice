@@ -62,7 +62,7 @@ const errors = {
   BUSY: "Hay otra petición en curso. Espera a que termine.",
   LIMIT:
     "Se alcanzó un límite. Reduce el contenido antes de volver a intentarlo.",
-  AUTH: "Acceso denegado. Revisa el enlace privado de la terminal.",
+  AUTH: "Acceso denegado. Comprueba el enlace privado y, si usas NVIDIA, revisa la clave en la terminal.",
   RATE_LIMIT:
     "Se alcanzó el límite de solicitudes. Espera antes de volver a probar.",
   TIMEOUT: "Se agotó el tiempo de espera.",
@@ -374,6 +374,14 @@ export async function mountAssistant({
           ? usage.input + " tokens de entrada · " + usage.output + " de salida"
           : "Consumo no disponible";
       text("usage", [output.model, tokens].filter(Boolean).join(" · "));
+      text(
+        "partial",
+        output.truncated
+          ? provider
+            ? "Respuesta incompleta. El modelo alcanzó el límite de salida."
+            : "El planificador local recortó una referencia a 600 caracteres."
+          : "",
+      );
       $("partial").hidden = !output.truncated;
       $("result").hidden = false;
       $("result").focus();
@@ -381,10 +389,11 @@ export async function mountAssistant({
     } catch (error) {
       if (active === job) {
         dismissApproval();
-        text(
-          "notice",
-          explain(error, "UNAVAILABLE") + (job.external ? quota : ""),
-        );
+        const reason =
+          provider && error?.message === "LIMIT"
+            ? "Se alcanzó el límite de intentos o vistas previas. Comprueba la cuota disponible antes de volver a probar."
+            : explain(error, "UNAVAILABLE");
+        text("notice", reason + (job.external ? quota : ""));
       }
     } finally {
       if (active === job) {
