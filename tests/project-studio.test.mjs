@@ -236,7 +236,9 @@ function mockPage(t, location, hidden) {
       this.children.push(item);
     }
     setAttribute() {}
-    querySelector() {
+    querySelector(selector) {
+      const field = /^\[data-staffing="(\w+)"\]$/.exec(selector)?.[1];
+      if (field) return controls(this)[field] ?? null;
       return new Element();
     }
 
@@ -1189,4 +1191,150 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
       assert.match(current.panel().count.textContent, /10 de 12/);
     },
   );
+});
+
+function queuedStaffing() {
+  const values = new Map(),
+    queue = [],
+    access = [];
+  let held;
+  const locks = {
+    request(key, callback) {
+      const gate = Promise.withResolvers();
+      queue.push({ key, release: gate.resolve });
+      return gate.promise.then(() => {
+        held = key;
+        try {
+          return callback();
+        } finally {
+          held = undefined;
+        }
+      });
+    },
+  };
+  const storage = {
+    getItem(key) {
+      if (key.startsWith("office.staffing.")) access.push(["read", key, held]);
+      return values.get(key) ?? null;
+    },
+    setItem(key, value) {
+      if (key.startsWith("office.staffing.")) access.push(["write", key, held]);
+      values.set(key, value);
+    },
+  };
+  return { values, storage, queue, access, locks };
+}
+
+test("dos altas simultáneas comparan y guardan dentro del bloqueo de su planta", async (t) => {
+  const { storage, values, locks, queue, access } = queuedStaffing();
+  const key = "office.staffing.v1/example/0";
+  const b = await openDay(t, storage);
+  window.navigator = { locks };
+  b.panel().team.value = "Datos";
+  b.panel().size.value = "2";
+  let waiting;
+  await t.test(
+    "ambas solicitudes esperan antes de leer y escribir",
+    async (other) => {
+      const a = await openDay(other, storage);
+      window.navigator = { locks };
+      a.panel().team.value = "Web";
+      a.panel().size.value = "1";
+      access.length = 0;
+      const first = a.panel().add.onclick();
+      waiting = b.panel().add.onclick();
+      assert.deepEqual(
+        queue.map((job) => job.key),
+        [key, key],
+      );
+      assert.deepEqual(access, []);
+      queue.shift().release();
+      await first;
+      assert.deepEqual(access, [
+        ["read", key, key],
+        ["write", key, key],
+      ]);
+      assert.equal(a.staff[8].team, "Web");
+    },
+  );
+  const persisted = values.get(key);
+  assert.equal(queue.length, 1);
+  queue.shift().release();
+  await waiting;
+  assert.equal(values.get(key), persisted);
+  assert.ok(access.slice(2).length > 0);
+  assert.ok(
+    access
+      .slice(2)
+      .every(([op, k, held]) => op === "read" && k === key && held === key),
+  );
+  assert.equal(b.staff[8].team, "Web");
+  assert.match(b.get("floor-team-status").textContent, /otra pestaña/);
+  assert.equal(b.panel().team.value, "Datos");
+  assert.equal(b.panel().size.value, "2");
+  const retry = b.panel().add.onclick();
+  queue.shift().release();
+  await retry;
+  assert.deepEqual(JSON.parse(values.get(key)).agentTeams, [
+    "Web",
+    "Datos",
+    "Datos",
+  ]);
+});
+
+test("un bloqueo pendiente se descarta al cambiar de planta o desmontar el panel", async (t) => {
+  const { storage, values, locks, queue, access } = queuedStaffing();
+  const day = await openDay(t, storage);
+  window.navigator = { locks };
+  const main = "office.staffing.v1/example/0";
+  const upper = "office.staffing.v1/example/1";
+  day.panel().limit.value = "14";
+  const old = day.panel().save.onclick();
+  day.get("add-floor").onclick();
+  const other = day.panel().add.onclick();
+  assert.deepEqual(
+    queue.map((job) => job.key),
+    [main, upper],
+  );
+  queue[1].release();
+  await other;
+  assert.equal(JSON.parse(values.get(upper)).agentTeams.length, 3);
+  day.get("floors").children[0].onclick();
+  access.length = 0;
+  queue[0].release();
+  await old;
+  assert.deepEqual(access, []);
+  assert.equal(values.has(main), false);
+  assert.match(day.panel().count.textContent, /8 de 12/);
+  const hidden = day.panel().add.onclick();
+  day.switchTasks([{ desk: 1, role: "ceo", state: "running", version: 1 }]);
+  assert.equal(day.panel().add, undefined);
+  queue[2].release();
+  await hidden;
+  assert.deepEqual(access, []);
+  assert.equal(values.has(main), false);
+  assert.equal(day.staff.length, 1);
+});
+
+test("un bloqueo rechazado conserva el borrador y no escribe por la vía alternativa", async (t) => {
+  const { storage, values, access } = queuedStaffing();
+  const day = await openDay(t, storage);
+  window.navigator = {
+    locks: {
+      request: async () => {
+        throw Error("blocked");
+      },
+    },
+  };
+  const draft = day.panel();
+  draft.team.value = "Datos";
+  draft.size.value = "1";
+  access.length = 0;
+  await draft.add.onclick();
+  assert.deepEqual(access, []);
+  assert.equal(values.size, 0);
+  assert.equal(draft.team.value, "Datos");
+  assert.equal(draft.size.value, "1");
+  assert.match(draft.status.textContent, /No se pudo/);
+  assert.equal(draft.add.disabled, false);
 });
