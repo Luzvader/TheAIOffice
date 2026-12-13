@@ -309,3 +309,81 @@ test("una clave pegada por error no se usa como texto, modelo ni credencial de o
   }
   assert.equal(calls.length, 0);
 });
+
+test("la información pública de un perfil nunca contiene su credencial local", async () => {
+  const { createModel } = await load();
+  for (const id of ["lm-studio", "agent"]) {
+    assert.throws(() => createModel({ id, model: "oficina/" + key, key }), {
+      message: "INVALID",
+    });
+  }
+});
+
+test("se comprueba el identificador de modelo declarado por el servidor", async (t) => {
+  const { createModel } = await load();
+  const model = "nvidia/nemotron-3.5-lightning-30b-a3b";
+  intercept(
+    t,
+    [
+      "modelo-distinto",
+      model,
+      "nemotron-3.5-lightning-30b-a3b",
+      "prueba:latest",
+      "otro:latest",
+    ].map((id) => ({ body: { ...result, model: id } })),
+  );
+  const provider = createModel({ id: "nvidia", key });
+  await assert.rejects(provider.complete(conversation), {
+    message: "INVALID_RESPONSE",
+  });
+  assert.deepEqual(await provider.complete(conversation), expected);
+  assert.deepEqual(await provider.complete(conversation), expected);
+  const local = createModel({ id: "ollama", model: "prueba" });
+  assert.deepEqual(await local.complete(conversation), expected);
+  await assert.rejects(local.complete(conversation), {
+    message: "INVALID_RESPONSE",
+  });
+});
+test(
+  "la cancelación se mantiene al leer un cuerpo de respuesta detenido",
+  { timeout: 3000 },
+  async (t) => {
+    const { createModel } = await load();
+    const started = Promise.withResolvers();
+    let stream;
+    t.mock.method(http, "request", (url, options, resolve) => {
+      const req = new EventEmitter();
+      req.end = () => {
+        stream = new Readable({
+          read() {
+            started.resolve();
+          },
+        });
+        stream.statusCode = 200;
+        stream.headers = { "content-type": "application/json" };
+        resolve(stream);
+      };
+      return req;
+    });
+    const control = new AbortController();
+    const pending = createModel({ id: "agent", model: "ejemplo" }).complete(
+      conversation,
+      control.signal,
+    );
+    await started.promise;
+    const cancelled = assert.rejects(pending, { message: "CANCELLED" });
+    control.abort();
+    const guard = setTimeout(
+      () => stream.destroy(new Error("sin cierre")),
+      150,
+    );
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      const closed = stream.destroyed;
+      await cancelled;
+      assert.equal(closed, true);
+    } finally {
+      clearTimeout(guard);
+    }
+  },
+);

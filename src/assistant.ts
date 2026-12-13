@@ -65,6 +65,15 @@ const roles = {
     "Revisa supuestos y evidencias. No certifiques trabajo ni inventes resultados.",
   ],
 } as const;
+// Igual que en el cuaderno, medir por puntos de código y rechazar sustitutos sueltos.
+const textInput = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(2 * max)
+    .refine((value) => !/\p{Cs}/u.test(value) && [...value].length <= max)
+    .refine(withoutNvidiaKey);
 const draft = z.strictObject({
   caseId: z.enum([
     "dev",
@@ -77,10 +86,8 @@ const draft = z.strictObject({
   ]),
   provider: z.enum(["builtin", "ollama", "lm-studio", "agent", "nvidia"]),
   role: z.enum(["ceo", "specialist", "auditor"]),
-  prompt: z.string().trim().min(1).max(2000).refine(withoutNvidiaKey),
-  notes: z
-    .array(z.string().trim().min(1).max(6000).refine(withoutNvidiaKey))
-    .max(3),
+  prompt: textInput(2000),
+  notes: z.array(textInput(6000)).max(3),
 });
 const execution = draft.extend({ ticket: z.string().max(128).optional() });
 type Draft = z.infer<typeof draft>;
@@ -187,7 +194,9 @@ function local(task: Draft) {
           index +
           1 +
           ". " +
-          (note.length > 600 ? note.slice(0, 599) + "…" : note),
+          ([...note].length > 600
+            ? [...note].slice(0, 599).join("") + "…"
+            : note),
       ),
     );
   }
@@ -196,7 +205,7 @@ function local(task: Draft) {
     model: "Reglas locales",
     text: brief.join("\n\n"),
     usage: null,
-    truncated: task.notes.some((n) => n.length > 600),
+    truncated: task.notes.some((n) => [...n].length > 600),
   };
 }
 

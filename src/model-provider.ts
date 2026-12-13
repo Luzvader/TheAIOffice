@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { addAbortSignal } from "node:stream";
 import http from "node:http";
 import https from "node:https";
 import { z } from "zod";
@@ -47,13 +48,21 @@ const destinations = {
   agent: { label: "Agente local", origin: "http://127.0.0.1:8080" },
 };
 const answer = z.object({
+  model: z.string().optional(),
   choices: z
     .array(
       z.object({
         finish_reason: z.enum(["stop", "length"]),
         message: z.object({
           role: z.literal("assistant").optional(),
-          content: z.string().trim().min(1).max(6000),
+          content: z
+            .string()
+            .trim()
+            .min(1)
+            .max(12000)
+            .refine(
+              (value) => !/\p{Cs}/u.test(value) && [...value].length <= 6000,
+            ),
           tool_calls: z.array(z.never()).max(0).nullish(),
           function_call: z.null().optional(),
         }),
@@ -70,11 +79,13 @@ const maxBytes = 128 * 1024;
 export type Message = { role: "system" | "user"; content: string };
 export type Model = ReturnType<typeof createModel>;
 
-function parse(bytes: Buffer, key?: string) {
+function parse(bytes: Buffer, models: readonly string[], key?: string) {
   try {
     const data = answer.parse(
       JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
     );
+    if (data.model !== undefined && !models.includes(data.model))
+      throw new Error();
     const choice = data.choices[0]!;
     const text = choice.message.content;
     if (
@@ -144,6 +155,12 @@ export function createModel(input: unknown) {
     remote: id === "nvidia",
     maxTokens: 1024,
   };
+  if (key && profile.model.includes(key)) throw new Error("INVALID");
+  // Aceptar solo el nombre corto de NVIDIA o la etiqueta local implícita de Ollama.
+  const aliases = [profile.model];
+  if (id === "nvidia") aliases.push(profile.model.slice("nvidia/".length));
+  if (id === "ollama" && !profile.model.includes(":"))
+    aliases.push(profile.model + ":latest");
   const fingerprint = createHash("sha256")
     .update(JSON.stringify(profile))
     .digest("hex");
@@ -191,9 +208,9 @@ export function createModel(input: unknown) {
           request.end(body);
         },
       );
-      const bytes = await read(response);
+      const bytes = await read(addAbortSignal(signal, response));
       signal.throwIfAborted();
-      return parse(bytes, key);
+      return parse(bytes, aliases, key);
     } catch (error) {
       if (cancel?.aborted) throw new Error("CANCELLED");
       if (timeout.aborted) throw new Error("TIMEOUT");

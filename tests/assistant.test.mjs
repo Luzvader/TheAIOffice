@@ -249,3 +249,24 @@ test("la vista previa no admite una clave de NVIDIA pegada en las notas o el enc
   });
   assert.equal(calls.length, 0);
 });
+
+test("las notas, el encargo y su resumen respetan los caracteres de Unicode completos", async () => {
+  const { createAssistant } = await load();
+  const service = createAssistant(fake().model);
+  const prompt = "🪴".repeat(2000);
+  const notes = ["a" + "🪴".repeat(5999)];
+  const result = await service.run({ ...task, prompt, notes });
+  assert.equal(result.truncated, true);
+  assert.equal(result.text.isWellFormed(), true);
+  assert.ok(service.prepare({ ...remote, prompt, notes }).ticket);
+  for (const change of [
+    { notes: [notes[0] + "a"] },
+    { prompt: prompt + "a" },
+    { prompt: "a\ud800" },
+    { notes: ["a\ud800"] },
+  ]) {
+    assert.throws(() => service.prepare({ ...remote, ...change }), {
+      message: "INVALID",
+    });
+  }
+});
