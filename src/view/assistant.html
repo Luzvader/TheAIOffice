@@ -77,14 +77,25 @@
                   </select></label
                 >
               </div>
-              <label
-                >Destino<select id="provider" aria-describedby="connection">
-                  <option value="builtin">Planificador local</option>
-                </select></label
-              >
+              <div class="pair" id="target-row">
+                <label
+                  >Destino<select id="provider" aria-describedby="connection">
+                    <option value="builtin">Planificador local</option>
+                  </select></label
+                >
+                <label id="token-settings" hidden
+                  >Uso de tokens
+                  <select id="token-mode" aria-describedby="token-hint">
+                    <option value="efficient">Ahorro</option>
+                    <option value="focus">Extractos</option>
+                    <option value="full">Completo</option>
+                  </select>
+                </label>
+              </div>
               <p id="connection" class="hint" role="status">
                 Usa reglas locales sin clave ni cuaderno.
               </p>
+              <p id="token-hint" class="hint" role="status" hidden></p>
               <div class="row prompt-row">
                 <label for="prompt">Encargo</label
                 ><button id="example" type="button" class="subtle">
@@ -378,6 +389,7 @@
       </div>
       <p id="destination"></p>
       <p id="cost"></p>
+      <p id="budget"></p>
       <div id="messages"></div>
       <p class="hint">
         Autorización de un solo uso, válida durante dos minutos. Comprueba los
@@ -437,7 +449,10 @@
         herramientas. La guía no inicia esos procesos.
       </p>
       <p>
-        Con proveedor hay 12 intentos por proceso y un máximo de 1024 tokens de
+        Con proveedor hay 12 intentos por proceso. Ahorro conserva cada nota
+        distinta y pide respuestas breves. Extractos permite omitir párrafos de
+        notas largas. Revisa las omisiones marcadas con […] antes de confirmar.
+        Completo incluye todas las notas marcadas y admite hasta 1024 tokens de
         salida por intento.
       </p>
       <p>

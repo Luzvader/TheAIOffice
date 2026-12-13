@@ -82,10 +82,92 @@ const explain = (error, fallback) =>
     ? errors[error.message]
     : errors[fallback];
 const quota = " El envío podría haber consumido cuota.";
+const modes = {
+  efficient: [
+    "Ahorro",
+    "Respuesta breve con todas las notas únicas. El límite de salida depende del rol.",
+  ],
+  focus: [
+    "Extractos",
+    "Se pueden omitir párrafos de las notas largas. Revisa los extractos antes de enviar.",
+  ],
+  full: [
+    "Completo",
+    "Incluye todas las notas marcadas y permite una respuesta más extensa.",
+  ],
+};
+
+function describeBudget(budget, payload, messages, ceiling) {
+  const notes = payload.notes.map((note) => note.trim());
+  const duplicates =
+    payload.tokenMode === "full" ? 0 : notes.length - new Set(notes).size;
+  if (
+    !budget ||
+    !Object.hasOwn(modes, budget.mode) ||
+    budget.mode !== payload.tokenMode ||
+    !Number.isSafeInteger(budget.maxTokens) ||
+    budget.maxTokens < 1 ||
+    budget.maxTokens > ceiling ||
+    budget.inputChars !==
+      messages.reduce((n, m) => n + [...m.content].length, 0) ||
+    !Number.isSafeInteger(budget.fullInputChars) ||
+    budget.fullInputChars < budget.inputChars ||
+    budget.duplicateNotes !== duplicates ||
+    (budget.mode === "full" &&
+      (budget.maxTokens !== ceiling ||
+        budget.fullInputChars !== budget.inputChars)) ||
+    !Array.isArray(budget.excerptedNotes) ||
+    budget.excerptedNotes.length > notes.length ||
+    !budget.excerptedNotes.every(
+      (n, i, indices) =>
+        budget.mode === "focus" &&
+        Number.isSafeInteger(n) &&
+        n > (indices[i - 1] ?? 0) &&
+        n <= notes.length &&
+        notes.indexOf(notes[n - 1]) === n - 1,
+    )
+  )
+    throw new Error("INVALID_RESPONSE");
+  const {
+    mode,
+    maxTokens,
+    inputChars,
+    fullInputChars,
+    duplicateNotes,
+    excerptedNotes,
+  } = budget;
+  const saved = fullInputChars - inputChars;
+  return [
+    modes[mode][0] +
+      " · " +
+      inputChars +
+      " caracteres de entrada" +
+      (saved ? " (" + saved + " menos que en Completo)" : "") +
+      ".",
+    "Hasta " + maxTokens + " tokens de salida.",
+    duplicateNotes === 1
+      ? "Se excluye una nota duplicada."
+      : duplicateNotes
+        ? "Se excluyen " + duplicateNotes + " notas duplicadas."
+        : "",
+    excerptedNotes.length
+      ? (excerptedNotes.length === 1
+          ? "Se usan extractos de la nota "
+          : "Se usan extractos de las notas ") +
+        excerptedNotes.join(", ") +
+        ". Revisa las omisiones marcadas con […]."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 const validProfile = (p) =>
   p &&
   ["nvidia", "ollama", "lm-studio", "agent"].includes(p.id) &&
   ["label", "model", "origin"].every((k) => typeof p[k] === "string" && p[k]) &&
+  Number.isSafeInteger(p.maxTokens) &&
+  p.maxTokens > 0 &&
+  p.maxTokens <= 1024 &&
   typeof p.remote === "boolean";
 
 function takeAccess(page) {
@@ -154,6 +236,13 @@ export async function mountAssistant({
     writing = false,
     opening = false;
   const selected = new Map();
+  // Solo las notas con desplazamiento necesitan otra parada de teclado.
+  const noteLayout = page.ResizeObserver
+    ? new page.ResizeObserver((entries) => {
+        for (const { target } of entries)
+          target.tabIndex = target.scrollHeight > target.clientHeight ? 0 : -1;
+      })
+    : null;
 
   async function api(endpoint, body, signal) {
     const headers = {};
@@ -177,6 +266,12 @@ export async function mountAssistant({
     return result;
   }
   const local = () => $("provider").value === "builtin";
+  const tokenMode = () => (local() ? undefined : $("token-mode").value);
+  function showMode() {
+    $("token-settings").hidden = local();
+    $("token-hint").hidden = local();
+    text("token-hint", local() ? "" : (modes[tokenMode()]?.[1] ?? ""));
+  }
   function state() {
     $("send").disabled = !!active || !!approval;
     $("cancel").hidden = !active;
@@ -212,6 +307,7 @@ export async function mountAssistant({
     $("messages").replaceChildren();
     text("destination", "");
     text("cost", "");
+    text("budget", "");
   }
   function interrupt(message = "") {
     const uncertain = active?.external;
@@ -234,10 +330,12 @@ export async function mountAssistant({
     state();
   }
   function destination() {
+    $("token-mode").value = "efficient";
+    showMode();
     if (local())
       text(
         "connection",
-        "Reglas en este equipo. Funciona sin clave y sin conexión a un modelo.",
+        "Reglas locales sin clave ni conexión a un modelo. Consumo de 0 tokens.",
       );
     else if (profile)
       text(
@@ -291,6 +389,7 @@ export async function mountAssistant({
       caseId: current,
       role: $("role").value,
       provider: $("provider").value,
+      ...(!local() && { tokenMode: tokenMode() }),
       prompt: $("prompt").value.trim(),
       notes: [...selected.values()],
     };
@@ -306,7 +405,14 @@ export async function mountAssistant({
       )
     )
       throw new Error("INVALID_RESPONSE");
+    const details = describeBudget(
+      result.budget,
+      payload,
+      result.messages,
+      profile.maxTokens,
+    );
     approval = { payload, ticket: result.ticket };
+    text("budget", details);
     text(
       "destination",
       [profile.label, profile.model, profile.origin].join(" · "),
@@ -320,7 +426,15 @@ export async function mountAssistant({
     const messages = $("messages");
     messages.replaceChildren();
     for (const message of result.messages)
-      messages.append(el("strong", message.role), el("pre", message.content));
+      messages.append(
+        el(
+          "strong",
+          message.role === "system"
+            ? "Instrucciones del modelo"
+            : "Contenido del encargo",
+        ),
+        el("pre", message.content),
+      );
     $("approval").showModal();
     $("approval-title").focus();
     $("approval").scrollTop = 0;
@@ -367,6 +481,7 @@ export async function mountAssistant({
           current === payload.caseId &&
           $("role").value === payload.role &&
           $("provider").value === payload.provider &&
+          tokenMode() === payload.tokenMode &&
           selected.size === attachments.length &&
           attachments.every(([id, value]) => selected.get(id) === value);
         text("notice", "Comprobando las notas seleccionadas…");
@@ -419,15 +534,31 @@ export async function mountAssistant({
       const usage = output.usage;
       const tokens =
         Number.isSafeInteger(usage?.input) &&
-        Number.isSafeInteger(usage?.output)
-          ? usage.input + " tokens de entrada · " + usage.output + " de salida"
-          : "Consumo no disponible";
+        usage.input >= 0 &&
+        Number.isSafeInteger(usage?.output) &&
+        usage.output >= 0
+          ? usage.input +
+            " tokens de entrada" +
+            (Number.isSafeInteger(usage.cachedInput) &&
+            usage.cachedInput > 0 &&
+            usage.cachedInput <= usage.input
+              ? " (" + usage.cachedInput + " de caché)"
+              : "") +
+            " · " +
+            usage.output +
+            " de salida"
+          : provider
+            ? "Consumo no disponible"
+            : "0 tokens de modelo";
       text("usage", [output.model, tokens].filter(Boolean).join(" · "));
       text(
         "partial",
         output.truncated
           ? provider
-            ? "Respuesta incompleta. El modelo alcanzó el límite de salida."
+            ? "Respuesta incompleta. El modelo alcanzó el límite de salida." +
+              (payload.tokenMode === "full"
+                ? ""
+                : " Puedes elegir Completo y revisar un nuevo envío.")
             : "El planificador local recortó una referencia a 600 caracteres."
           : "",
       );
@@ -470,6 +601,10 @@ export async function mountAssistant({
   $("prompt").oninput = changed;
   $("role").onchange = changed;
   $("provider").onchange = destination;
+  $("token-mode").onchange = () => {
+    showMode();
+    changed();
+  };
   bind("example", () => {
     $("prompt").value = cases.get(current)[1];
     changed();
@@ -494,6 +629,8 @@ export async function mountAssistant({
     close("edit");
   }
   function resetContext(lock) {
+    $("token-mode").value = "efficient";
+    showMode();
     generation++;
     searchId++;
     if (lock) {
@@ -506,6 +643,7 @@ export async function mountAssistant({
     clearAccess();
     clearEditor();
     selected.clear();
+    noteLayout?.disconnect();
     $("notes").replaceChildren();
     $("search").value = "";
     $("prompt").value = "";
@@ -698,7 +836,10 @@ export async function mountAssistant({
       text("memory-status", "");
       changed();
     };
-    label.append(mark, el("span", note.text));
+    const content = el("span", note.text);
+    content.tabIndex = 0;
+    noteLayout?.observe(content);
+    label.append(mark, content);
     const tools = el("div", "");
     tools.className = "row";
     tools.append(
@@ -718,6 +859,7 @@ export async function mountAssistant({
     const id = ++searchId;
     text("scope", name + " · " + cases.get(current)[0]);
     const query = $("search").value.trim();
+    noteLayout?.disconnect();
     $("notes").replaceChildren();
     if (!validText($("search").value, 6000, 0)) {
       text("empty", "Revisa la búsqueda. El máximo es de 6000 caracteres.");

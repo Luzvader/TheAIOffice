@@ -261,3 +261,35 @@ test("el cierre del cliente interrumpe el modelo sin reflejar errores internos",
   await assert.rejects(pending, { name: "AbortError" });
   await stopped.promise;
 });
+
+test("el servidor confirma modo, entrada y techo de la consulta sin aceptar presupuestos del cliente", async (t) => {
+  const received = [];
+  const { post } = await serve(t, async (messages, signal, maxTokens) => {
+    received.push({ messages, maxTokens });
+    return answer;
+  });
+  const input = {
+    ...task,
+    tokenMode: "efficient",
+    notes: ["Ejemplo", "Ejemplo"],
+  };
+  const preview = await (await post("prepare", input)).json();
+  assert.equal(preview.budget.maxTokens, 768);
+  assert.equal(preview.budget.duplicateNotes, 1);
+  assert.equal(
+    (await post("prepare", { ...input, maxTokens: 9999 })).status,
+    400,
+  );
+  assert.equal(
+    (await post("run", { ...input, ticket: preview.ticket, tokenMode: "full" }))
+      .status,
+    409,
+  );
+  assert.equal(received.length, 0);
+  const next = await (await post("prepare", input)).json();
+  assert.equal(
+    (await post("run", { ...input, ticket: next.ticket })).status,
+    200,
+  );
+  assert.deepEqual(received, [{ messages: next.messages, maxTokens: 768 }]);
+});

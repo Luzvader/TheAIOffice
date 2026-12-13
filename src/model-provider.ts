@@ -74,6 +74,10 @@ const answer = z.object({
 const counts = z.object({
   prompt_tokens: z.int().nonnegative(),
   completion_tokens: z.int().nonnegative(),
+  prompt_tokens_details: z
+    .object({ cached_tokens: z.int().nonnegative() })
+    .optional()
+    .catch(undefined),
 });
 const maxBytes = 128 * 1024;
 export type Message = { role: "system" | "user"; content: string };
@@ -97,6 +101,7 @@ function parse(bytes: Buffer, models: readonly string[], key?: string) {
     )
       throw new Error();
     const usage = counts.safeParse(data.usage);
+    const cachedInput = usage.data?.prompt_tokens_details?.cached_tokens;
     return {
       text,
       truncated: choice.finish_reason === "length",
@@ -104,6 +109,8 @@ function parse(bytes: Buffer, models: readonly string[], key?: string) {
         ? {
             input: usage.data.prompt_tokens,
             output: usage.data.completion_tokens,
+            ...(cachedInput !== undefined &&
+              cachedInput <= usage.data.prompt_tokens && { cachedInput }),
           }
         : null,
     };
@@ -165,9 +172,16 @@ export function createModel(input: unknown) {
     .update(JSON.stringify(profile))
     .digest("hex");
   const info = Object.freeze({ ...profile, fingerprint });
-  async function complete(messages: readonly Message[], cancel?: AbortSignal) {
+  async function complete(
+    messages: readonly Message[],
+    cancel?: AbortSignal,
+    maxTokens = info.maxTokens,
+  ) {
     if (cancel?.aborted) throw new Error("CANCELLED");
     if (
+      !Number.isSafeInteger(maxTokens) ||
+      maxTokens < 1 ||
+      maxTokens > info.maxTokens ||
       messages.some(
         ({ content }) =>
           !withoutNvidiaKey(content) || (key && content.includes(key)),
@@ -179,7 +193,7 @@ export function createModel(input: unknown) {
     const body = JSON.stringify({
       model: info.model,
       messages,
-      max_tokens: info.maxTokens,
+      max_tokens: maxTokens,
       stream: false,
       ...(info.remote
         ? { chat_template_kwargs: { enable_thinking: false } }
