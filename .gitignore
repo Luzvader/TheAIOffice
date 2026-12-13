@@ -98,3 +98,7 @@ GEMINI.md
 !/src/floors.ts
 !/src/floor-schema.ts
 !/src/view/floors.mjs
+!/examples/floors.mjs
+!/src/view/building.mjs
+!/src/view/floors.html
+!/src/view/floors.css
