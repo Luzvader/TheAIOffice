@@ -1,4 +1,5 @@
 import { capacity, MAX_AGENT_LIMIT } from "./staffing.mjs";
+import { meetingCount } from "./site.mjs";
 
 export function mountStaffing(host, { base, settings, onChange }) {
   let current = capacity(base, settings);
@@ -40,6 +41,8 @@ export function mountStaffing(host, { base, settings, onChange }) {
   limit.max = String(MAX_AGENT_LIMIT);
   const save = make("button", "save", "Guardar límite");
   quota.append(save);
+  const layout = make("p", "layout");
+  layout.setAttribute("aria-live", "polite");
   const groups = make("div", "groups");
   const row = make("div", "row");
   const team = field(row, "team", "Equipo", "text");
@@ -48,11 +51,32 @@ export function mountStaffing(host, { base, settings, onChange }) {
   const hint = make("p", "hint");
   const status = make("p", "status");
   status.setAttribute("role", "status");
-  panel.append(heading, meter, quota, groups, row, add, hint, status);
+  panel.append(heading, meter, quota, layout, groups, row, add, hint, status);
   host.replaceChildren(panel);
 
   const used = () => base + current.agentTeams.length;
   const free = () => current.agentLimit - used();
+  function preview() {
+    const n = Number(limit.value);
+    const valid = Number.isInteger(n) && n >= used() && n <= MAX_AGENT_LIMIT;
+    if (!valid) {
+      layout.textContent =
+        "Elige entre " + used() + " y " + MAX_AGENT_LIMIT + " puestos.";
+      return;
+    }
+    const rooms = meetingCount(n);
+    const caption = n === current.agentLimit ? "Plano actual" : "Al guardar";
+    layout.textContent =
+      caption +
+      " · " +
+      n +
+      (n === 1 ? " puesto" : " puestos") +
+      " · " +
+      rooms +
+      (rooms === 1 ? " sala" : " salas") +
+      " de reuniones";
+  }
+  limit.oninput = preview;
   function message(value, error = false) {
     status.textContent = value;
     status.dataset.error = String(error);
@@ -77,6 +101,7 @@ export function mountStaffing(host, { base, settings, onChange }) {
     meter.value = total;
     limit.min = String(total);
     limit.value = String(current.agentLimit);
+    preview();
     const teams = new Map();
     for (const name of current.agentTeams)
       teams.set(name, (teams.get(name) ?? 0) + 1);
@@ -103,7 +128,8 @@ export function mountStaffing(host, { base, settings, onChange }) {
     while (keys.has("equipo " + index)) index++;
     if (!keepDraft) team.value = "Equipo " + index;
     size.max = String(left);
-    if (!keepDraft) size.value = String(Math.min(3, left));
+    if (!keepDraft || size.value === "0")
+      size.value = String(Math.min(3, left));
     hint.textContent = left
       ? "La primera persona de cada equipo nuevo lo coordina. Usa el mismo nombre para ampliarlo."
       : total < MAX_AGENT_LIMIT
@@ -124,8 +150,7 @@ export function mountStaffing(host, { base, settings, onChange }) {
       });
       if (!live) return;
       if (accepted === false) throw new Error();
-      const keepDraft =
-        next.agentTeams.length === current.agentTeams.length && free() > 0;
+      const keepDraft = next.agentTeams.length === current.agentTeams.length;
       current = next;
       draw(keepDraft);
       message(success);
@@ -167,7 +192,9 @@ export function mountStaffing(host, { base, settings, onChange }) {
     }
     return commit(
       capacity(base, { agentLimit }, current),
-      "Máximo actualizado a " + agentLimit + " agentes.",
+      "Plano actualizado para " +
+        agentLimit +
+        (agentLimit === 1 ? " agente." : " agentes."),
     );
   };
   add.onclick = () => {
@@ -207,7 +234,7 @@ export function mountStaffing(host, { base, settings, onChange }) {
       next,
       next.agentTeams.at(-1) +
         " · " +
-        (n === 1 ? "1 puesto añadido." : n + " puestos añadidos."),
+        (n === 1 ? "1 agente incorporado." : n + " agentes incorporados."),
     );
   };
   for (const input of [limit, team, size])

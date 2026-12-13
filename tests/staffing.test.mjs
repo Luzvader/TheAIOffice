@@ -310,3 +310,46 @@ test("un nombre más largo no se recorta al de otro equipo", async () => {
   await f.add.onclick();
   assert.deepEqual(calls[0].agentTeams, Array(4).fill(name));
 });
+
+test("reintentar el máximo en una planta que se acaba de llenar conserva el borrador restaurado", async () => {
+  const { fields: f, calls } = await panel({
+    base: 8,
+    settings: { agentLimit: 12, agentTeams: Array(4).fill("Web") },
+  });
+  assert.equal(f.add.disabled, true);
+  f.team.value = "Soporte";
+  f.size.value = "2";
+  f.limit.value = "14";
+  await f.save.onclick();
+  assert.equal(f.team.value, "Soporte");
+  assert.equal(f.size.value, "2");
+  await f.add.onclick();
+  assert.deepEqual(calls.at(-1).agentTeams.slice(-2), ["Soporte", "Soporte"]);
+  assert.equal(f.add.disabled, true);
+  f.limit.value = "16";
+  await f.save.onclick();
+  assert.equal(f.size.value, "2");
+});
+
+test("el panel anticipa los puestos y las salas sin mover la planta antes de guardar", async () => {
+  const { fields: f, calls } = await panel();
+  assert.match(f.layout.textContent, /12 puestos.*2 salas de reuniones/);
+  f.limit.value = "18";
+  f.limit.oninput();
+  assert.match(f.layout.textContent, /18 puestos.*3 salas de reuniones/);
+  assert.equal(f.meter.max, 12);
+  assert.equal(calls.length, 0);
+  f.limit.value = "4";
+  f.limit.oninput();
+  assert.match(f.layout.textContent, /5.*100/);
+  f.limit.value = "6";
+  f.limit.oninput();
+  assert.match(f.layout.textContent, /6 puestos.*1 sala de reuniones/);
+  await f.save.onclick();
+  assert.equal(f.meter.max, 6);
+  f.size.value = "1";
+  await f.add.onclick();
+  assert.match(f.layout.textContent, /6 puestos.*1 sala de reuniones/);
+  assert.equal(f.meter.value, 6);
+  assert.equal(f.add.disabled, true);
+});

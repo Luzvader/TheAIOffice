@@ -141,6 +141,13 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.staffing-panel .staffing-layout {
+  margin: -4px 0 0;
+  color: #35584c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+}
 .staffing-panel .staffing-status {
   color: #185343;
   font-weight: 650;

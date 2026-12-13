@@ -35,6 +35,7 @@ export interface Site {
   rooms: Room[];
   seats: Seat[];
 }
+export function meetingCount(limit: number): number;
 export function officeLayout(
   seed: string,
   limit?: number,

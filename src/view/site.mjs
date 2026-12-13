@@ -68,18 +68,20 @@ function workplace(rooms, limit) {
   }
   return seats.sort((a, b) => a.desk - b.desk);
 }
+export function meetingCount(limit) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw new RangeError("INVALID_LAYOUT");
+  return Math.ceil(limit / 6);
+}
 export function officeLayout(seed, limit = 12, floor = 0) {
   if (
     typeof seed !== "string" ||
     !seed ||
-    !Number.isInteger(limit) ||
-    limit < 1 ||
-    limit > 100 ||
     !Number.isSafeInteger(floor) ||
     floor < 0
   )
     throw new RangeError("INVALID_LAYOUT");
-  const meetings = Math.ceil(limit / 6);
+  const meetings = meetingCount(limit);
   // Repartir los despachos y las mesas a ambos lados de pasillos continuos.
   // El ancho nunca disminuye al abrir un segundo o tercer pasillo.
   const bands = meetings <= 3 ? 1 : meetings <= 9 ? 2 : 3;
