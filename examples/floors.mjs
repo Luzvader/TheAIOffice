@@ -5,9 +5,13 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import https from "node:https";
 import { createIdentityHandler, migrateIdentity } from "../src/identity.ts";
-import { createPostgresOffice } from "../src/postgres.ts";
+import { createPostgresOffice, migrate } from "../src/postgres.ts";
 import { createFloorSessions, migrateFloors } from "../src/floors.ts";
 import { startCluster } from "../tests/postgres-cluster.mjs";
+
+import { withOffice } from "./office.mjs";
+import project from "./project.json" with { type: "json" };
+import plan from "./plan.json" with { type: "json" };
 
 const workspaceId = "demo";
 const roles = new Map([
@@ -21,7 +25,53 @@ const provider = {
   resolveRole: async (_, userId) => roles.get(userId),
 };
 
+// This run illustrates the live projection. Board tasks stay independent.
+async function startExampleRun(repo) {
+  const skill = {
+    id: "contraste",
+    kind: "skill",
+    capabilities: ["contraste"],
+    permissions: ["read"],
+    action: "install",
+    location: "local",
+    trial: "passed",
+  };
+  const proposal = { ...structuredClone(plan), workspaceId };
+  proposal.tasks.find((task) => task.id === "ux").requires = [
+    { capability: "contraste", kind: "skill" },
+  ];
+  const run = await repo.startRun("ines", "portal", {
+    policy: {
+      ...project,
+      workspaceId,
+      members: [...roles.keys()],
+      staffing: { tokensPerHire: 125, catalog: [skill] },
+    },
+    proposal,
+  });
+  const initial = await run.history("ines");
+  const hr = initial.find((event) => event.role === "hr").taskId;
+  async function send(taskId, action, fields = {}) {
+    const last = (await run.history("ines")).findLast(
+      (e) => e.taskId === taskId,
+    );
+    await run.dispatch("ines", {
+      schemaVersion: 1,
+      commandId: randomUUID(),
+      expectedVersion: last.version,
+      taskId,
+      action,
+      ...fields,
+    });
+  }
+  for (const { taskId } of initial) await send(taskId, "plan");
+  await send(hr, "queue");
+  await send(hr, "start", { attemptId: "prueba" });
+  return initial[0].correlationId;
+}
+
 async function seed(pool) {
+  await migrate(pool);
   await migrateIdentity(pool);
   await migrateFloors(pool);
   const repo = createPostgresOffice(pool, {
@@ -78,10 +128,11 @@ async function seed(pool) {
     await add(title, 0, "atlas");
   await api.logout(manager);
   await api.logout(leo);
+  return startExampleRun(repo);
 }
 
 export async function startDemo(pool) {
-  await seed(pool);
+  const run = await seed(pool);
   const cert = execFileSync("openssl", [
     "req",
     "-x509",
@@ -107,24 +158,10 @@ export async function startDemo(pool) {
     ["building.mjs", "text/javascript"],
     ["floor-team.mjs", "text/javascript"],
     ["floor-scene.mjs", "text/javascript"],
-    ["stage.mjs", "text/javascript"],
-    ["model.mjs", "text/javascript"],
-    ["people.mjs", "text/javascript"],
-    ["day.mjs", "text/javascript"],
-    ["layout.mjs", "text/javascript"],
-    ["visit.mjs", "text/javascript"],
-    ["shapes.mjs", "text/javascript"],
   ]) {
     assets.set(file === "floors.html" ? "/" : "/" + file, {
       type,
       body: readFileSync(new URL("../src/view/" + file, import.meta.url)),
-    });
-  }
-  for (const name of ["three.module.js", "three.core.js"]) {
-    const path = "/node_modules/three/build/" + name;
-    assets.set(path, {
-      type: "text/javascript",
-      body: readFileSync(new URL(".." + path, import.meta.url)),
     });
   }
   const server = https.createServer({ key: cert, cert });
@@ -132,14 +169,11 @@ export async function startDemo(pool) {
   await once(server, "listening");
   const origin = "https://127.0.0.1:" + server.address().port;
   const handler = createIdentityHandler(pool, { ...provider, origin });
+  const serveOffice = withOffice(handler);
   server.on("request", (req, res) => {
+    if (req.headers.host !== new URL(origin).host) return handler(req, res);
     const asset = assets.get(req.url);
-    if (
-      !asset ||
-      req.method !== "GET" ||
-      req.headers.host !== new URL(origin).host
-    )
-      return handler(req, res);
+    if (!asset || req.method !== "GET") return serveOffice(req, res);
     res.writeHead(200, {
       "Content-Type": asset.type + "; charset=utf-8",
       "Cache-Control": "no-store",
@@ -151,6 +185,7 @@ export async function startDemo(pool) {
   });
   return {
     origin,
+    studio: origin + "/index.html#project=portal&run=" + run + "&floors=1",
     cert: cert.toString().slice(cert.indexOf("-----BEGIN CERTIFICATE-----")),
     close() {
       server.closeAllConnections();
@@ -172,6 +207,10 @@ if (import.meta.main) {
     );
     console.log(
       "TheAIOffice · Demo efímera con certificado local · " + demo.origin,
+    );
+    console.log(
+      "Después de entrar en el tablero, abre la escena de Portal en otra pestaña del mismo perfil · " +
+        demo.studio,
     );
     console.log("Solo datos ficticios. Pulsa Ctrl+C para cerrar.");
     await new Promise((resolve) => {

@@ -22,6 +22,16 @@ Abre [la oficina local](http://127.0.0.1:4173/). El servidor solo escucha en est
 - En **Oficina → Plantas** añade una suboficina y elige escalera, ascensor o ambos. Para ver una visita de prueba pulsa **Convocar al SubCEO**. La cámara sigue al visitante hasta el despacho principal y de vuelta. Si hay ambas conexiones, baja en ascensor y sube por la escalera. En pausa se muestra la entrega.
 - En **Oficina → Actividad → Probar el motor de tareas** o en [el ejemplo con eventos](http://127.0.0.1:4173/#local), avanza con el botón verde. Puedes abrir otra pestaña para ver el mismo encargo. Cada paso envía acciones al motor local. El ejemplo empieza de nuevo al reiniciar el servidor. **Encargo** conserva el recorrido de texto de Portal y refleja los cinco estados en la maqueta al volver.
 
+En **Sonido** puedes activar efectos y música por separado. La oficina se abre en silencio. Los efectos siguen la actividad visible y se detienen al pausar la animación. Al ocultar la pestaña, salir de la vista o perder el acceso se silencian ambos canales.
+
+| Para probar | Comando |
+| --- | --- |
+| [Tablero compartido y visitas entre plantas](#delegar-en-suboficinas) con dos perfiles de navegador | `npm run office:floors` |
+| Solicitudes a RRHH, revisión independiente y reutilización del equipo en la terminal | `npm run office:hiring` |
+| Vista previa, aplicación y retirada del paquete Mediterráneo en la terminal | `npm run office:designs` |
+
+Los ejemplos de RRHH y diseño trabajan en memoria. Las incorporaciones son simuladas y el paquete de ejemplo no modifica el diseño guardado en tu navegador.
+
 ## Seguir una ejecución
 
 Para servir los recursos en el mismo origen HTTPS de las sesiones, pasa `withOffice(createIdentityHandler(pool, config))` como manejador de peticiones. Importa `withOffice` desde [el servidor de la vista](examples/office.mjs). Este adaptador delega las peticiones de la API al servidor de sesiones. Los controles del ejemplo local solo se habilitan con `npm run office`.
@@ -30,7 +40,7 @@ Tras iniciar sesión, abre **Oficina → Actividad** e indica el proyecto y el i
 
 La proyección identifica puestos y roles. Sin un identificador de equipo, la vista asigna los especialistas por orden de puesto al último líder con sitio. Hay dos grupos de tres puestos, Dirección y Auditoría. El resto de puestos aparece en la lista **Equipo**.
 
-En servidores que también ofrecen `GET /projects/{projectId}/floors` con cabecera de sesión `X-Office-CSRF`, marca **Seguir delegaciones entre plantas** o añade `&floors=1`. La vista consulta el tablero autorizado cada segundo. Una nueva delegación a una planta visible activa el viaje si el usuario también tiene acceso a Dirección. Los objetivos anteriores a la conexión se omiten. El tablero de plantas es opcional y se instala por separado.
+En servidores que también ofrecen `GET /projects/{projectId}/floors` con cabecera de sesión `X-Office-CSRF`, marca **Seguir delegaciones entre plantas** o añade `&floors=1`. La vista consulta el tablero autorizado cada segundo. Una nueva delegación a una planta visible activa el viaje si el usuario también tiene acceso a Dirección. Los objetivos anteriores a la conexión se omiten. Para preparar la base del ejemplo de sesiones con plantas, ejecuta en orden `migrate(pool)` de `src/postgres.ts`, `migrateIdentity(pool)` y `migrateFloors(pool)`.
 
 La vista 3D necesita WebGL 2. Si el navegador no puede iniciarla, se muestran directamente la lista y el encargo. Para la simulación de terminal ejecuta `npm run demo`.
 
@@ -97,6 +107,8 @@ Al reiniciar, `list(sessionId, projectId)` permite consultar los intentos propio
 ## Delegar en suboficinas
 
 Con las dependencias instaladas, PostgreSQL 16 y OpenSSL 3 en el PATH, ejecuta `npm run office:floors`. Abre la dirección HTTPS local que aparece en la consola en dos perfiles de navegador independientes. Usa los datos ficticios de **Portal** para probar el trabajo en equipo y **Atlas** para probar el caso individual. Al parar la demo se elimina la base de pruebas.
+
+La consola imprime dos enlaces. Abre primero el tablero como Inés y después la escena de Portal en otra pestaña del mismo perfil. En **Equipo** selecciona el puesto de RRHH. La escena muestra un encargo ficticio en curso con seis puestos. Deja abierta la escena mientras asignas un objetivo nuevo a Diseño en el tablero para ver la visita del sub-CEO. Las tarjetas del tablero y el encargo de ejemplo son independientes. Al cambiar de perfil en el tablero, vuelve a abrir la escena para iniciar la nueva sesión.
 
 Elige una planta y pulsa un personaje o su nombre para ver sus encargos. **Ver todas** recupera el tablero de esa planta. La lista funciona también por teclado y sin WebGL. Puedes acercar la cámara, enfocar una sala o pausar la animación mientras el tablero sigue actualizándose.
 

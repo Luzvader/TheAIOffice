@@ -15,7 +15,9 @@
     "coverage": "node --experimental-test-coverage --test-coverage-include='src/*.ts' --test-coverage-include='src/view/*.mjs' --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test tests/*.test.mjs",
     "check": "npm run build && npm run lint && npm run coverage && npm run demo",
     "office": "node examples/office.mjs",
-    "office:floors": "node examples/floors.mjs"
+    "office:floors": "node examples/floors.mjs",
+    "office:hiring": "node examples/hiring.mjs",
+    "office:designs": "node examples/design-packs.mjs"
   },
   "dependencies": {
     "pg": "8.23.1",
