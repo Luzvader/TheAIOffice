@@ -159,7 +159,7 @@ export function connectProject(
         if (
           (plan && plan.id !== next.id) ||
           typeof access.canEdit !== "boolean" ||
-          (canEdit && !access.canEdit)
+          (plan && canEdit !== access.canEdit)
         )
           deny();
         canEdit = access.canEdit;

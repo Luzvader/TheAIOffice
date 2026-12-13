@@ -436,6 +436,8 @@ export async function studio(project, labels) {
   if (projectMode) $("studio").classList.add("in-project", "locked");
   $("to-project").onclick = portal;
   try {
+    if (!$("view").getContext("webgl2", { antialias: true, alpha: true }))
+      throw new Error("NO_WEBGL");
     const { stage } = await import("./stage.mjs");
     view = stage($("view"), $("speeches"), follow, () => {
       selected = null;
