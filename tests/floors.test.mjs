@@ -817,6 +817,7 @@ test("the local building serves its board and never exposes files outside the de
   }
   assert.equal((await get("/projects/portal/floors")).status, 403);
   assert.equal((await get("/local/events")).status, 403);
+  assert.equal((await get("/studio")).status, 403);
   const studio = await get("/index.html");
   assert.equal(studio.status, 200);
   assert.match(studio.type, /^text\/html/);

@@ -210,7 +210,22 @@ test("arranque repetible, alta de un uso, roles vigentes y dos proyectos indepen
   const expired = code(env, "leo");
   await pool.query("UPDATE office.host_codes SET expires_at=now()");
   const { call, login, stop } = await serve(t, env);
-  assert.match(await call("/"), /código/i);
+  const welcome = await call("/");
+  assert.match(welcome, /código/i);
+  assert.match(welcome, /href="\/studio"/);
+  assert.match(await call("/studio"), /id="sound-toggle"/);
+  for (const asset of [
+    "/office.mjs",
+    "/project-model.mjs",
+    "/project-ui.mjs",
+    "/audio-panel.mjs",
+    "/audio.css",
+    "/node_modules/three/build/three.module.js",
+  ]) {
+    assert.ok((await call(asset)).length, asset);
+  }
+  for (const path of ["/index.html", "/floors.html", "/local/events"])
+    await call(path, {}, undefined, 403);
   await call("/", {}, undefined, 200, {}, "HEAD");
   for (const route of ["/", "/health"]) {
     await call(route, {}, undefined, 403, { host: "127.0.0.1:0" });
@@ -238,6 +253,8 @@ test("arranque repetible, alta de un uso, roles vigentes y dos proyectos indepen
   const member = await login("leo");
   assert.notEqual(manager.csrf, member.csrf);
   const route = "/projects/portal/office";
+  assert.deepEqual(await call(route + "/access", manager), { canEdit: true });
+  assert.deepEqual(await call(route + "/access", member), { canEdit: false });
   const portal = await call(route, manager, { name: "Estudio" });
   assert.deepEqual(await call(route, member), portal);
   assert.match(await call(route + ".svg", member), /<svg/);
@@ -246,6 +263,7 @@ test("arranque repetible, alta de un uso, roles vigentes y dos proyectos indepen
   await pool.query(
     "UPDATE office.host_profiles SET role='member' WHERE user_id='ines'",
   );
+  assert.deepEqual(await call(route + "/access", manager), { canEdit: false });
   await call(route, manager, { name: "Cambio" }, 403);
   await pool.query(
     "UPDATE office.members SET active=false WHERE user_id='leo' AND project_id='portal'",
