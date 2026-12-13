@@ -2,7 +2,7 @@
 
 Una oficina virtual 3D de agentes para personas y equipos. La idea es poder instalarla en un PC o servidor propio, hablar en privado con un CEO y compartir encargos concretos con un equipo de especialistas.
 
-**Estado actual · Simulación local de la asignación de trabajo.** Funciona desde la terminal con datos ficticios. Aún no incluye interfaz 3D, servidor web, autenticación real ni proveedores de IA.
+**Oficina 3D con actividad en directo.** Puedes explorar una jornada de ejemplo, probar el motor con un encargo ficticio o seguir una ejecución desde un servidor HTTPS con sesión iniciada.
 
 ## Probar la oficina
 
@@ -10,8 +10,29 @@ Con Git, Node.js 22.18 o posterior de la rama 22, o Node.js 24, y npm, ejecuta d
 
 ```sh
 npm ci --ignore-scripts
-npm run demo
+npm run office
 ```
+
+Abre [la oficina local](http://127.0.0.1:4173/). El servidor solo escucha en este equipo. Sirve la vista, Three.js y un encargo en memoria que comparten las pestañas abiertas en el mismo puerto. Para detenerlo pulsa Ctrl+C.
+
+- Elige una sala o arrastra la vista. Acerca la cámara con la rueda, con dos dedos o con los botones de zoom. Pulsa **General** para volver al plano completo.
+- Pulsa un personaje o selecciónalo en **Equipo** para seguirlo. Usa Tab y Enter para recorrer los controles y Escape para volver.
+- Puedes pausar, cambiar la velocidad entre 0,5× y 2× y saltar a la siguiente escena. Si el dispositivo pide movimiento reducido, la jornada empieza en pausa.
+- En **Oficina → Diseño** elige mesas cuadradas, rectangulares o circulares por equipo. Ajusta la madera, las sillas, el sofá, la pared y la decoración. **Crear oficina** guarda el primer diseño. Los cambios se guardan por proyecto y planta en el navegador. Cerrar el panel sin guardar descarta la vista previa.
+- En **Oficina → Plantas** añade una suboficina y elige escalera, ascensor o ambos. Para ver una visita de prueba pulsa **Convocar al SubCEO**. La cámara sigue al visitante hasta el despacho principal y de vuelta. Si hay ambas conexiones, baja en ascensor y sube por la escalera. En pausa se muestra la entrega.
+- En **Oficina → Actividad → Probar el motor de tareas** o en [el ejemplo con eventos](http://127.0.0.1:4173/#local), avanza con el botón verde. Puedes abrir otra pestaña para ver el mismo encargo. Cada paso envía acciones al motor local. El ejemplo empieza de nuevo al reiniciar el servidor. **Encargo** conserva el recorrido de texto de Portal y refleja los cinco estados en la maqueta al volver.
+
+## Seguir una ejecución
+
+Para servir los recursos en el mismo origen HTTPS de las sesiones, pasa `withOffice(createIdentityHandler(pool, config))` como manejador de peticiones. Importa `withOffice` desde [el servidor de la vista](examples/office.mjs). Este adaptador delega las peticiones de la API al servidor de sesiones. Los controles del ejemplo local solo se habilitan con `npm run office`.
+
+Tras iniciar sesión, abre **Oficina → Actividad** e indica el proyecto y el identificador de ejecución, o usa `/#project=portal&run=<UUIDv4>`. El navegador se suscribe a los estados públicos. La planificación y la cola se representan con reuniones y reparto de tareas, la ejecución con trabajo, la revisión con comprobaciones y la inactividad con descanso. Las conversaciones y los gestos son ilustrativos. La pausa detiene el movimiento y sigue mostrando los estados recibidos. Si se corta la conexión, la escena se vacía hasta volver a conectar.
+
+La proyección identifica puestos y roles. Sin un identificador de equipo, la vista asigna los especialistas por orden de puesto al último líder con sitio. Hay dos grupos de tres puestos, Dirección y Auditoría. El resto de puestos aparece en la lista **Equipo**.
+
+En servidores que también ofrecen `GET /projects/{projectId}/floors` con cabecera de sesión `X-Office-CSRF`, marca **Seguir delegaciones entre plantas** o añade `&floors=1`. La vista consulta el tablero autorizado cada segundo. Una nueva delegación a una planta visible activa el viaje si el usuario también tiene acceso a Dirección. Los objetivos anteriores a la conexión se omiten. El tablero de plantas es opcional y se instala por separado.
+
+La vista 3D necesita WebGL 2. Si el navegador no puede iniciarla, se muestran directamente la lista y el encargo. Para la simulación de terminal ejecuta `npm run demo`.
 
 La demo no necesita cuentas, claves de API ni acceso a modelos.
 
@@ -110,7 +131,7 @@ Conserva fuera de las copias las versiones de clave maestra necesarias para rest
 
 ## Límites de privacidad
 
-- El plan solo admite encargos para compartir. Todo texto escrito en sus objetivos o criterios se considera compartido. La vista de la oficina recibe únicamente puesto, rol y estado.
+- El plan solo admite encargos para compartir. Todo texto escrito en sus objetivos o criterios se considera compartido. La proyección de Portal para la oficina solo incluye puesto, rol, estado y versión.
 - Las pruebas de claves de API emplean valores aleatorios efímeros y cifrado autenticado AES-256-GCM. Un usuario ordinario solo ve sus propias claves. El acceso global requiere administración de la instalación, permiso explícito o prueba de la clave de recuperación. Revelar un valor requiere además una sesión reautenticada.
 - La recuperación de este ejemplo autoriza el acceso mientras el servicio conserva su clave de cifrado. No permite reconstruir una clave de cifrado perdida. Las pruebas simulan la identidad del usuario.
 

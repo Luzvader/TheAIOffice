@@ -177,5 +177,18 @@ export function mount(root) {
     if (online) showScene(mergeScene(initial, snapshots[step]));
   };
   display("dialogue", false);
+  return {
+    snapshot: () => mergeScene(snapshots[step]),
+    online: () => online,
+  };
 }
-if (typeof document !== "undefined") mount(document);
+if (typeof document !== "undefined") {
+  const project = mount(document);
+  import("./studio.mjs")
+    .then(({ studio }) => studio(project, labels))
+    .catch(() => {
+      document.getElementById("studio").hidden = true;
+      document.getElementById("project").hidden = false;
+      document.getElementById("unavailable").hidden = false;
+    });
+}
