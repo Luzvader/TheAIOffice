@@ -254,6 +254,7 @@ export async function readReports(
     Brief & {
       seed: string;
       revoked: boolean;
+      tasks: unknown;
       events: unknown;
       receipts: unknown;
     }
@@ -262,26 +263,29 @@ export async function readReports(
     SELECT b.author_id AS "authorId", b.reviewer_id AS "reviewerId",
            b.correlation_id AS "correlationId", b.version, b.revoked, b.report,
            b.report->>'summary' AS summary, o.seed,
+      (SELECT jsonb_agg(jsonb_build_array(t.task_id,t.desk,t.role,t.version) ORDER BY t.desk)
+       FROM office.tasks t
+       WHERE t.workspace_id=b.workspace_id AND t.project_id=b.project_id
+         AND t.correlation_id=b.correlation_id) AS tasks,
       (SELECT jsonb_agg(jsonb_build_array(
          e.task_id,e.version,e.author_id,e.command_id,e.action,e.state,
-         e.attempt_id,e.evidence_id,t.desk,t.role
+         e.attempt_id,e.evidence_id
        ) ORDER BY e.position)
-       FROM office.events e JOIN office.tasks t USING(workspace_id,project_id,correlation_id,task_id)
+       FROM office.events e
        WHERE e.workspace_id=b.workspace_id AND e.project_id=b.project_id
          AND e.correlation_id=b.correlation_id) AS events,
       (SELECT jsonb_agg(jsonb_build_array(
-         q.attempt_id,q.task_id,q.evidence_id,q.used
+         q.attempt_id,q.task_id,q.version,q.user_id,q.tokens,q.state,
+         q.resolved_by,q.resolution,q.evidence_id,q.used
        ) ORDER BY q.attempt_id COLLATE "C")
        FROM office.queue_attempts q
        WHERE q.workspace_id=b.workspace_id AND q.project_id=b.project_id
-         AND q.correlation_id=b.correlation_id AND q.user_id=b.author_id
-         AND q.resolved_by=b.author_id AND q.state='settled' AND q.resolution='settle'
-         AND q.tokens=$4) AS receipts
+         AND q.correlation_id=b.correlation_id) AS receipts
     FROM office.briefs b LEFT JOIN office.project_offices o USING(workspace_id,project_id)
     WHERE b.workspace_id=$1 AND b.project_id=$2 AND b.version>0
       AND ($3::uuid IS NULL OR b.correlation_id=$3)
     ORDER BY b.shared_at DESC,b.correlation_id`,
-    [workspaceId, projectId, correlationId, perAttempt],
+    [workspaceId, projectId, correlationId],
   );
   if (!rows.length) {
     if (correlationId) throw new Error("DENIED");
@@ -290,6 +294,10 @@ export async function readReports(
   const office = createOfficePlan(workspaceId, projectId, rows[0]!.seed);
   return rows.map((brief) => {
     const { events, report } = reconstruct(request, brief, office);
+    const latest = new Map(events.map((event) => [event.desk, event]));
+    const tasks = [...latest.values()]
+      .sort((a, b) => a.desk - b.desk)
+      .map((e) => [e.taskId, e.desk, e.role, e.version]);
     const history = events.map((e) => [
       e.taskId,
       e.version,
@@ -299,24 +307,35 @@ export async function readReports(
       e.state,
       e.attemptId ?? null,
       e.evidenceId ?? null,
-      e.desk,
-      e.role,
     ]);
-    const receipts = report.evidence
-      .slice()
-      .sort(byAttempt)
-      .map((e) => [e.attemptId, e.taskId, e.evidenceId, e.used]);
+    // Cada evento de encolado determina la versión y el titular del intento.
+    // Se comparan todas las filas, incluidos intentos inesperados o sin cerrar.
+    const queued = events.filter((e) => e.action === "queue");
+    const receipts = queued
+      .map((event, index) => {
+        const item = report.evidence[index]!;
+        return [
+          item.attemptId,
+          event.taskId,
+          event.version,
+          event.authorId,
+          perAttempt,
+          "settled",
+          event.authorId,
+          "settle",
+          item.evidenceId,
+          item.used,
+        ];
+      })
+      .sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
     if (
+      !isDeepStrictEqual(tasks, brief.tasks) ||
       !isDeepStrictEqual(history, brief.events) ||
       !isDeepStrictEqual(receipts, brief.receipts)
     )
       throw new Error("INVALID_EVIDENCE");
     return brief.revoked ? { ...report, state: "revoked" } : report;
   });
-}
-
-function byAttempt(a: { attemptId: string }, b: { attemptId: string }) {
-  return a.attemptId < b.attemptId ? -1 : 1;
 }
 
 export async function advanceTeam(
@@ -383,23 +402,5 @@ export async function advanceTeam(
     });
   }
 
-  // Los identificadores de prueba y el gasto deben coincidir con liquidaciones
-  // reales de la cola simulada, también después de restaurar una copia.
-  const { rows } = await db.query(
-    `
-    SELECT attempt_id AS "attemptId", task_id AS "taskId", evidence_id AS "evidenceId", used
-    FROM office.queue_attempts WHERE workspace_id=$1 AND project_id=$2 AND correlation_id=$3
-      AND user_id=$4 AND state='settled' ORDER BY attempt_id COLLATE "C"`,
-    [workspaceId, projectId, correlationId, brief.authorId],
-  );
-  const expected = evidence
-    .map(({ attemptId, taskId, evidenceId, used }) => ({
-      attemptId,
-      taskId,
-      evidenceId,
-      used,
-    }))
-    .sort(byAttempt);
-  if (!isDeepStrictEqual(rows, expected)) throw new Error("INVALID_EVIDENCE");
   return report;
 }

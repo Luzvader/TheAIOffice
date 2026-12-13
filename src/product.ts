@@ -206,6 +206,11 @@ type Brief = Parameters<typeof advanceTeam>[1] & {
   preview_id: string;
 };
 
+async function verifiedReport(request: ProjectRequest, id: string | null) {
+  const [report] = await readReports(request, z.uuidv4().parse(id));
+  return report;
+}
+
 async function advance(
   request: ProjectRequest,
   correlationId?: string,
@@ -225,10 +230,7 @@ async function advance(
     );
     brief = rows[0];
     if (!brief) throw new Error("DENIED");
-    if (brief.version > 0)
-      return (
-        await readReports(request, z.uuidv4().parse(brief.correlationId))
-      )[0];
+    if (brief.version > 0) return verifiedReport(request, brief.correlationId);
     await requireParticipant(request, brief.reviewerId);
   } else {
     const { version } = transition.parse(input);
@@ -245,9 +247,7 @@ async function advance(
     if (userId !== (author ? brief.authorId : brief.reviewerId))
       throw new Error("DENIED");
     if (brief.version === version + 1)
-      return (
-        await readReports(request, z.uuidv4().parse(brief.correlationId))
-      )[0];
+      return verifiedReport(request, brief.correlationId);
     if (brief.version !== version) throw new Error("DENIED");
     await requireParticipant(
       request,
@@ -264,7 +264,9 @@ async function advance(
     [...scope, brief.preview_id, report, report.correlationId],
   );
   if (!result.rowCount) throw new Error("DENIED");
-  return report;
+  // Antes de confirmar, validar el estado persistido con el mismo contrato
+  // que las consultas y los reintentos. Un fallo revierte toda la transición.
+  return verifiedReport(request, report.correlationId);
 }
 
 async function projectRoute(request: ProjectRequest) {
