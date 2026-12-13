@@ -223,6 +223,19 @@ async function openEditor(t, location = {}, hidden = false) {
     textContent = "";
     hidden = true;
     classList = { add() {}, remove() {}, toggle() {} };
+    children = [];
+    dataset = {};
+    append(...items) {
+      this.children.push(...items);
+    }
+    add(item) {
+      this.children.push(item);
+    }
+    setAttribute() {}
+    querySelector() {
+      return new Element();
+    }
+
     focus() {}
     replaceChildren(...children) {
       this.value = children[0]?.value ?? "";
@@ -249,7 +262,12 @@ async function openEditor(t, location = {}, hidden = false) {
   const csrf = "c".repeat(43);
   const globals = {
     window: new EventTarget(),
-    document: Object.assign(new EventTarget(), { getElementById: get, hidden }),
+    document: Object.assign(new EventTarget(), {
+      getElementById: get,
+      hidden,
+      createElement: () => new Element(),
+      querySelectorAll: () => [],
+    }),
     history: { replaceState() {} },
     location: { protocol: "https:", hash: "", ...location },
     Option: class {
@@ -270,7 +288,17 @@ async function openEditor(t, location = {}, hidden = false) {
       if (path.endsWith("tasks")) return Response.json({ tasks: [] });
       if (options.method === "POST") {
         post = JSON.parse(options.body);
-        saved = make(post);
+        assert.equal(options.headers["X-Office-CSRF"], csrf);
+        if (post.agentTeams || post.agentLimit || saved.agents.length > 5) {
+          saved = extended(
+            post.agentTeams ?? saved.agentTeams ?? [],
+            post.agentLimit ?? saved.agentLimit ?? 12,
+            saved,
+          );
+          for (const row of post.agents ?? [])
+            Object.assign(saved.agents[row.desk - 1], row);
+          if (post.name) saved.name = post.name;
+        } else saved = make(post);
       }
       return Response.json(saved);
     },
@@ -768,4 +796,139 @@ test("el editor rechaza ampliaciones incoherentes, identidades repetidas y reduc
   const other = extended(["Web", "Web", "QA"]);
   other.agents[5].id = "agent-" + "a".repeat(24);
   assert.throws(() => projectLayout(other, plan));
+});
+
+function controls(host) {
+  const fields = {};
+  function scan(node) {
+    if (node.dataset?.staffing) fields[node.dataset.staffing] = node;
+    node.children?.forEach(scan);
+  }
+  scan(host);
+  return fields;
+}
+
+test("el panel del proyecto amplía sin publicar el borrador y permite guardar el último puesto", async (t) => {
+  const editor = await openEditor(t, { hash: "#project=web" });
+  const { get, submit } = editor;
+  await flush();
+  const panel = () => controls(get("project-staffing"));
+  const f = panel();
+  assert.ok(f.count);
+  assert.match(f.count.textContent, /5 de 12/);
+  const name = get("agent-name"),
+    pick = get("pick-desk");
+  name.value = "Luciana";
+  name.oninput();
+  f.team.value = "Web";
+  f.size.value = "8";
+  await f.add.onclick();
+  assert.equal(editor.post, undefined);
+  f.size.value = "7";
+  await f.add.onclick();
+  assert.deepEqual(editor.post, { agentTeams: Array(7).fill("Web") });
+  assert.equal(editor.scene.agents.length, 12);
+  assert.equal(pick.children.length, 12);
+  assert.equal(name.value, "Luciana");
+  assert.notEqual(editor.scene.agents[0].name, "Luciana");
+  assert.equal(panel().count, f.count);
+  assert.equal(f.add.disabled, true);
+  f.limit.value = "13";
+  await f.save.onclick();
+  assert.deepEqual(editor.post, { agentLimit: 13 });
+  assert.equal(editor.scene.agents.length, 12);
+  f.team.value = "QA";
+  f.size.value = "1";
+  await f.add.onclick();
+  assert.match(f.count.textContent, /13 de 13/);
+  pick.value = "13";
+  pick.onchange();
+  name.value = "Luz";
+  get("agent-look").value = "7";
+  name.oninput();
+  get("preview-edit").onclick();
+  assert.equal(editor.scene.agents[12].name, "Luz");
+  await get("save-edit").onclick();
+  assert.deepEqual(editor.post, {
+    agents: [
+      { desk: 1, name: "Luciana" },
+      { desk: 13, name: "Luz", look: 7 },
+    ],
+  });
+  const after = editor.scene;
+  get("switch-project").onclick();
+  assert.equal(get("project-staffing").children.length, 0);
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  assert.deepEqual(editor.scene, after);
+  assert.match(panel().count.textContent, /13 de 13/);
+  assert.notEqual(panel().count, f.count);
+});
+
+test("la ocupación es visible en solo lectura y los cambios tardíos no reviven el panel", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  let canEdit = true;
+  const late = Promise.withResolvers();
+  let writes = 0;
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path.endsWith("access")) return Response.json({ canEdit });
+    if (path.endsWith("/office") && options.method === "POST") {
+      writes++;
+      return late.promise;
+    }
+    return original(path, options);
+  });
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  const f = controls(get("project-staffing"));
+  assert.ok(f.add);
+  const pending = f.add.onclick();
+  await flush();
+  await get("save-edit").onclick();
+  assert.equal(writes, 1);
+  visibility(true);
+  canEdit = false;
+  visibility(false);
+  await flush();
+  late.resolve(Response.json(extended(["QA"])));
+  await pending;
+  assert.equal(editor.scene, null);
+  assert.equal(get("project-staffing").children.length, 0);
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  assert.match(get("project-occupancy").textContent, /5 de 12/);
+  assert.equal(get("project-staffing").children.length, 0);
+  await f.add.onclick();
+  assert.equal(writes, 1);
+});
+
+test("el sondeo conserva los nombres pendientes al ampliar y rechaza el retroceso", async (t) => {
+  let refresh;
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    refresh = fn;
+  });
+  const editor = await openEditor(t, { hash: "#project=web" });
+  const { get } = editor;
+  await flush();
+  const before = controls(get("project-staffing"));
+  get("agent-name").value = "Mora";
+  get("agent-name").oninput();
+  const original = globalThis.fetch;
+  let current = extended(["Datos"]);
+  t.mock.method(globalThis, "fetch", async (path, options) =>
+    path.endsWith("/office") ? Response.json(current) : original(path, options),
+  );
+  await refresh();
+  assert.equal(get("agent-name").value, "Mora");
+  assert.equal(get("pick-desk").children.length, 6);
+  assert.notEqual(controls(get("project-staffing")).add, before.add);
+  current = make();
+  await refresh();
+  assert.equal(editor.scene, null);
+  assert.equal(get("project-staffing").children.length, 0);
 });
