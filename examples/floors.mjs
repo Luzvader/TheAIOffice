@@ -171,7 +171,9 @@ export async function startDemo(pool) {
   const handler = createIdentityHandler(pool, { ...provider, origin });
   const serveOffice = withOffice(handler);
   server.on("request", (req, res) => {
-    if (req.headers.host !== new URL(origin).host) return handler(req, res);
+    // This demo has sessions and a live scene, but no project editor API.
+    if (req.headers.host !== new URL(origin).host || req.url === "/studio")
+      return handler(req, res);
     const asset = assets.get(req.url);
     if (!asset || req.method !== "GET") return serveOffice(req, res);
     res.writeHead(200, {
