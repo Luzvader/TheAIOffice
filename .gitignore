@@ -117,3 +117,5 @@ GEMINI.md
 !/src/view/settings.mjs
 !/src/view/visit.mjs
 !/examples/office-run.mjs
+
+!/tests/project-studio.test.mjs
