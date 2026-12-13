@@ -193,6 +193,8 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     /default-src 'self'/,
   );
   assert.match(await page.text(), /poc.mjs/);
+  const styles = await (await get("/poc.css")).text();
+  assert.match(styles, /#office\s*\{[^}]*pointer-events:\s*auto\b/);
   const assets = [
     "/poc.mjs",
     "/tour.mjs",
@@ -1518,6 +1520,7 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   const latest = () => camera.scenes.at(-1);
   const site = latest().site;
   assert.ok(site.hrSeat);
+  assert.equal(latest().selectOnly, true);
   assert.equal(get("staff-count").textContent, "5/12");
   assert.match(get("team-hr-status").textContent, /En espera/);
   assert.ok(!latest().staff.some((p) => p.role === "hr"));

@@ -96,7 +96,7 @@ export function stage(
   scene.add(fill);
   let staff, sample, cards, actors, decor, marker, animate, mode;
   let puppets = [];
-  let bounds, site, onResident;
+  let bounds, site, onResident, selectOnly;
   function general(room) {
     if (site && room.id !== "all") {
       const zone = site.rooms.find((r) => r.id === room.id);
@@ -130,6 +130,7 @@ export function stage(
     }
     staff = roster;
     site = plan;
+    selectOnly = options.selectOnly === true;
     onResident =
       site && !staff.some((p) => p.role === "hr")
         ? options.onResident
@@ -468,11 +469,13 @@ export function stage(
   }
   const pointers = new Map();
   let moved = false;
+  const dragged = (from, x, y) => Math.hypot(x - from.x, y - from.y) >= 5;
   const distance = () => {
     const [a, b] = [...pointers.values()];
     return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
   };
   canvas.onpointerdown = (e) => {
+    if (selectOnly && (e.button ?? 0) !== 0) return;
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moved = pointers.size > 1;
@@ -482,7 +485,15 @@ export function stage(
       y = e.clientY;
     const prev = pointers.get(e.pointerId);
     if (!prev) {
-      canvas.style.cursor = hit(x, y) ? "pointer" : "grab";
+      canvas.style.cursor = hit(x, y)
+        ? "pointer"
+        : selectOnly
+          ? "auto"
+          : "grab";
+      return;
+    }
+    if (selectOnly) {
+      if (dragged(prev, x, y)) moved = true;
       return;
     }
     if (pointers.size === 2) {
@@ -491,7 +502,7 @@ export function stage(
       magnify(distance() / before);
       return;
     }
-    if (!moved && Math.hypot(x - prev.x, y - prev.y) < 5) return;
+    if (!moved && !dragged(prev, x, y)) return;
     moved = true;
     if (follow) {
       panX = targetX - general(room).x;
@@ -517,15 +528,16 @@ export function stage(
     dirty = true;
   };
   canvas.onpointerup = (e) => {
+    const from = pointers.get(e.pointerId);
     pointers.delete(e.pointerId);
-    if (!moved) {
-      const person = hit(e.clientX, e.clientY);
-      if (person && person === site?.hrSeat) onResident();
-      else if (person) choose(person);
-    }
+    if (!from || moved || dragged(from, e.clientX, e.clientY)) return;
+    const person = hit(e.clientX, e.clientY);
+    if (person && person === site?.hrSeat) onResident();
+    else if (person) choose(person);
   };
   canvas.onpointercancel = (e) => pointers.delete(e.pointerId);
   canvas.onwheel = (e) => {
+    if (selectOnly) return;
     e.preventDefault();
     magnify(Math.exp(-clamp(e.deltaY, -150, 150) * 0.0028));
   };

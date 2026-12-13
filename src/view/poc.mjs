@@ -241,6 +241,8 @@ async function start(data, loadStage, mode) {
               },
             ]
           : members,
+        // Deja el desplazamiento del documento y los gestos de zoom al navegador.
+        selectOnly: true,
         onResident: () => followAgent(hrAppearance),
         mode: scene.mode,
         upper: scene.upper,

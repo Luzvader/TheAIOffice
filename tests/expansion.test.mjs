@@ -644,7 +644,12 @@ test("pulsar al residente en espera abre el despacho sin dar de alta a nadie", (
   );
   const site = officeLayout("selección", 12);
   let visits = 0;
-  view.configure({ staff: [], site, onResident: () => visits++ });
+  view.configure({
+    staff: [],
+    site,
+    onResident: () => visits++,
+    selectOnly: true,
+  });
   view.location(roomViews(site)[0]);
   assert.deepEqual(view.draw(0, 0, true), []);
   assert.equal(bubbles.size, 0);
@@ -657,6 +662,26 @@ test("pulsar al residente en espera abre el despacho sin dar de alta a nadie", (
   };
   canvas.onpointermove(tap);
   assert.equal(canvas.style.cursor, "pointer");
+  canvas.onpointerup(tap);
+  const secondary = { ...tap, button: 2 };
+  canvas.onpointerdown(secondary);
+  canvas.onpointerup(secondary);
+  canvas.onpointerdown(tap);
+  canvas.onpointercancel(tap);
+  canvas.onpointerup(tap);
+  canvas.onpointerdown(tap);
+  canvas.onpointerup({ ...tap, clientY: tap.clientY + 9 });
+  assert.equal(visits, 0);
+  canvas.onwheel({
+    deltaY: 72,
+    preventDefault: () => assert.fail("La rueda desplaza la página"),
+  });
+  canvas.onpointerdown(tap);
+  canvas.onpointermove({ ...tap, clientY: tap.clientY + 110 });
+  canvas.onpointerup(tap);
+  assert.equal(visits, 0);
+  view.draw(0, 0, true);
+  assert.deepEqual(point(x, 1.18, z), p);
   canvas.onpointerdown(tap);
   canvas.onpointerup(tap);
   assert.equal(visits, 1);

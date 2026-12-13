@@ -248,7 +248,14 @@ main {
   inset: 0;
   width: 100%;
   height: 100%;
+}
+#world,
+#bubbles {
   pointer-events: none;
+}
+#office {
+  pointer-events: auto;
+  touch-action: pan-y pinch-zoom;
 }
 #world {
   overflow: hidden;
