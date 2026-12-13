@@ -4,6 +4,8 @@
 
 The AI Office es una oficina virtual en 3D para organizar el trabajo de equipos de agentes de IA. Partes de un encargo, ves quién se ocupa de cada tarea y decides si la entrega está lista o necesita cambios.
 
+[Ver la release v0.1.0 en GitHub](https://github.com/Luzvader/TheAIOffice/releases/tag/v0.1.0) · [Descargar la PoC en ZIP](https://github.com/Luzvader/TheAIOffice/releases/download/v0.1.0/TheAIOffice-0.1.0-main-3b463e6.zip)
+
 ## Funciones principales
 
 - **Organiza equipos y suboficinas** con una distribución diferente en cada planta. Al aumentar la capacidad, crecen las zonas de trabajo, reuniones y descanso.
