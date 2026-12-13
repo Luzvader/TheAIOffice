@@ -69,6 +69,9 @@ const files = new Map([
   ["/poc-web.css", new URL("../src/view/poc-web.css", import.meta.url)],
 ]);
 for (const path of [
+  "/staffing.mjs",
+  "/staffing-ui.mjs",
+  "/staffing.css",
   "/stage.mjs",
   "/model.mjs",
   "/shapes.mjs",

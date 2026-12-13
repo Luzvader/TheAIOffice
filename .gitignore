@@ -210,3 +210,9 @@ GEMINI.md
 !/tests/capacity.test.mjs
 
 !/src/capacity.ts
+
+!/tests/staffing.test.mjs
+
+!/src/view/staffing.mjs
+!/src/view/staffing-ui.mjs
+!/src/view/staffing.css
