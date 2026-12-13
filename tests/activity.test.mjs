@@ -867,8 +867,25 @@ test("una sola mezcla sigue las poses dibujadas y exige una planta confirmada", 
   assert.deepEqual(inspect().poses, []);
   await poll();
   assert.equal(active(), true);
+  const visible = (value) => {
+    document.hidden = !value;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  const stale = poll();
+  visible(false);
+  assert.equal(active(), false);
+  assert.deepEqual(inspect().poses, []);
+  await stale;
+  assert.equal(active(), false);
+  visible(true);
+  assert.equal(active(), false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(active(), true);
+  visible(false);
   session = "two";
-  await poll();
+  visible(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(stream().closed);
   emit(2);
   get("pause").onclick();
   assert.equal(active(), false);
@@ -877,44 +894,85 @@ test("una sola mezcla sigue las poses dibujadas y exige una planta confirmada", 
   assert.ok(disposed);
 });
 
-test("el audio de la sesión sin plantas se corta al perder el flujo o WebGL", async (t) => {
-  const { studio } = await import("../src/view/studio.mjs");
-  const { get, stream } = studioDOM(t);
-  location.protocol = "https:";
-  get("view").getContext = () => ({});
-  for (const reason of ["events", "gpu"]) {
-    let active;
-    await studio(
-      {},
-      {},
-      {
-        stage: () => ({
-          configure() {},
-          location() {},
-          draw() {},
-          invalidate() {},
-        }),
-        mountAudio: () => ({
-          update(state) {
-            active = state.active;
-          },
-          dispose() {},
-        }),
-      },
-    );
-    stream().onmessage({ data: "[]" });
-    assert.equal(active, true);
-    if (reason === "events") stream().onerror();
-    else get("view").onwebglcontextlost();
-    get("pause").onclick();
-    assert.equal(active, false);
-  }
+test("una petición de plantas sin respuesta cierra el acceso al vencer el plazo", async (t) => {
+  const { watchFloors } = await import("../src/view/link.mjs");
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => deadline.signal);
+  const seen = [];
+  const stop = watchFloors(
+    "example",
+    (state) => seen.push(state),
+    (_, { signal }) =>
+      new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  t.after(stop);
+  deadline.abort();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, [null]);
 });
+
+for (const reason of ["events", "gpu", "offline", "draw"]) {
+  test(
+    "la sesión sin plantas corta el audio ante un fallo de " + reason,
+    async (t) => {
+      const { studio } = await import("../src/view/studio.mjs");
+      const { get, stream, tick } = studioDOM(t);
+      location.protocol = "https:";
+      get("view").getContext = () => ({});
+      let active,
+        failed = false;
+      await studio(
+        {},
+        {},
+        {
+          stage: () => ({
+            configure() {},
+            location() {},
+            draw() {
+              if (failed) throw new Error("RENDER_FAILED");
+              return [{ place: "sun", action: "type" }];
+            },
+            invalidate() {},
+          }),
+          mountAudio: () => ({
+            update(state) {
+              active = state.active;
+            },
+            dispose() {},
+          }),
+        },
+      );
+      stream().onmessage({ data: "[]" });
+      assert.equal(active, true);
+      if (reason === "events") stream().onerror();
+      else if (reason === "gpu") get("view").onwebglcontextlost();
+      else if (reason === "offline") window.dispatchEvent(new Event("offline"));
+      else {
+        failed = true;
+        tick();
+        assert.equal(get("team-menu").hidden, false);
+        assert.equal(get("sound-toggle").hidden, true);
+      }
+      get("pause").onclick();
+      assert.equal(active, false);
+      if (reason === "offline") assert.ok(stream().closed);
+    },
+  );
+}
 
 test("una respuesta tardía de inicio o cierre de sesión no sustituye otra oficina tras recuperar la red", async (t) => {
   const { studio } = await import("../src/view/studio.mjs");
   const { createOfficePlan } = await import("../src/floor-plan.ts");
   const { get, adapters } = studioDOM(t);
+  let resets = 0;
+  adapters.mountAudio = () => ({
+    update(state) {
+      if (state.reset) resets++;
+    },
+    dispose() {},
+  });
   location.protocol = "https:";
   location.pathname = "/studio";
   location.hash = "";
@@ -955,7 +1013,9 @@ test("una respuesta tardía de inicio o cierre de sesión no sustituye otra ofic
   }
   for (const ok of [true, false]) {
     await enter("portal", "ejemplo");
+    const before = resets;
     window.dispatchEvent(new Event("offline"));
+    assert.equal(resets, before + 1);
     await enter("web");
     assert.equal(get("project-name").textContent, web.name);
     if (ok) pending.resolve(Response.json({}));
