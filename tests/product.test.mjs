@@ -683,3 +683,78 @@ test("consultas y reintentos rechazan un informe alterado o ajeno", async (t) =>
   assert.deepEqual(await call(reader, tasks), { tasks: [other, report] });
   assert.equal(await queue.balance("alma", "portal"), 24);
 });
+
+test("la lectura y la aceptación exigen todos los intentos liquidados exactamente como en el plan", async (t) => {
+  const { call, draft, reader, pool, owner, queue } = await setup(t);
+  const { previewId } = await draft();
+  const run = await call(owner, tasks, { previewId, approved: true });
+  const task = tasks + "/" + run.correlationId;
+  await call(reader, task + "/object", { version: 1 });
+  const corrected = await call(owner, task + "/correct", { version: 2 });
+  const { attemptId, evidenceId } = corrected.evidence.at(-1);
+  const original = await pool.query(
+    "SELECT version FROM office.queue_attempts WHERE attempt_id=$1",
+    [attemptId],
+  );
+  async function denied() {
+    await call(reader, task, undefined, 403);
+    await call(owner, tasks, { previewId, approved: true }, 403);
+    await call(reader, task + "/accept", { version: 3 }, 403);
+    const result = await pool.query(
+      "SELECT version FROM office.briefs WHERE preview_id=$1",
+      [previewId],
+    );
+    assert.equal(result.rows[0].version, 3);
+    assert.equal(
+      (await pool.query("SELECT * FROM office.events WHERE action='accept'"))
+        .rowCount,
+      0,
+    );
+  }
+  for (const changes of [
+    "resolved_by='teo'",
+    "resolution='reconcile'",
+    "tokens=11",
+    "version=1",
+    "user_id='teo'",
+    "used=8",
+    "state='uncertain',used=NULL,evidence_id=NULL,resolution=NULL,resolved_by=NULL",
+  ]) {
+    await pool.query(
+      "UPDATE office.queue_attempts SET " + changes + " WHERE attempt_id=$1",
+      [attemptId],
+    );
+    await denied();
+    await pool.query(
+      `
+      UPDATE office.queue_attempts SET resolved_by='alma',resolution='settle',tokens=10,
+        version=$2,user_id='alma',used=7,state='settled',evidence_id=$3 WHERE attempt_id=$1`,
+      [attemptId, original.rows[0].version, evidenceId],
+    );
+  }
+  await pool.query(
+    `
+    INSERT INTO office.queue_attempts(workspace_id,project_id,user_id,attempt_id,correlation_id,task_id,version,tokens)
+    VALUES('norte','portal','teo','extra',$1,'qa',1,10)`,
+    [run.correlationId],
+  );
+  await denied();
+  await pool.query(
+    "DELETE FROM office.queue_attempts WHERE attempt_id='extra'",
+  );
+  await pool.query(
+    "UPDATE office.tasks SET version=version-1 WHERE correlation_id=$1 AND task_id='qa'",
+    [run.correlationId],
+  );
+  await denied();
+  await pool.query(
+    "UPDATE office.tasks SET version=version+1 WHERE correlation_id=$1 AND task_id='qa'",
+    [run.correlationId],
+  );
+  assert.deepEqual(await call(owner, task), corrected);
+  assert.equal(
+    (await call(reader, task + "/accept", { version: 3 })).state,
+    "accepted",
+  );
+  assert.equal(await queue.balance("alma", "portal"), 55);
+});
