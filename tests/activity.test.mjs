@@ -488,7 +488,7 @@ function mockView(t) {
   const globals = {
     matchMedia: () => ({ matches: false }),
     Option: Element,
-    window: { addEventListener() {} },
+    window: new EventTarget(),
     EventSource: class {
       constructor(path) {
         this.path = path;
@@ -666,4 +666,72 @@ test("el ejemplo local comparte las acciones entre pestañas y solo permite camb
   b.close();
   call("/local/meet", "POST", headers);
   assert.equal(a.messages.length, b.messages.length + 1);
+});
+
+test("una respuesta tardía de inicio o cierre de sesión no sustituye otra oficina tras recuperar la red", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { createOfficePlan } = await import("../src/floor-plan.ts");
+  const { get } = mockView(t);
+  location.protocol = "https:";
+  location.pathname = "/studio";
+  location.hash = "";
+  const web = createOfficePlan("norte", "web", crypto.randomUUID());
+  const portal = createOfficePlan("norte", "portal", crypto.randomUUID());
+  let pending, loginSignal;
+  const timers = new Map();
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    timers.set(fn, fn);
+    return fn;
+  });
+  t.mock.method(globalThis, "clearTimeout", (fn) => timers.delete(fn));
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path === "/login" || path === "/logout") {
+      if (path === "/login") loginSignal = options.signal;
+      pending = Promise.withResolvers();
+      return pending.promise;
+    }
+    return Response.json(
+      path === "/session"
+        ? { csrf: "w".repeat(43) }
+        : path.endsWith("access")
+          ? { canEdit: false }
+          : path.endsWith("tasks")
+            ? { tasks: [] }
+            : path.startsWith("/projects/web/")
+              ? web
+              : portal,
+    );
+  });
+  await studio(null, {});
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  async function enter(id, code = "") {
+    get("gate-project").value = id;
+    get("gate-code").value = code;
+    get("gate-form").onsubmit({ preventDefault() {} });
+    await flush();
+  }
+  for (const ok of [true, false]) {
+    await enter("portal", "ejemplo");
+    window.dispatchEvent(new Event("offline"));
+    await enter("web");
+    assert.equal(get("project-name").textContent, web.name);
+    if (ok) pending.resolve(Response.json({}));
+    else pending.reject(new Error("NETWORK"));
+    await flush();
+    assert.equal(get("project-name").textContent, web.name);
+    assert.ok(loginSignal.aborted);
+    assert.equal(timers.size, 1);
+    get("switch-project").onclick();
+    assert.equal(timers.size, 0);
+  }
+  await enter("web");
+  const logout = get("leave-project").onclick();
+  window.dispatchEvent(new Event("offline"));
+  await enter("portal");
+  pending.resolve(Response.json({}));
+  await logout;
+  assert.equal(get("project-name").textContent, portal.name);
+  assert.equal(timers.size, 1);
+  get("switch-project").onclick();
+  assert.equal(timers.size, 0);
 });
