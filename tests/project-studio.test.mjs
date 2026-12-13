@@ -1168,6 +1168,8 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
   });
   const persisted = new Map(data);
   stale.limit.value = "14";
+  stale.team.value = "Soporte";
+  stale.size.value = "2";
   await stale.save.onclick();
   assert.deepEqual(data, persisted);
   assert.match(b.get("floor-team-status").textContent, /otra pestaña/);
@@ -1176,7 +1178,9 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
   assert.notEqual(b.panel().save, stale.save);
   await stale.add.onclick();
   assert.deepEqual(data, persisted);
-  b.panel().limit.value = "14";
+  assert.equal(b.panel().limit.value, "14");
+  assert.equal(b.panel().team.value, "Soporte");
+  assert.equal(b.panel().size.value, "2");
   await b.panel().save.onclick();
   assert.match(b.panel().count.textContent, /9 de 14/);
   assert.equal(b.get("floor-team-status").textContent, "");

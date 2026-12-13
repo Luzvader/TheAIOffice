@@ -112,19 +112,21 @@ export function settings({
         // Sin almacenamiento, conservar los cambios en esta pestaña.
       }
       if (stale) {
+        const field = (name) => host.querySelector(`[data-staffing="${name}"]`);
+        const team = field("team").value;
+        const size = field("size").value;
+        const editingLimit = value.agentLimit !== entry.value.agentLimit;
         teams.delete(n);
         showStaffing(n, true);
         change();
         notice.textContent =
           "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
-        const added = value.agentTeams.length - entry.value.agentTeams.length;
-        const team = host.querySelector('[data-staffing="team"]');
-        if (added > 0) {
-          team.value = value.agentTeams.at(-1);
-          host.querySelector('[data-staffing="size"]').value = String(added);
-        }
-        if (added > 0 && !team.disabled) team.focus();
-        else host.querySelector('[data-staffing="limit"]').focus();
+        field("team").value = team;
+        field("size").value = size;
+        if (editingLimit) field("limit").value = String(value.agentLimit);
+        field(
+          editingLimit || field("team").disabled ? "limit" : "team",
+        ).focus();
         notice.scrollIntoView?.({ block: "nearest" });
         return false;
       }
