@@ -24,6 +24,19 @@ La vista 3D necesita WebGL 2. Si el navegador no puede iniciarla, se muestran di
 
 La demo no necesita cuentas, claves de API ni acceso a modelos.
 
+## Probar las sesiones web
+
+Con PostgreSQL 16 y OpenSSL 3 en el PATH, ejecuta `node --test tests/identity.test.mjs`. Las pruebas crean un servidor HTTPS de bucle local con un certificado efímero y un proveedor simulado. Dos clientes recuperan sus propios hilos tras reiniciar el servidor. También se ensayan caducidad, cierre de sesión, pérdida de acceso y restauración en una base aislada.
+
+El [adaptador HTTPS](src/identity.ts) es independiente de la demo. Ejecuta `await migrateIdentity(pool)` y pasa `createIdentityHandler(pool, config)` a `https.createServer`. Configura `workspaceId`, un `origin` HTTPS exacto sin barra final y dos funciones de servidor. `exchange(code)` debe validar y consumir un código de un solo uso y devolver `{ workspaceId, userId, mfa }`. `resolveRole(workspaceId, userId, signal)` devuelve el rol vigente o `null` para denegar acceso. El adaptador debe cancelar su consulta al recibir la señal de aborto. El servidor espera un máximo de dos segundos por el rol, fuera de la transacción. El rol `admin` exige `mfa: true`, incluso tras un cambio de rol. No hay un proveedor real incluido.
+
+- Usa POST con el mismo origen, `Content-Type: application/json` y la cabecera `X-Office-CSRF`. Para `/login` envía `{ code }` y el valor de cabecera `login`. Conserva la cookie y usa el campo `csrf` de la respuesta en las siguientes mutaciones. Recupera ese campo con `GET /session`.
+- En `/projects/{projectId}/threads`, POST con `{ text }` crea un hilo y devuelve `{ threadId }`. GET lista los hilos de esa sesión. Añade `/{threadId}` para leer los mensajes o `/{threadId}/messages` para enviar otro con POST.
+- `GET /projects/{projectId}/runs/{correlationId}/events` emite instantáneas SSE de puesto, rol, estado y versión. El servidor revalida el acceso en cada sondeo, con una pausa de 250 ms entre ellos. Una actualización de la afiliación puede exigir reconectar.
+- `POST /logout` con `{}` revoca la sesión. En el servidor, `revokeSessions(pool, workspaceId, userId)` revoca todas las de una persona en esa instalación. La sesión dura una hora por defecto (`ttlSeconds`). Otra sesión de la misma persona no puede abrir esos hilos.
+
+Las copias de la base incluyen sesiones y mensajes. Una restauración puede recuperar sesiones revocadas después de la copia. Mantén los ensayos aislados y usa solo datos ficticios.
+
 ## Probar la persistencia
 
 Para `npm run check` y `npm test` necesitas PostgreSQL 16 con sus herramientas de servidor y cliente en Linux o macOS. Ejecuta las pruebas con un usuario sin privilegios de root. Comprueba que `pg_config --bindir` apunta al directorio de los binarios de la versión 16. Si usas Homebrew, puedes seleccionarlo con `export PATH="$(brew --prefix postgresql@16)/bin:$PATH"`.
@@ -35,6 +48,21 @@ La prueba de integración `node --test tests/postgres.test.mjs` crea un clúster
 El [adaptador de PostgreSQL](src/postgres.ts) es independiente de la demo. En el servidor, ejecuta `await migrate(pool)` con un `Pool` de `pg` y crea `createPostgresOffice(pool, config)` con los mismos adaptadores de identidad de [acceso](src/access.ts). Las operaciones de proyecto y miembros son asíncronas. La baja corta el acceso y conserva la autoría.
 
 Usa `appendEvents(sessionId, projectId, events)` solo con los eventos nuevos de [createTaskRun](src/tasks.ts) para una misma ejecución y autor. El motor decide las transiciones. No aceptes eventos enviados por clientes. `history(sessionId, projectId, correlationId)` devuelve el historial interno en orden. El motor sigue en memoria y no se reanuda automáticamente a partir de ese historial.
+
+## Probar la cola de trabajo
+
+Ejecuta `node --test tests/queue.test.mjs` con PostgreSQL 16. Las pruebas usan datos ficticios, varios consumidores y una restauración en otra base. No se conecta a modelos ni se procesa dinero.
+
+En el servidor, ejecuta `await migrateQueue(pool)` y crea la [cola](src/queue.ts) con `createQueue(pool, { ...config, tokensFor })`. Además de la identidad, el servidor aporta `tokensFor`, una función síncrona que comprueba el plan autorizado para esa instalación, proyecto, usuario, ejecución, tarea, versión e intento. Debe devolver el límite positivo en tokens o denegar la operación. Se consulta al reservar y justo antes de adjudicar.
+
+1. Un administrador inicializa las cuotas con `provision(sessionId, { projectId, userId, workspaceTokens, projectTokens, userTokens })`. Repetirlo conserva los saldos. La cuota de usuario se comparte entre sus proyectos.
+2. Una vez guardado el evento `queue` del motor, su autor llama a `enqueue(sessionId, projectId, { correlationId, taskId, version, attemptId })`. Usa un identificador de intento único en el proyecto. La reserva en las tres cuotas y la incorporación a la cola se confirman juntas.
+3. `claim(sessionId, projectId)` devuelve un pendiente del mismo autor o `null`. Solo la adjudicación devuelve `leaseId`. El ejecutor simulado dispone de 60 segundos para confirmar con `settle(sessionId, projectId, { attemptId, leaseId, used, evidenceId })`. El gasto debe estar entre cero y la reserva. Repetir la misma confirmación conserva el saldo.
+4. Si se pierde el resultado, usa `lost(sessionId, projectId, { attemptId, leaseId })`. Al caducar el plazo también se considera incierto. Se mantiene la reserva hasta que el gestor del proyecto compruebe el resultado y llame a `reconcile(sessionId, projectId, { attemptId, used, evidenceId })`. Para liberar pendientes sin ejecutar usa `cancel(sessionId, projectId, attemptId)`. Dar de baja a un miembro invalida sus pendientes y deja en conciliación los intentos en curso.
+
+Si el límite autorizado para el primer pendiente ha cambiado, `claim` devuelve un error de política y mantiene su reserva. El gestor debe revisar y cancelar el pendiente que ya no procede para que puedan avanzar los siguientes.
+
+Al reiniciar, `list(sessionId, projectId)` permite consultar los intentos propios o los del proyecto para su gestor. Vuelve a llamar a `claim` para recoger pendientes. La cola conserva sus intentos por separado del motor en memoria. El servidor sigue siendo responsable de las transiciones del plan, de validar evidencias y de persistir sus eventos. Un nuevo intento exige una nueva versión en cola y una nueva reserva.
 
 ## Un encargo de ejemplo
 
