@@ -79,44 +79,62 @@ export function settings({
     if (n === undefined) return;
     const notice = $("floor-team-status");
     notice.textContent = "";
-    unmount = mountStaffing($("floor-staffing"), {
+    const host = $("floor-staffing");
+    const key = staffingKey(n);
+    const dispose = mountStaffing(host, {
       base: 8,
       settings: staffing(n),
       onChange(next) {
-        const entry = teams.get(n);
-        const value = capacity(8, next, entry.value);
-        const key = staffingKey(n);
-        let stale = false,
-          saved = false;
-        try {
-          stale = storage.getItem(key) !== entry.source;
-          if (!stale) {
-            const source = JSON.stringify(value);
-            storage.setItem(key, source);
-            entry.source = source;
-            saved = true;
-          }
-        } catch {
-          // Sin almacenamiento, conservar los cambios en esta pestaña.
-        }
-        if (stale) {
-          teams.delete(n);
-          showStaffing(n, true);
-          change();
-          notice.textContent =
-            "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
-          $("floor-staffing").querySelector('[data-staffing="limit"]')?.focus();
-          notice.scrollIntoView?.({ block: "nearest" });
-          return false;
-        }
-        notice.textContent = "";
-        entry.value = value;
-        $("settings-status").textContent = saved
-          ? ""
-          : "Equipo aplicado solo a esta pestaña.";
-        change();
+        const locks = window.navigator?.locks;
+        return locks?.request
+          ? locks.request(key, () => apply(next))
+          : apply(next);
       },
     });
+    unmount = dispose;
+
+    function apply(next) {
+      // La misma planta puede haber vuelto a abrirse mientras esperábamos.
+      if (unmount !== dispose) return false;
+      const entry = teams.get(n);
+      const value = capacity(8, next, entry.value);
+      let stale = false,
+        saved = false;
+      try {
+        stale = storage.getItem(key) !== entry.source;
+        if (!stale) {
+          const source = JSON.stringify(value);
+          storage.setItem(key, source);
+          entry.source = source;
+          saved = true;
+        }
+      } catch {
+        // Sin almacenamiento, conservar los cambios en esta pestaña.
+      }
+      if (stale) {
+        teams.delete(n);
+        showStaffing(n, true);
+        change();
+        notice.textContent =
+          "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
+        const added = value.agentTeams.length - entry.value.agentTeams.length;
+        const team = host.querySelector('[data-staffing="team"]');
+        if (added > 0) {
+          team.value = value.agentTeams.at(-1);
+          host.querySelector('[data-staffing="size"]').value = String(added);
+        }
+        if (added > 0 && !team.disabled) team.focus();
+        else host.querySelector('[data-staffing="limit"]').focus();
+        notice.scrollIntoView?.({ block: "nearest" });
+        return false;
+      }
+      notice.textContent = "";
+      entry.value = value;
+      $("settings-status").textContent = saved
+        ? ""
+        : "Equipo aplicado solo a esta pestaña.";
+      change();
+    }
   }
   const inputs = [...document.querySelectorAll("[data-design]")];
   for (const input of [
