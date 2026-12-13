@@ -23,6 +23,8 @@ export function projectUI({ apply, clear, options, inspect }) {
     scope,
     names = [],
     upload = 0,
+    generation = 0,
+    pendingLogin,
     saving = false;
 
   function feedback(text = "", error = false) {
@@ -119,9 +121,17 @@ export function projectUI({ apply, clear, options, inspect }) {
       : "";
     paint();
   }
-  function lock(message = "") {
+  // Una respuesta anterior no puede montar la escena ni cerrar la sesión siguiente.
+  function disconnect() {
+    generation++;
+    pendingLogin?.abort();
+    pendingLogin = undefined;
     link?.close();
-    link = state = preview = draft = active = scope = undefined;
+    link = undefined;
+  }
+  function lock(message = "") {
+    disconnect();
+    state = preview = draft = active = scope = undefined;
     saving = false;
     editor.disabled = false;
     editor.hidden = true;
@@ -155,6 +165,9 @@ export function projectUI({ apply, clear, options, inspect }) {
     $("gate-project").focus();
   }
   async function enter() {
+    if (!gate.open) return;
+    disconnect();
+    const ticket = generation;
     const id = $("gate-project").value.trim();
     if (
       !/^[a-z][a-z0-9-]{0,47}$/.test(id) ||
@@ -171,11 +184,23 @@ export function projectUI({ apply, clear, options, inspect }) {
     $("gate-code").value = "";
     try {
       if (!local && location.protocol !== "https:") throw new Error();
-      if (!local && code) await login(code);
+      if (!local && code) {
+        pendingLogin = new AbortController();
+        await login(code, pendingLogin.signal);
+        if (ticket !== generation) return;
+        pendingLogin = undefined;
+      }
       scope = id;
-      link = connectProject(id, receive, { example: local });
+      link = connectProject(
+        id,
+        (next) => {
+          if (ticket === generation) receive(next);
+        },
+        { example: local },
+      );
     } catch {
-      lock("No se pudo iniciar la sesión. Revisa el código de acceso.");
+      if (ticket === generation)
+        lock("No se pudo iniciar la sesión. Revisa el código de acceso.");
     }
   }
   function attempt(action) {
@@ -304,12 +329,14 @@ export function projectUI({ apply, clear, options, inspect }) {
     const pending = link.logout();
     link = undefined;
     lock("Cerrando sesión…");
+    const ticket = generation;
     $("enter-office").disabled = true;
     try {
       await pending;
-      lock("Sesión cerrada.");
+      if (ticket === generation) lock("Sesión cerrada.");
     } catch {
-      lock("No se pudo confirmar el cierre de sesión.");
+      if (ticket === generation)
+        lock("No se pudo confirmar el cierre de sesión.");
     }
   };
   $("gate-form").onsubmit = (e) => {

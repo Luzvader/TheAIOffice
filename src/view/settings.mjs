@@ -158,6 +158,8 @@ export function settings({
     button.onclick = () => show(panel);
   }
   if (projectMode) {
+    for (const label of document.querySelectorAll("[data-project-label]"))
+      label.textContent = label.dataset.projectLabel;
     $("office-toggle").querySelector("span").textContent = "Proyecto";
     $("office-toggle").setAttribute("aria-label", "Proyecto");
   }

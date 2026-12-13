@@ -301,26 +301,39 @@
           </fieldset>
         </div>
         <div id="design-panel">
-          <h2>Mesas por equipo</h2>
+          <h2><span data-project-label="Mesas">Mesas por equipo</span></h2>
           <div class="paired">
             <label
-              >Equipo Sol<select id="sun-shape" data-design="sun"></select
+              ><span data-project-label="Puestos">Equipo Sol</span
+              ><select id="sun-shape" data-design="sun"></select
             ></label>
             <label
-              >Equipo Luna<select id="moon-shape" data-design="moon"></select
+              ><span data-project-label="Reuniones">Equipo Luna</span
+              ><select id="moon-shape" data-design="moon"></select
             ></label>
           </div>
           <h2>Colores</h2>
           <div id="palette">
             <label><input type="color" data-design="wood" />Mesas</label>
             <label
-              ><input type="color" data-design="sunChair" />Sillas Sol</label
+              ><input type="color" data-design="sunChair" /><span
+                data-project-label="Puestos"
+                >Sillas Sol</span
+              ></label
             >
             <label
-              ><input type="color" data-design="moonChair" />Sillas Luna</label
+              ><input type="color" data-design="moonChair" /><span
+                data-project-label="Reuniones"
+                >Sillas Luna</span
+              ></label
             >
             <label><input type="color" data-design="sofa" />Sofá</label>
-            <label><input type="color" data-design="wall" />Pared Luna</label>
+            <label
+              ><input type="color" data-design="wall" /><span
+                data-project-label="Paredes"
+                >Pared Luna</span
+              ></label
+            >
           </div>
           <h2>Decoración</h2>
           <div class="paired choices">

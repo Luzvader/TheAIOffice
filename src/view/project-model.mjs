@@ -84,7 +84,7 @@ export function furnish(world, style, kit) {
       );
     }
     if (rear) {
-      box(g, tint, 0, 1.62, -d / 2, w, 3.24, 0.19);
+      box(g, style.wall, 0, 1.62, -d / 2, w, 3.24, 0.19);
       box(g, ink, 0, 3.27, -d / 2, w, 0.11, 0.21);
       windowBay(g, -w * 0.16, -d / 2 + 0.11, w * 0.5);
       artwork(g, w * 0.31, 2.1, -d / 2 + 0.12, 1.38);
