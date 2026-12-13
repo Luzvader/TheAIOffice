@@ -87,7 +87,7 @@ const briefs = {
 
 const integerFormat = new Intl.NumberFormat("es-ES");
 const wholeNumber = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/;
-const numberToken = String.raw`[+\-−]?\d(?:[\d.,]*\d)?(?:[eE][+\-]?\d+)?(?:[ \t\u00a0\u202f]+\d(?:[\d.,]*\d)?)*`;
+const numberToken = String.raw`(?:[+\-−]\s*)?\d(?:[\d.,]*\d)?(?:[eE][+\-]?\d+)?(?:[ \t\u00a0\u202f]+\d(?:[\d.,]*\d)?)*`;
 const afterValue = new RegExp(
   String.raw`^\s*(?:(?:sera|es|son|de(?: hasta)?|hasta|por|total de|asciende a)\s+|[:=]\s*)?(${numberToken})(?!\w)`,
   "d",
@@ -111,6 +111,10 @@ function invalidAmountTail(tail) {
     invalidSuffix.test(remaining) ||
     /^\s*en (?:vez|lugar) de\b/.test(remaining)
   );
+}
+
+function invalidAmountPrefix(prefix) {
+  return precedingNegation.test(prefix) || /[+\-−]\s*$/.test(prefix);
 }
 
 function readInteger(literal, minimum, maximum) {
@@ -165,7 +169,7 @@ function readAmount(
     }
     const preceding = before.match(beforeValue);
     if (preceding) {
-      if (precedingNegation.test(before.slice(0, preceding.index)))
+      if (invalidAmountPrefix(before.slice(0, preceding.index)))
         return { invalid: true };
       recordAmount(preceding, 0, used);
       values.push(preceding[1]);
@@ -529,7 +533,7 @@ function securityReport(prompt) {
       ],
       ["reference", /\bcon (?:una )?referencia\b/g],
     ],
-    /\breferencias?\b/,
+    /\b(?:referencias?|(?:con|sin)\s+(?:ella|la misma))\b/,
   );
   const minimal = /\b(?:parte|resumen) minimo\b/.test(prompt);
   const legacy = /\bev-\d+\b/.test(prompt) && /revision humana/.test(prompt);
@@ -779,6 +783,14 @@ function sumExpenses(prompt, used) {
     if (/\bobjetivo(?: mensual)? de $/.test(prefix)) continue;
     let offset = label.index + label[0].length;
     let rest = prompt.slice(offset);
+    const withoutExpense = prefix.match(/\bsin\s+$/);
+    if (withoutExpense && /^\s*(?:[.!?;]|$)/.test(rest)) {
+      if (precedingNegation.test(prefix.slice(0, withoutExpense.index)))
+        return { invalid: true };
+      totals.push(0);
+      continue;
+    }
+    if (precedingNegation.test(prefix)) return { invalid: true };
     const first = rest.match(afterValue);
     if (!first) {
       const preceding = prefix.match(beforeValue);
@@ -786,7 +798,7 @@ function sumExpenses(prompt, used) {
         const value = readInteger(preceding[1], 0, maxMoney);
         if (
           value === null ||
-          precedingNegation.test(prefix.slice(0, preceding.index))
+          invalidAmountPrefix(prefix.slice(0, preceding.index))
         )
           return { invalid: true };
         recordAmount(preceding, 0, used);
@@ -796,7 +808,6 @@ function sumExpenses(prompt, used) {
       }
       continue;
     }
-    if (precedingNegation.test(prefix)) return { invalid: true };
     const entries = [];
     let item = first;
     while (item) {
@@ -806,9 +817,10 @@ function sumExpenses(prompt, used) {
       rest = prompt.slice(offset);
       item = rest.match(nextAmount);
     }
-    const truncatedList = /^\s*(?:\+|,\s*(?:€|(?:y|e)\b|$))/.test(
-      rest.replace(currency, ""),
-    );
+    const truncatedList =
+      /^\s*(?:\+|,\s*(?:€|(?:y|e)\b|$)|[ye]\b\s*(?:[€.,;:!?]|euros?\b|$))/.test(
+        rest.replace(currency, ""),
+      );
     if (entries.includes(null) || invalidAmountTail(rest) || truncatedList)
       return { invalid: true };
     totals.push(entries.reduce((total, entry) => total + entry, 0));
@@ -837,7 +849,7 @@ function household(prompt) {
   if (expenses.invalid || hasUnassignedDigits(prompt, used))
     return {
       error:
-        "Indica gastos enteros que sumen hasta 1.000.000 €, como un total o una lista única.",
+        "Escribe «sin gastos», un total o una lista completa de importes enteros que sumen hasta 1.000.000 €.",
     };
   const { target, income = 2100 } = values;
   const spent = expenses.value ?? 1540;

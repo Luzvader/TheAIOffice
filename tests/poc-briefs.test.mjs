@@ -439,3 +439,41 @@ test("el parte rechaza alternativas incompletas y negaciones de referencia", () 
   );
   assert.match(withoutReference.outcome, /sin referencia/);
 });
+
+test("borrar solo la última cifra de gasto deja una lista incompleta", () => {
+  const { alternative } = briefFor("personal");
+  const incomplete = alternative.replace("200 €", "€");
+  assert.notEqual(incomplete, alternative);
+  rejects("personal", incomplete, "Objetivo 1600 €. Gastos: 900 € y.");
+});
+
+test("sin gastos equivale a cero y excluye una lista contradictoria", () => {
+  const plan = hasResult("personal", "Objetivo 1600 €. Sin gastos.");
+  const rows = new Map(plan.steps.at(-1).rows);
+  assert.equal(rows.get("Gasto real"), "0 €");
+  assert.match(plan.outcome, /1600 € por debajo del objetivo/);
+  rejects(
+    "personal",
+    "Objetivo 1600 €. Sin gastos. Gastos: 200 €.",
+    "Objetivo 1600 €. Sin gastos de alquiler.",
+    "Objetivo 1600 €. No registrar gastos.",
+  );
+});
+
+test("un signo separado no convierte un importe inválido en positivo", () => {
+  for (const sign of ["−", "-", "+"]) {
+    rejects(
+      "finance",
+      `12.000 € en acciones, ${sign} 8.000 € en bonos y 4.000 € en efectivo.`,
+      `Acciones 12000 €, bonos ${sign} 8000 €, efectivo 4000 €.`,
+    );
+  }
+});
+
+test("el parte rechaza las elecciones contradictorias con pronombre", () => {
+  rejects(
+    "soc",
+    "Parte de 12 eventos con referencia y sin ella",
+    "Parte de 12 eventos sin referencia y con ella",
+  );
+});
