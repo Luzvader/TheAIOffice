@@ -39,6 +39,7 @@
 !/src/migrations.ts
 !/tests/postgres-cluster.mjs
 !/tests/postgres.test.mjs
+!/tests/queue.test.mjs
 
 # Mantener privados incluso al ampliar carpetas permitidas.
 .env*
