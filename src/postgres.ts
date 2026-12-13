@@ -42,6 +42,13 @@ const event = z.strictObject({
   evidenceId: ref.optional(),
 }) satisfies z.ZodType<TaskEvent>;
 
+export const sceneDesk = event.pick({
+  desk: true,
+  role: true,
+  state: true,
+  version: true,
+});
+
 async function activate(
   db: PoolClient,
   workspaceId: string,

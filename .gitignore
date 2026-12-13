@@ -31,6 +31,9 @@
 !/tests/office.test.mjs
 !/tests/hiring.test.mjs
 !/src/access.ts
+!/src/identity.ts
+!/src/sessions.ts
+!/tests/identity.test.mjs
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
 !/tests/publication.test.mjs
