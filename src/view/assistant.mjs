@@ -1,6 +1,3 @@
-// A missing optional asset must not block the planner or notebook.
-const handoff = await import("./poc-handoff.mjs").catch(() => null);
-
 const cases = new Map([
   [
     "dev",
@@ -100,18 +97,38 @@ function sessionCode(fragment) {
     : "";
 }
 
+function takeAccess(page) {
+  const hash = page.location.hash.slice(1);
+  const code = sessionCode(hash);
+  if (code === null) return null;
+  // Mixed links remain invalid drafts and never grant a session.
+  const mixed = hash.startsWith("draft=");
+  page.history.replaceState(
+    null,
+    "",
+    page.location.pathname + (mixed ? "#draft=" : ""),
+  );
+  return mixed ? null : code;
+}
+
 export async function mountAssistant({
   root = document,
   page = window,
   request = fetch,
-  transfer = handoff,
+  transfer,
   loadBrain = () => import("./brain.mjs"),
 } = {}) {
+  let access = takeAccess(page);
+  if (transfer === undefined) {
+    transfer = await import("./poc-handoff.mjs").catch(() => null);
+    // A different link opened during the import supersedes the first one.
+    if (page.location.hash) access = takeAccess(page);
+  }
   const hash = page.location.hash.slice(1);
   const receiving = transfer
     ? transfer.isDraftLink()
     : hash.startsWith("draft=");
-  let access = receiving ? null : sessionCode(hash);
+  if (receiving) access = null;
   if ((!receiving || !transfer) && !cases.has(hash) && hash)
     page.history.replaceState(null, "", page.location.pathname);
   const $ = (id) => root.getElementById(id);
@@ -528,6 +545,7 @@ export async function mountAssistant({
   }
   function chooseCase(id) {
     selectCase(id);
+    $("guide").hidden = false;
     page.history.replaceState(null, "", page.location.pathname + "#" + current);
     resetContext(false);
     if (book) return refresh();
@@ -905,7 +923,6 @@ export async function mountAssistant({
 
   // The local planner is ready before configuration or a draft arrives.
   $("loading").hidden = true;
-  $("guide").hidden = false;
   $("assistant").hidden = false;
   if (!receiving) return connect();
 
@@ -947,7 +964,9 @@ export async function mountAssistant({
     ?.receiveDraft("assistant", applyDraft)
     .catch(() => null);
   $("locked").inert = false;
-  if (!received && !disposed && stamp === revision) {
+  if (disposed) return;
+  $("guide").hidden = false;
+  if (!received && stamp === revision) {
     text(
       "draft-status",
       hasLocalWork()

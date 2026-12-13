@@ -183,6 +183,7 @@ test("oculta el formulario y la vuelta a la oficina hasta preparar el primer env
   let first;
   const { get, calls } = await setup({
     hash: "#web",
+    transfer: await import("../src/view/poc-handoff.mjs"),
     beforeMount({ get }) {
       assert.equal(get("guide").hidden, true);
       assert.equal(get("loading").hidden, false);
@@ -246,6 +247,30 @@ test("siete casos con ejemplos distintos y ejecución local sin credenciales ni 
   );
   assert.equal(get("answer").textContent, success.text);
   assert.match(get("usage").textContent, /7.*12/);
+});
+
+test("retira el permiso antes de esperar al módulo opcional y respeta un enlace posterior", async () => {
+  for (const next of ["", "#web", "#access=" + nextAccess]) {
+    const { get, calls, page } = await setup({
+      hash: "#access=" + firstAccess,
+      duringMount({ get, page }) {
+        assert.equal(page.location.hash, "");
+        assert.equal(get("assistant").hidden, true);
+        assert.equal(get("guide").hidden, true);
+        page.location.hash = next;
+      },
+    });
+    const target = next === "#web" ? "#web" : "#dev";
+    assert.equal(page.location.hash, target);
+    assert.equal(get("guide").hidden, false);
+    assert.equal(get("guide").href, "/" + target);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "/assistant/config");
+    assert.equal(
+      new Headers(calls[0].options.headers).get("X-Office-Session"),
+      next === "#web" ? null : next ? nextAccess : firstAccess,
+    );
+  }
 });
 
 test("el acceso se retira antes de consultar y cada envío usa una sola autorización", async () => {
@@ -1394,6 +1419,53 @@ test("si falta el módulo de transferencia, el asistente sigue disponible y los 
     assert.match(get("draft-help").textContent, /no está disponible/i);
     await submit("request-form");
     assert.equal(get("answer").textContent, success.text);
+  }
+});
+
+test("la vuelta espera al borrador, al fallo o a la elección manual del caso", async () => {
+  for (const action of ["receive", "fail", "edit", "choose"]) {
+    const incoming = Promise.withResolvers();
+    const draft = { caseId: "web", prompt: "Encargo recibido" };
+    let deliver;
+    const { get, calls } = await setup({
+      hash: "#draft=example",
+      transfer: {
+        isDraftLink: () => true,
+        receiveDraft(_, apply) {
+          deliver = apply;
+          return incoming.promise;
+        },
+      },
+      duringMount({ get }) {
+        assert.equal(get("assistant").hidden, false);
+        assert.equal(get("guide").hidden, true);
+        if (action === "fail") return incoming.reject(new Error("TIMEOUT"));
+        if (action === "choose") {
+          get("case").value = "soc";
+          get("case").onchange();
+          assert.equal(get("guide").hidden, false);
+          assert.equal(get("guide").href, "/#soc");
+        }
+        if (action === "edit") {
+          get("prompt").value = "Texto propio";
+          get("prompt").oninput();
+          assert.equal(get("guide").hidden, true);
+        }
+        const applied = deliver(draft);
+        assert.equal(applied, action === "receive");
+        if (applied) {
+          assert.equal(get("guide").hidden, false);
+          assert.equal(get("guide").href, "/#web");
+        }
+        incoming.resolve(applied ? draft : null);
+      },
+    });
+    const id =
+      action === "receive" ? "web" : action === "choose" ? "soc" : "dev";
+    assert.equal(get("guide").hidden, false);
+    assert.equal(get("guide").href, "/#" + id);
+    if (action === "edit") assert.equal(get("prompt").value, "Texto propio");
+    assert.deepEqual(calls, []);
   }
 });
 
