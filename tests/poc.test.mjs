@@ -231,3 +231,215 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     404,
   );
 });
+
+// Exercise the page's actual controls, with a browser that has no WebGL.
+// Use the IDs of the shipped HTML rather than silently accepting missing controls.
+async function textGuide(t, reduced) {
+  const html = await readFile(
+    new URL("../src/view/poc.html", import.meta.url),
+    "utf8",
+  );
+  const element = () => ({
+    dataset: {},
+    children: [],
+    attrs: new Map(),
+    classList: { toggle() {}, remove() {} },
+    focus() {
+      document.activeElement = this;
+    },
+    setAttribute(k, v) {
+      this.attrs.set(k, v);
+    },
+    getAttribute(k) {
+      return this.attrs.get(k);
+    },
+    removeAttribute(k) {
+      this.attrs.delete(k);
+    },
+    append(...nodes) {
+      this.children.push(...nodes);
+    },
+    replaceChildren(...nodes) {
+      this.children = nodes;
+    },
+    querySelector() {
+      return this;
+    },
+    contains() {
+      return false;
+    },
+    getContext() {
+      return null;
+    },
+    addEventListener() {},
+  });
+  const nodes = new Map(
+    Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, element()]),
+  );
+  const get = (id) => nodes.get(id);
+  let frame,
+    time = 1,
+    keydown;
+  const { story } = await server();
+  const env = {
+    document: {
+      getElementById: get,
+      createElement: element,
+      addEventListener(key, fn) {
+        if (key === "keydown") keydown = fn;
+      },
+    },
+    matchMedia: () => ({ matches: reduced, addEventListener() {} }),
+    requestAnimationFrame: (fn) => {
+      frame = fn;
+    },
+    fetch: async (path) => {
+      assert.equal(path, "/story.json");
+      return Response.json(story());
+    },
+  };
+  for (const [k, v] of Object.entries(env)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, k);
+    Object.defineProperty(globalThis, k, { value: v, configurable: true });
+    t.after(() =>
+      original
+        ? Object.defineProperty(globalThis, k, original)
+        : Reflect.deleteProperty(globalThis, k),
+    );
+  }
+  await import("../src/view/poc.mjs?motion=" + reduced);
+  assert.equal(get("poc").hidden, false);
+  assert.equal(get("fallback").hidden, false);
+  frame(time);
+  return {
+    get,
+    click: (id) => get(id).onclick(),
+    jump: (i) => get("progress").children[i].onclick(),
+    key: (key) => keydown({ key, preventDefault() {} }),
+    roster: () =>
+      get("people").children.map((li) => li.children[1].textContent),
+    advance: (seconds) => {
+      for (let n = 0; n < seconds * 10; n++) frame((time += 100));
+    },
+  };
+}
+
+test("sin WebGL la lista sigue al visitante en las dos plantas sin añadir una sexta tarea", async (t) => {
+  const { get, jump, roster, advance, key, click } = await textGuide(t, false);
+  jump(4);
+  const visitor = "Sub-CEO de Diseño";
+  assert.deepEqual(roster(), [visitor]);
+  advance(9);
+  assert.equal(roster().length, 6);
+  assert.ok(roster().includes(visitor));
+  click("pause");
+  advance(22);
+  assert.equal(roster().length, 6);
+  click("pause");
+  advance(16);
+  assert.deepEqual(roster(), [visitor]);
+  key("Escape");
+  assert.equal(get("list").hidden, false);
+  key("End");
+  assert.equal(roster().length, 5);
+  assert.equal(get("count").textContent, "5 de 5");
+});
+
+test("con movimiento reducido se pueden visitar las tres paradas y volver a reproducir desde la salida", async (t) => {
+  const { get, jump, click, roster, advance, key } = await textGuide(t, true);
+  jump(4);
+  assert.equal(roster().length, 6);
+  for (const [stop, size] of [
+    ["outbound", 1],
+    ["meeting", 6],
+    ["return", 1],
+  ]) {
+    click(stop);
+    advance(20);
+    assert.equal(roster().length, size);
+  }
+  click("meeting");
+  click("auto");
+  assert.equal(roster().length, 1);
+  advance(9);
+  assert.equal(roster().length, 6);
+  advance(18);
+  assert.equal(get("work").hidden, false);
+  key("Home");
+  assert.equal(get("pause-text").textContent, "Reanudar");
+  jump(6);
+  click("style");
+  assert.equal(get("style").getAttribute("aria-pressed"), "true");
+  key("ArrowRight");
+  click("try");
+  assert.match(get("result").textContent, /Falta el correo/);
+  click("try");
+  assert.match(get("result").textContent, /Alta válida/);
+  jump(1);
+  get("back").focus();
+  click("back");
+  assert.equal(document.activeElement, get("next"));
+});
+
+test("el lanzador sirve el grafo de importaciones de la escena sin exponer la aplicación completa", async (t) => {
+  const { createPoc } = await server();
+  const app = createPoc();
+  app.listen(0, "127.0.0.1");
+  await once(app, "listening");
+  t.after(() => app.close());
+  const base = "http://127.0.0.1:" + app.address().port;
+  const urls = new Set([base + "/poc.mjs"]);
+  for (const url of urls) {
+    const res = await fetch(url);
+    assert.equal(res.status, 200, url);
+    const code = await res.text();
+    for (const [, path] of code.matchAll(
+      /\b(?:from\s+|import\(\s*)["'](\.[^"']+)["']/g,
+    )) {
+      const imported = new URL(path, url);
+      assert.equal(imported.origin, base);
+      urls.add(imported.href);
+    }
+  }
+  for (const path of [
+    "/stage.mjs",
+    "/activity.mjs",
+    "/tour.mjs",
+    "/node_modules/three/build/three.core.js",
+  ])
+    assert.ok(urls.has(base + path), path);
+});
+test("la guía detiene el avance cuando se prueba el diseño y facilita los demás ejemplos locales", async (t) => {
+  const { get, jump, click, advance } = await textGuide(t, false);
+  jump(6);
+  click("auto");
+  const label = get("style").textContent;
+  click("style");
+  assert.equal(get("auto").getAttribute("aria-checked"), "false");
+  assert.equal(get("style").textContent, label);
+  advance(20);
+  assert.equal(get("design").hidden, false);
+  const html = await readFile(
+    new URL("../src/view/poc.html", import.meta.url),
+    "utf8",
+  );
+  for (const command of [
+    "npm run office",
+    "npm run office:floors",
+    "node examples/hiring.mjs",
+    "node examples/design-packs.mjs",
+  ])
+    assert.ok(html.includes(command), command);
+});
+
+test("el recurso del plano solo se habilita con la escena que lo ofrece", async (t) => {
+  const { asset } = await import("../examples/office.mjs");
+  const { createPoc } = await server();
+  const app = createPoc();
+  app.listen(0, "127.0.0.1");
+  await once(app, "listening");
+  t.after(() => app.close());
+  const path = "/project-model.mjs";
+  const res = await fetch("http://127.0.0.1:" + app.address().port + path);
+  assert.equal(res.status, asset(path) ? 200 : 404);
+});
