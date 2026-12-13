@@ -1,3 +1,5 @@
+import { capacity, extraStaff } from "./staffing.mjs";
+import { wingLayout, wingPose } from "./expansion.mjs";
 import { actor, cast } from "./activity.mjs";
 import { mergeScene } from "./office.mjs";
 import { rooms, staff } from "./day.mjs";
@@ -21,7 +23,11 @@ const text = (name, size) =>
   !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(name);
 
 // Una sola transformación del plano v1 para cámaras, mobiliario y agentes.
-export function projectLayout(plan) {
+export function projectLayout(plan, previous) {
+  const limits = capacity(5, plan);
+  if (previous) capacity(5, limits, previous);
+  const extra = extraStaff(5, limits);
+  const total = 5 + extra.length;
   const { width, height, corridor, entrance } = plan;
   if (
     plan.version !== 1 ||
@@ -42,9 +48,9 @@ export function projectLayout(plan) {
     entrance.y !== corridor.y + 1.5 ||
     plan.rooms.length !== 6 ||
     new Set(plan.rooms.map((r) => r.id)).size !== 6 ||
-    plan.agents.length !== 5 ||
-    new Set(plan.agents.map((a) => a.id)).size !== 5 ||
-    new Set(plan.agents.map((a) => a.desk)).size !== 5
+    plan.agents.length !== total ||
+    new Set(plan.agents.map((a) => a.id)).size !== total ||
+    new Set(plan.agents.map((a) => a.desk)).size !== total
   )
     bad();
   const sx = 22.8 / width,
@@ -91,28 +97,48 @@ export function projectLayout(plan) {
     }
     if (edge !== width) bad();
   }
-  const seats = plan.agents.map((a) => {
-    const r = plan.rooms.find((r) => r.id === a.roomId);
+  const seats = [];
+  const prior = new Map(previous?.agents.map((a) => [a.desk, a.id]));
+  for (const a of plan.agents) {
     if (
-      !r ||
       !Number.isInteger(a.desk) ||
       a.desk < 1 ||
-      a.desk > 5 ||
-      a.roomId !== roomsByDesk[a.desk - 1] ||
-      a.role !== staff[a.desk - 1].role ||
+      a.desk > total ||
       !/^agent-[a-f0-9]{24}$/.test(a.id) ||
+      (prior.has(a.desk) && prior.get(a.desk) !== a.id) ||
       !text(a.name, 18) ||
-      !text(a.title, 25) ||
       !Number.isInteger(a.look) ||
       a.look < 0 ||
       a.look > 7 ||
-      ![null, undefined, "man", "woman", "nonbinary"].includes(a.gender) ||
+      ![null, undefined, "man", "woman", "nonbinary"].includes(a.gender)
+    )
+      bad();
+    if (a.desk > 5) {
+      // Las coordenadas del anexo pertenecen al plano 2D. La maqueta
+      // comparte el cálculo de puestos con el resto de la oficina.
+      const i = a.desk - 6;
+      if (
+        a.roomId !== "annex" ||
+        a.role !== extra[i].role ||
+        a.title !== extra[i].title ||
+        a.x !== 4 + 8 * (i % 4) ||
+        a.y !== height + 4 + 8 * Math.floor(i / 4)
+      )
+        bad();
+      continue;
+    }
+    const r = plan.rooms.find((r) => r.id === a.roomId);
+    if (
+      !r ||
+      a.roomId !== roomsByDesk[a.desk - 1] ||
+      a.role !== staff[a.desk - 1].role ||
+      !text(a.title, 25) ||
       a.x !== r.door.x + (a.desk === 3 ? -2.2 : a.desk === 4 ? 2.2 : 0) ||
       a.y !== r.y + r.height / 2
     )
       bad();
-    return { desk: a.desk, x: x(a.x), z: z(a.y), roomId: a.roomId };
-  });
+    seats.push({ desk: a.desk, x: x(a.x), z: z(a.y), roomId: a.roomId });
+  }
   return {
     rooms: [rooms[0], ...layout],
     seats,
@@ -123,24 +149,22 @@ export function projectLayout(plan) {
 }
 
 export function projectStaff(plan, snapshot) {
-  const states = mergeScene(snapshot);
-  if (
-    states.some(
-      (row) =>
-        !plan.agents.some((a) => a.desk === row.desk && a.role === row.role),
-    )
-  )
-    bad();
-  return cast(
-    plan.agents.map(({ desk, role }) => ({
-      desk,
-      role,
-      state: states.find((s) => s.desk === desk)?.state,
-    })),
-  ).map((p) => {
-    const a = plan.agents.find((a) => a.desk === p.desk);
+  const byDesk = new Map(plan.agents.map((a) => [a.desk, a]));
+  const states = new Map();
+  for (const row of mergeScene(snapshot)) {
+    if (byDesk.get(row.desk)?.role !== row.role) bad();
+    states.set(row.desk, row);
+  }
+  const base = cast(
+    plan.agents
+      .filter((a) => a.desk <= 5)
+      .map(({ desk, role }) => ({ desk, role })),
+  );
+  return [...base, ...extraStaff(5, plan)].map((p) => {
+    const a = byDesk.get(p.desk);
     return {
       ...p,
+      ...states.get(p.desk),
       name: a.name,
       title: a.title,
       look: a.look + 1,
@@ -154,9 +178,16 @@ export function projectStaff(plan, snapshot) {
 // Mantener el movimiento del motor original y calcular cada recorrido desde el pasillo real.
 export function projectActivity(floor) {
   const actors = new Map();
+  const extra = new Map();
+  let wing;
   const meeting = floor.rooms.find((r) => r.id === "meet");
   const update = (staff, instant = false) => {
+    wing ??= wingLayout(staff);
     for (const p of staff) {
+      if (p.id >= 10) {
+        extra.set(p.id, p);
+        continue;
+      }
       const seat = floor.seats.find((s) => s.desk === p.desk);
       const room = floor.rooms.find((r) => r.id === seat.roomId);
       const meet = p.state === "planned";
@@ -199,6 +230,7 @@ export function projectActivity(floor) {
       for (const a of actors.values()) a.step(dt);
     },
     pose(id) {
+      if (extra.has(id)) return wingPose(wing, extra.get(id));
       const pose = actors.get(id).pose();
       return {
         ...pose,
