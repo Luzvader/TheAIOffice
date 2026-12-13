@@ -103,9 +103,9 @@ export function staffingPanel(host, send, mount = mountStaffing) {
     const saved = JSON.stringify(settings);
     if (
       active?.scope === scope &&
-      (saved === active.saved || saved === active.pending)
+      (saved === JSON.stringify(active.confirmed) || saved === active.pending)
     ) {
-      active.saved = saved;
+      active.confirmed = settings;
       return;
     }
     install(scope, floor.number, settings);
@@ -113,7 +113,7 @@ export function staffingPanel(host, send, mount = mountStaffing) {
   function install(scope, number, settings) {
     clear();
     host.hidden = false;
-    const context = { scope, saved: JSON.stringify(settings) };
+    const context = { scope, confirmed: settings };
     active = context;
     context.dispose = mount(host, {
       base: staff.length,
@@ -127,8 +127,15 @@ export function staffingPanel(host, send, mount = mountStaffing) {
             floor: number,
             agentLimit: next.agentLimit,
             agentTeams: next.agentTeams,
+            expected: {
+              agentLimit: context.confirmed.agentLimit,
+              agents: staff.length + context.confirmed.agentTeams.length,
+            },
           });
-          if (active !== context || context.saved !== context.pending)
+          if (
+            active !== context ||
+            JSON.stringify(context.confirmed) !== context.pending
+          )
             return false;
           // A failed POST can still be followed by a GET that confirms
           // this roster. Rebuild the control from that confirmed state.

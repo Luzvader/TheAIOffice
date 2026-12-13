@@ -628,6 +628,11 @@ article:last-child {
   border-top: 1px solid var(--line);
   color: var(--muted);
 }
+#staffing-error:not(:empty) {
+  margin: 0 0.75rem 0.75rem;
+  color: #973a1b;
+  font-size: 0.88rem;
+}
 #status:not(:empty),
 #error:not(:empty) {
   padding: 1rem;

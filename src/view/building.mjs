@@ -83,6 +83,7 @@ let focused = null,
   renderedFloor;
 const scene = floorScene(selectAgent);
 const teamSettings = $("#team-settings");
+const staffingError = $("#staffing-error");
 const panel = staffingPanel($("#staffing"), send);
 const activityLabels = {
   draft: "Disponible",
@@ -302,6 +303,7 @@ function render() {
     return;
   }
   if (renderedFloor !== f.number) {
+    staffingError.textContent = "";
     focused = null;
     $("#tasks").scrollTop = 0;
   }
@@ -311,7 +313,10 @@ function render() {
   $("#occupancy").textContent =
     projection.roster.length + " de " + projection.settings.agentLimit;
   teamSettings.hidden = !board.manager || !!f.expired;
-  if (teamSettings.hidden) teamSettings.open = false;
+  if (teamSettings.hidden) {
+    teamSettings.open = false;
+    staffingError.textContent = "";
+  }
   panel.update(board, f);
   profile.value = board.user;
   project.value = board.project;
@@ -398,6 +403,7 @@ const endpoint = () => "/projects/" + project.value + "/floors";
 function clearTeam() {
   scene.clear();
   panel.clear();
+  staffingError.textContent = "";
   teamSettings.open = false;
   teamSettings.hidden = true;
   $("#occupancy").textContent = "";
@@ -508,6 +514,7 @@ async function enter(login) {
 }
 async function send(cmd) {
   if (busy) return false;
+  if (cmd.action === "staffing") staffingError.textContent = "";
   ++generation;
   lock(true);
   message("");
@@ -530,6 +537,12 @@ async function send(cmd) {
     if (cmd.action === "staffing") return result.changed === true;
     if (board) $("#heading").focus({ preventScroll: true });
   } catch (error) {
+    if (cmd.action === "staffing" && error.message === "409") {
+      staffingError.textContent =
+        "La plantilla de esta planta ha cambiado. Revisa el límite y las plazas disponibles antes de volver a intentarlo.";
+      await refresh();
+      return false;
+    }
     const text =
       error.message === "409"
         ? "Hay un duplicado o han cambiado el encargo o su destino. Revisa la versión actual."

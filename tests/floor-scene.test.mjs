@@ -279,7 +279,13 @@ test("el panel solo admite al gestor y confirma la plantilla devuelta por el ser
   assert.equal(await mounts[0].onChange(next), false);
   accept = true;
   assert.equal(await mounts[0].onChange(next), true);
-  assert.deepEqual(requests[1], { action: "staffing", floor: 2, ...next });
+  for (const command of requests)
+    assert.deepEqual(command, {
+      action: "staffing",
+      floor: 2,
+      ...next,
+      expected: { agentLimit: 12, agents: 8 },
+    });
   assert.equal(mounts.length, 1);
   panel.update(boss, { ...floor, ...next, agentTeams: ["QA", "QA"] });
   assert.equal(removed, 1);
@@ -455,4 +461,67 @@ test("una respuesta perdida no deja el control por detrás de la plantilla del s
   assert.equal(await mounts[0].onChange(next), false);
   panel.update(boss, snapshot);
   assert.deepEqual(mounts.at(-1).settings, next);
+});
+
+test("cada guardado compara límite y ocupación con la última plantilla confirmada", async () => {
+  const { staffingPanel } = await import("../src/view/floor-team.mjs");
+  const boss = { ...board, manager: true };
+  let confirmed = { ...floor, agentLimit: 12, agentTeams: [] };
+  const requests = [];
+  let save,
+    current = true;
+  const panel = staffingPanel(
+    {},
+    async (command) => {
+      requests.push(command);
+      if (current)
+        confirmed = {
+          ...confirmed,
+          agentLimit: command.agentLimit,
+          agentTeams: command.agentTeams,
+        };
+      panel.update(boss, confirmed);
+      return current;
+    },
+    (_, options) => {
+      save = options.onChange;
+      return () => {};
+    },
+  );
+  panel.update(boss, confirmed);
+  assert.equal(await save({ agentLimit: 16, agentTeams: [] }), true);
+  assert.equal(
+    await save({ agentLimit: 16, agentTeams: ["Web", "Web"] }),
+    true,
+  );
+  assert.equal(
+    await save({ agentLimit: 14, agentTeams: ["Web", "Web"] }),
+    true,
+  );
+  current = false;
+  confirmed = { ...confirmed, agentLimit: 10 };
+  const stale = save;
+  assert.equal(
+    await stale({ agentLimit: 14, agentTeams: ["Web", "Web", "QA"] }),
+    false,
+  );
+  assert.equal(
+    await stale({ agentLimit: 14, agentTeams: ["Web", "Web", "QA"] }),
+    false,
+  );
+  current = true;
+  assert.equal(
+    await save({ agentLimit: 15, agentTeams: ["Web", "Web"] }),
+    true,
+  );
+  assert.deepEqual(
+    requests.map((cmd) => cmd.expected),
+    [
+      { agentLimit: 12, agents: 8 },
+      { agentLimit: 16, agents: 8 },
+      { agentLimit: 16, agents: 10 },
+      { agentLimit: 14, agents: 10 },
+      { agentLimit: 10, agents: 10 },
+    ],
+  );
 });
