@@ -193,9 +193,9 @@ export async function studio(project, labels, adapters = {}) {
     if (visitor?.card && staff.some((p) => p.id === 1))
       return [
         {
+          from: 1,
           to: 9,
           progress: visitor.card,
-          sender: { x: -7.6, z: -4.95 },
           recipient: visitor,
         },
       ];
