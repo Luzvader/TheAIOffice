@@ -111,9 +111,8 @@ export async function mountAssistant({
   const receiving = transfer
     ? transfer.isDraftLink()
     : hash.startsWith("draft=");
-  const incoming = receiving ? transfer?.receiveDraft("assistant") : null;
   let access = receiving ? null : sessionCode(hash);
-  if (!incoming && !cases.has(hash) && hash)
+  if ((!receiving || !transfer) && !cases.has(hash) && hash)
     page.history.replaceState(null, "", page.location.pathname);
   const $ = (id) => root.getElementById(id);
   const text = (id, value) => {
@@ -522,10 +521,13 @@ export async function mountAssistant({
     }
     text(id, explain(error, "STORAGE"));
   }
-  function chooseCase(id) {
+  function selectCase(id) {
     current = cases.has(id) ? id : "dev";
     $("case").value = current;
     $("guide").href = "/#" + current;
+  }
+  function chooseCase(id) {
+    selectCase(id);
     page.history.replaceState(null, "", page.location.pathname + "#" + current);
     resetContext(false);
     if (book) return refresh();
@@ -891,7 +893,9 @@ export async function mountAssistant({
     destination();
     return connect();
   });
-  chooseCase(current);
+  // Preserve the draft link and any typing while the module was loading.
+  if (receiving) selectCase($("case").value);
+  else chooseCase(current);
   destination();
   if (!transfer)
     text(
@@ -904,24 +908,48 @@ export async function mountAssistant({
   // Wait for the case before opening a notebook dialog that a case change would clear.
   $("locked").inert = true;
   text("draft-status", "Recibiendo el borrador de la oficina…");
-  const received = await incoming?.catch(() => null);
-  $("locked").inert = false;
-  if (disposed || stamp !== revision) return;
-  if (!received) {
+  const hasLocalWork = () =>
+    $("case").value !== "dev" ||
+    $("role").value !== "ceo" ||
+    !local() ||
+    $("prompt").value !== "";
+  function applyDraft(draft) {
+    if (
+      disposed ||
+      stamp !== revision ||
+      (page.location.hash && page.location.hash !== "#" + hash) ||
+      hasLocalWork()
+    )
+      return false;
+
+    chooseCase(draft.caseId);
+    $("prompt").value = draft.prompt;
+    changed();
     text(
       "draft-status",
-      "No se pudo recibir el borrador. Vuelve a intentarlo desde la oficina.",
+      "Borrador recibido. Puedes editarlo sin enviarlo a un modelo. Para guardarlo, abre o crea un cuaderno y pulsa «Guardar encargo».",
     );
-    return;
+    const applied = revision;
+    $("prompt").focus();
+    return (
+      !disposed &&
+      applied === revision &&
+      $("case").value === draft.caseId &&
+      $("prompt").value === draft.prompt.replace(/\r\n?/g, "\n")
+    );
   }
-  chooseCase(received.caseId);
-  $("prompt").value = received.prompt;
-  changed();
-  text(
-    "draft-status",
-    "Borrador recibido. Puedes editarlo sin enviarlo a un modelo. Para guardarlo, abre o crea un cuaderno y pulsa «Guardar encargo».",
-  );
-  $("prompt").focus();
+  const received = await transfer
+    ?.receiveDraft("assistant", applyDraft)
+    .catch(() => null);
+  $("locked").inert = false;
+  if (!received && !disposed && stamp === revision) {
+    text(
+      "draft-status",
+      hasLocalWork()
+        ? "Se han conservado tus cambios. El borrador de la oficina no se aplicó."
+        : "No se pudo recibir el borrador. Vuelve a intentarlo desde la oficina.",
+    );
+  }
 }
 
 if (typeof document !== "undefined") void mountAssistant();

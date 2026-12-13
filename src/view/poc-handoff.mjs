@@ -47,8 +47,11 @@ function copyDraft(value) {
 function exchange(page, id, destination, start, onMessage) {
   return new Promise((resolve, reject) => {
     const channel = new page.BroadcastChannel("poc-draft-" + id);
-    let timer;
+    let timer,
+      closed = false;
     function finish(value) {
+      if (closed) return;
+      closed = true;
       page.clearTimeout(timer);
       page.removeEventListener("pagehide", fail);
       channel.onmessage = channel.onmessageerror = null;
@@ -57,13 +60,16 @@ function exchange(page, id, destination, start, onMessage) {
       else reject(new Error("DRAFT_UNAVAILABLE"));
     }
     const fail = () => finish(null);
-    const post = (message) => channel.postMessage({ ...message, destination });
+    const post = (message) => {
+      if (!closed) channel.postMessage({ ...message, destination });
+    };
     try {
       page.addEventListener("pagehide", fail);
       timer = page.setTimeout(fail, 5000);
       channel.onmessageerror = fail;
       channel.onmessage = ({ origin, data }) => {
         if (
+          closed ||
           origin !== page.location.origin ||
           data?.destination !== destination
         )
@@ -125,7 +131,7 @@ export function isDraftLink() {
   return globalThis.window?.location.hash.startsWith(prefix) ?? false;
 }
 
-export async function receiveDraft(destination) {
+export async function receiveDraft(destination, apply) {
   if (!isDraftLink()) return null;
   const page = window;
   const { pathname, search, hash } = page.location;
@@ -133,16 +139,25 @@ export async function receiveDraft(destination) {
   const id = hash.slice(prefix.length);
   if (!validId(id) || paths.get(destination) !== pathname)
     throw new Error("INVALID_DRAFT_LINK");
+  if (typeof apply !== "function") throw new Error("DRAFT_UNAVAILABLE");
   const receiver = nonce(page);
+  let consumed = false;
   return exchange(
     page,
     id,
     destination,
     (post) => post({ type: "ready", receiver }),
     (message, post, finish) => {
-      if (message.type !== "draft" || message.receiver !== receiver) return;
+      if (consumed || message.type !== "draft" || message.receiver !== receiver)
+        return;
       const draft = copyDraft(message.draft);
       if (!draft || !validId(message.receipt)) return finish(null);
+      // Claim this delivery before calling application code, even if it re-enters.
+      consumed = true;
+      const applied = apply({ ...draft });
+      // Async results cannot confirm a delivery, even if they later resolve to true.
+      if (applied instanceof Promise) void applied.catch(() => {});
+      if (applied !== true) return finish(null);
       post({ type: "ack", receiver, receipt: message.receipt });
       finish(draft);
     },
