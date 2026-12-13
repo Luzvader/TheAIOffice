@@ -76,7 +76,10 @@ async function setup({
   const { mountAssistant } = await import("../src/view/assistant.mjs");
   const html = await source("assistant.html");
   const els = new Map(
-    Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, element()]),
+    Array.from(html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*>/g), ([tag, id]) => [
+      id,
+      { ...element(), hidden: /\shidden\b/.test(tag) },
+    ]),
   );
   const get = (id) => {
     assert.ok(els.has(id), id);
@@ -171,6 +174,41 @@ test("la guía enlaza al caso actual, sin cargar la memoria, y el asistente enla
   );
 });
 
+test("oculta el formulario y la vuelta a la oficina hasta preparar el primer envío", async () => {
+  const html = await source("assistant.html");
+  const main = html.match(/<main\b[^>]*>[\s\S]*?<\/main>/)[0];
+  assert.match(main, /^<main\b[^>]*\shidden\b[^>]*>/);
+  assert.match(main, /id="request-form"[\s\S]*id="send"/);
+  assert.match(html, /id="loading" role="status">[^<]+</);
+  let first;
+  const { get, calls } = await setup({
+    hash: "#web",
+    transfer: await import("../src/view/poc-handoff.mjs"),
+    beforeMount({ get }) {
+      assert.equal(get("guide").hidden, true);
+      assert.equal(get("loading").hidden, false);
+    },
+    duringMount({ get }) {
+      // The config request has not resolved yet.
+      assert.equal(get("loading").hidden, true);
+      assert.equal(get("assistant").hidden, false);
+      assert.equal(get("guide").hidden, false);
+      assert.equal(get("guide").href, "/#web");
+      assert.equal(get("case").value, "web");
+      assert.equal(get("send").disabled, false);
+      get("example").click();
+      first = get("request-form").onsubmit({ preventDefault() {} });
+    },
+  });
+  await first;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, "/assistant/config");
+  assert.equal(calls[1].url, "/assistant/run");
+  assert.equal(calls[1].body.caseId, "web");
+  assert.match(calls[1].body.prompt, /panadería/);
+  assert.equal(get("answer").textContent, success.text);
+});
+
 test("siete casos con ejemplos distintos y ejecución local sin credenciales ni historial", async () => {
   const { get, change, calls, click, submit } = await setup({ hash: "#soc" });
   assert.equal(get("case").value, "soc");
@@ -209,6 +247,30 @@ test("siete casos con ejemplos distintos y ejecución local sin credenciales ni 
   );
   assert.equal(get("answer").textContent, success.text);
   assert.match(get("usage").textContent, /7.*12/);
+});
+
+test("retira el permiso antes de esperar al módulo opcional y respeta un enlace posterior", async () => {
+  for (const next of ["", "#web", "#access=" + nextAccess]) {
+    const { get, calls, page } = await setup({
+      hash: "#access=" + firstAccess,
+      duringMount({ get, page }) {
+        assert.equal(page.location.hash, "");
+        assert.equal(get("assistant").hidden, true);
+        assert.equal(get("guide").hidden, true);
+        page.location.hash = next;
+      },
+    });
+    const target = next === "#web" ? "#web" : "#dev";
+    assert.equal(page.location.hash, target);
+    assert.equal(get("guide").hidden, false);
+    assert.equal(get("guide").href, "/" + target);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "/assistant/config");
+    assert.equal(
+      new Headers(calls[0].options.headers).get("X-Office-Session"),
+      next === "#web" ? null : next ? nextAccess : firstAccess,
+    );
+  }
 });
 
 test("el acceso se retira antes de consultar y cada envío usa una sola autorización", async () => {
@@ -791,6 +853,84 @@ test("la confirmación revalida sin duplicados y no expone identificadores del c
   assert.equal(get("answer").textContent, success.text);
 });
 
+const mixedLinks = [
+  "#access=" + nextAccess + "&draft=example",
+  "#draft=example&access=" + nextAccess,
+  "#%61ccess=" + nextAccess + "&dr%61ft=example",
+  "#%64raft=example&acc%65ss=" + nextAccess,
+  "#web&draft&access=" + nextAccess,
+];
+
+test("al arrancar descarta los enlaces mixtos sin consultar ni activar perfiles", async () => {
+  for (const hash of mixedLinks) {
+    const { get, page, calls, click, submit, events } = await setup({
+      hash,
+      connection: profile,
+      duringMount({ page }) {
+        assert.equal(page.location.hash, "");
+      },
+    });
+    assert.equal(calls.length, 0);
+    assert.equal(get("provider").children.length, 0);
+    assert.match(get("draft-status").textContent, /no se pudo/i);
+    page.location.hash = "#web";
+    await events.hashchange();
+    click("example");
+    await submit("request-form");
+    assert.equal(calls[0].body.caseId, "web");
+    assert.equal(calls[0].body.provider, "builtin");
+    assert.equal(
+      new Headers(calls[0].options.headers).has("X-Office-Session"),
+      false,
+    );
+  }
+});
+
+test("al navegar un enlace mixto retira la conexión anterior y permite volver a entrar", async () => {
+  const { get, page, events, calls, change } = await setup({
+    connection: profile,
+  });
+  for (const hash of mixedLinks) {
+    await change("provider", profile.id);
+    const count = calls.length;
+    page.location.hash = hash;
+    await events.hashchange();
+    assert.equal(page.location.hash, "");
+    assert.equal(calls.length, count);
+    assert.equal(get("provider").value, "builtin");
+    assert.deepEqual(
+      get("provider").children.map((option) => option.value),
+      ["builtin"],
+    );
+    assert.match(get("draft-status").textContent, /no se pudo/i);
+    page.location.hash = "#%61ccess=" + firstAccess;
+    await events.hashchange();
+    assert.equal(
+      new Headers(calls.at(-1).options.headers).get("X-Office-Session"),
+      firstAccess,
+    );
+    assert.equal(get("provider").children.at(-1).value, profile.id);
+    page.location.hash = "#web";
+    await events.hashchange();
+    assert.equal(get("guide").href, "/#web");
+  }
+});
+
+test("una configuración pendiente no reactiva el perfil tras rechazar un enlace mixto", async () => {
+  const { get, calls } = await setup({
+    connection: profile,
+    transfer: null,
+    duringMount({ page, events }) {
+      page.location.hash = mixedLinks[1];
+      events.hashchange();
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].options.signal.aborted);
+  assert.equal(get("provider").children.length, 1);
+  assert.equal(get("provider").children[0].value, "builtin");
+});
+
 test("un fragmento mal formado no impide usar el planificador ni se usa como cabecera", async () => {
   const { calls, page, events, get, click, submit } = await setup({
     hash: "#access=mal%0Aformado",
@@ -1339,6 +1479,8 @@ test("si falta el módulo de transferencia, el asistente sigue disponible y los 
       hash,
       transfer: null,
     });
+    assert.equal(get("assistant").hidden, false);
+    assert.equal(get("guide").hidden, false);
     assert.doesNotMatch(page.location.hash, /access|draft/);
     if (hash.startsWith("#draft")) {
       assert.deepEqual(calls, []);
@@ -1355,6 +1497,53 @@ test("si falta el módulo de transferencia, el asistente sigue disponible y los 
     assert.match(get("draft-help").textContent, /no está disponible/i);
     await submit("request-form");
     assert.equal(get("answer").textContent, success.text);
+  }
+});
+
+test("la vuelta espera al borrador, al fallo o a la elección manual del caso", async () => {
+  for (const action of ["receive", "fail", "edit", "choose"]) {
+    const incoming = Promise.withResolvers();
+    const draft = { caseId: "web", prompt: "Encargo recibido" };
+    let deliver;
+    const { get, calls } = await setup({
+      hash: "#draft=example",
+      transfer: {
+        isDraftLink: () => true,
+        receiveDraft(_, apply) {
+          deliver = apply;
+          return incoming.promise;
+        },
+      },
+      duringMount({ get }) {
+        assert.equal(get("assistant").hidden, false);
+        assert.equal(get("guide").hidden, true);
+        if (action === "fail") return incoming.reject(new Error("TIMEOUT"));
+        if (action === "choose") {
+          get("case").value = "soc";
+          get("case").onchange();
+          assert.equal(get("guide").hidden, false);
+          assert.equal(get("guide").href, "/#soc");
+        }
+        if (action === "edit") {
+          get("prompt").value = "Texto propio";
+          get("prompt").oninput();
+          assert.equal(get("guide").hidden, true);
+        }
+        const applied = deliver(draft);
+        assert.equal(applied, action === "receive");
+        if (applied) {
+          assert.equal(get("guide").hidden, false);
+          assert.equal(get("guide").href, "/#web");
+        }
+        incoming.resolve(applied ? draft : null);
+      },
+    });
+    const id =
+      action === "receive" ? "web" : action === "choose" ? "soc" : "dev";
+    assert.equal(get("guide").hidden, false);
+    assert.equal(get("guide").href, "/#" + id);
+    if (action === "edit") assert.equal(get("prompt").value, "Texto propio");
+    assert.deepEqual(calls, []);
   }
 });
 
@@ -1447,6 +1636,7 @@ test("rechaza sin sustituir el trabajo si el texto o el contexto han cambiado an
         if (action === "beforeRole") get("role").value = "auditor";
       },
       duringMount({ get, page, events }) {
+        assert.equal(get("assistant").hidden, false);
         assert.equal(typeof deliver, "function");
         page.history.replaceState(null, "", "/asistente");
         if (["edit", "silent", "clear"].includes(action)) {
