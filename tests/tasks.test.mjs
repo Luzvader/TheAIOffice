@@ -44,6 +44,31 @@ function setup(options = {}) {
   return { run, members, send, last, start };
 }
 
+test("dos oficinas con los mismos puestos tienen límites independientes de los intentos y eventos", () => {
+  function office(projectId, agentLimit) {
+    return setup({
+      policy: { ...policy, projectId, agentLimit },
+      proposal: { ...proposal, projectId },
+      resolveSession: (userId) => ({
+        userId,
+        projectId,
+        workspaceId: policy.workspaceId,
+      }),
+    });
+  }
+  const first = office("portal", 5);
+  const initial = first.run.scene("leo");
+  assert.throws(() => office("web", 4), /AGENT_LIMIT/);
+  const second = office("web", 6);
+  assert.deepEqual(second.run.scene("leo"), initial);
+  const attempt = first.start("plan");
+  first.send("plan", "fail", attempt);
+  first.start("plan", "retry");
+  assert.ok(first.run.history("ines").length > initial.length);
+  assert.equal(first.run.scene("ines").length, 5);
+  assert.deepEqual(second.run.scene("leo"), initial);
+});
+
 test("un plan válido abre borradores con autor, versión y correlación únicos por ejecución", () => {
   const { run } = setup();
   const events = run.history("leo");

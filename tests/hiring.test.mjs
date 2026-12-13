@@ -189,6 +189,7 @@ test("RRHH necesita saldo del CEO, un puesto libre y un modelo local compatible"
   policy.models[0].efforts = ["medium"];
   assert.throws(simulate, /NO_MODEL/);
   policy.models[0].efforts.push("low");
+  policy.agentLimit = 100;
   proposal.tasks[0].limit += 95;
   for (let i = 0; i < 95; i++) {
     proposal.tasks.push({
@@ -198,7 +199,7 @@ test("RRHH necesita saldo del CEO, un puesto libre y un modelo local compatible"
       limit: 1,
     });
   }
-  assert.throws(simulate, /INVALID_PLAN/);
+  assert.throws(simulate, /AGENT_LIMIT/);
 });
 
 test("una líder pide refuerzo al CEO para su equipo incluso antes de crear puestos", () => {
@@ -345,6 +346,148 @@ function approveHire(send, id) {
   send(id, "submit", { ...attempt, evidenceId: "trial-" + id });
   send(id, "accept", {}, "leo");
 }
+
+test("un lote de RRHH necesita un solo puesto aunque incorpore varios recursos", () => {
+  const { policy, staffing, leader, simulate } = fixture();
+  leader.requires = [
+    { capability: "layout" },
+    { capability: "contrast" },
+    { capability: "preview" },
+  ];
+  policy.agentLimit = 6;
+  const full = simulate();
+  assert.equal(full.assignments.length, 6);
+  assert.equal(full.hires.length, 3);
+  assert.equal(full.scene.filter((s) => s.role === "hr").length, 1);
+  policy.agentLimit = 5;
+  delete staffing.tokensPerHire;
+  assert.throws(simulate, /AGENT_LIMIT/);
+  staffing.inventory.installed = ["designer", "access", "reader"];
+  assert.deepEqual(simulate().hires, []);
+  assert.equal(simulate().reservedTokens, 8500);
+});
+
+for (const [message, invalid] of [
+  ["LOCAL_ONLY", { localOnly: false }],
+  ["PERMISSION", { permissions: ["read", "review"] }],
+  ["HIERARCHY", { parentId: "plan" }],
+  ["DUPLICATE", { id: "ux" }],
+]) {
+  test(`en una oficina llena el catálogo no cambia el error ${message}`, () => {
+    for (const requester of ["design", "leader"]) {
+      const f = fixture();
+      f.policy.agentLimit = 5;
+      Object.assign(f.design, invalid);
+      f[requester].requires = [{ capability: "layout", kind: "agent" }];
+
+      // La petición también puede preceder al puesto que invalida el plan.
+      const designer = f.staffing.catalog[0];
+      f.staffing.catalog = [];
+      assert.throws(f.simulate, { message });
+      f.staffing.catalog = [designer];
+      assert.throws(f.simulate, { message });
+      f.staffing.inventory.installed = [designer.id];
+      assert.throws(f.simulate, { message });
+    }
+  });
+}
+
+test("la falta de plaza para RRHH se detecta incluso antes del presupuesto inicial", () => {
+  const { policy, staffing, design, simulate } = fixture();
+  policy.agentLimit = 5;
+  policy.tokenLimit = 1;
+  design.requires = [{ capability: "layout" }];
+  assert.throws(simulate, /AGENT_LIMIT/);
+  staffing.inventory.installed = ["designer"];
+  assert.throws(simulate, /BUDGET/);
+});
+
+test("cancelar un lote conserva su escritorio y no libera otra plaza", () => {
+  const f = fixture();
+  f.policy.agentLimit = 6;
+  f.design.requires = [{ capability: "layout" }];
+  const run = f.run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  send("hr", "cancel");
+  const scene = run.scene("ines");
+  assert.throws(
+    () => send("plan", "request-hire", request(ceo, "preview")),
+    /AGENT_LIMIT/,
+  );
+  assert.deepEqual(run.scene("ines"), scene);
+  assert.equal(scene[1].state, "cancelled");
+  assert.equal(run.staffing("ines").reservedTokens, 8650);
+});
+
+test("sin plazas la líder conserva el intento y puede usar una skill instalada", () => {
+  const f = fixture();
+  f.policy.agentLimit = 5;
+  f.staffing.inventory.installed.push("access");
+  f.staffing.tokensPerHire = 501;
+  const run = f.run();
+  f.policy.agentLimit = 100;
+  const send = commands(run);
+  send("plan", "plan");
+  const attempt = startWork(send, "ux");
+  const snapshot = () => [
+    run.history("ines"),
+    run.scene("ines"),
+    run.staffing("ines"),
+    run.inventory("ines"),
+  ];
+  const before = snapshot();
+  const ask = (capability) =>
+    send("ux", "request-hire", {
+      ...request(attempt, capability),
+      commandId: "resource",
+    });
+  assert.throws(() => ask("preview"), /AGENT_LIMIT/);
+  assert.deepEqual(snapshot(), before);
+  const receipt = ask("contrast");
+  assert.equal(receipt.length, 1);
+  assert.equal(receipt[0].attemptId, attempt.attemptId);
+  assert.equal(run.staffing("ines").reservedTokens, 8500);
+  assert.equal(
+    send("ux", "submit", { ...attempt, evidenceId: "ok" })[0].state,
+    "review",
+  );
+});
+
+test("el CEO reserva la plaza doce en curso y comparte la solicitud sin crear la trece", () => {
+  const f = fixture();
+  const tasks = f.proposal.tasks;
+  while (tasks.length < 11)
+    tasks.push({
+      ...tasks[4],
+      id: "audit-" + tasks.length,
+      tokens: 1,
+      limit: 1,
+    });
+  const run = f.run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  const ux = startWork(send, "ux");
+  const [, hr] = send("plan", "request-hire", request(ceo, "layout"));
+  assert.equal(hr.desk, 12);
+  assert.equal(send("ux", "request-hire", request(ux, "layout")).length, 1);
+  const before = run.staffing("ines");
+  const history = run.history("ines");
+  assert.throws(
+    () => send("plan", "request-hire", request(ceo, "preview")),
+    /AGENT_LIMIT/,
+  );
+  assert.deepEqual(run.history("ines"), history);
+  assert.deepEqual(run.staffing("ines"), before);
+  approveHire(send, hr.taskId);
+  assert.equal(send("plan", "request-hire", request(ceo, "layout")).length, 1);
+  assert.throws(
+    () => send("ux", "request-hire", request(ux, "preview")),
+    /AGENT_LIMIT/,
+  );
+  assert.equal(run.scene("leo").length, 12);
+  assert.deepEqual(run.inventory("ines").installed, ["designer"]);
+});
 
 test("el CEO contrata en plena ejecución sin reiniciar intentos ni renumerar puestos", () => {
   const run = fixture().run();
