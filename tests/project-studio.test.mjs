@@ -215,7 +215,7 @@ test("solo el inventario exacto de módulos de vista está disponible para el se
     assert.equal(studioAsset(path), undefined);
 });
 
-async function openEditor(t) {
+async function openEditor(t, location = {}) {
   const { projectUI } = await import("../src/view/project-ui.mjs");
   const plan = make();
   class Element {
@@ -248,9 +248,10 @@ async function openEditor(t) {
     offline = false;
   const csrf = "c".repeat(43);
   const globals = {
-    window: { addEventListener() {} },
-    document: { getElementById: get },
-    location: { protocol: "https:", hash: "" },
+    window: new EventTarget(),
+    document: Object.assign(new EventTarget(), { getElementById: get }),
+    history: { replaceState() {} },
+    location: { protocol: "https:", hash: "", ...location },
     Option: class {
       constructor(text, value) {
         this.textContent = text;
@@ -411,12 +412,160 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
   assert.equal(get("txt-names").textContent, "");
   assert.equal(editor.logout, csrf);
   assert.match(get("gate-feedback").textContent, /Sesión cerrada/);
+  assert.equal(get("gate-project").value, "");
+  get("gate-project").value = "web";
   submit();
   await new Promise((resolve) => setImmediate(resolve));
   editor.disconnect();
   await get("leave-project").onclick();
   assert.equal(editor.scene, null);
   assert.match(get("gate-feedback").textContent, /No se pudo confirmar/);
+});
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+function visibility(hidden) {
+  document.hidden = hidden;
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+test("el fragmento abre el proyecto, la demo local conserva su selección y HTTPS la borra al salir", async (t) => {
+  await t.test("enlace inicial", async (t) => {
+    const { get, plan } = await openEditor(t, { hash: "#project=web" });
+    await flush();
+    assert.equal(get("project-gate").open, false);
+    assert.equal(get("project-name").textContent, plan.name);
+    await get("leave-project").onclick();
+    assert.equal(get("gate-project").value, "");
+  });
+  await t.test("ejemplo local", async (t) => {
+    const editor = await openEditor(t, {
+      protocol: "http:",
+      hostname: "127.0.0.1",
+    });
+    const { get, submit } = editor;
+    assert.equal(get("gate-project").value, "portal");
+    get("gate-project").value = "web";
+    submit();
+    await flush();
+    visibility(true);
+    assert.deepEqual(editor.scene, editor.plan);
+    visibility(false);
+    get("switch-project").onclick();
+    assert.equal(get("gate-project").value, "web");
+  });
+});
+
+test("el regreso a HTTPS espera acceso vigente, descarta respuestas antiguas y conserva el borrador", async (t) => {
+  const timers = new Set();
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    timers.add(fn);
+    return fn;
+  });
+  t.mock.method(globalThis, "clearTimeout", (fn) => timers.delete(fn));
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  const original = globalThis.fetch;
+  const checks = [];
+  let token = editor.csrf;
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path === "/session") return Response.json({ csrf: token });
+    if (path.endsWith("/access")) {
+      const check = Promise.withResolvers();
+      checks.push({ ...check, signal: options.signal });
+      return check.promise;
+    }
+    return original(path, options);
+  });
+  const allow = (index) =>
+    checks[index].resolve(Response.json({ canEdit: true }));
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  allow(0);
+  await flush();
+  const name = get("agent-name");
+  name.value = "Luciana";
+  name.oninput();
+  get("preview-edit").onclick();
+  assert.equal(timers.size, 1);
+  visibility(true);
+  assert.equal(get("studio").hidden, true);
+  assert.equal(editor.scene, null);
+  assert.equal(timers.size, 0);
+  visibility(false);
+  visibility(false);
+  await flush();
+  assert.equal(checks.length, 2);
+  assert.equal(get("studio").hidden, true);
+  visibility(true);
+  visibility(false);
+  await flush();
+  assert.ok(checks[1].signal.aborted);
+  allow(1);
+  await flush();
+  assert.equal(get("studio").hidden, true);
+  assert.equal(timers.size, 0);
+  allow(2);
+  await flush();
+  assert.equal(get("studio").hidden, false);
+  assert.equal(editor.scene.agents[0].name, "Luciana");
+  assert.equal(name.value, "Luciana");
+  assert.equal(timers.size, 1);
+  visibility(true);
+  visibility(false);
+  await flush();
+  token = "b".repeat(43);
+  allow(3);
+  await flush();
+  assert.equal(get("project-gate").open, true);
+  assert.equal(get("gate-project").value, "");
+  assert.equal(name.value, "");
+  assert.equal(editor.scene, null);
+  assert.equal(timers.size, 0);
+});
+
+test("perder el permiso en segundo plano borra el borrador y no vuelve a pintar la oficina", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  get("agent-name").value = "Sin guardar";
+  get("agent-name").oninput();
+  visibility(true);
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (path, options) =>
+    path.endsWith("/access")
+      ? Response.json({ canEdit: false })
+      : original(path, options),
+  );
+  visibility(false);
+  await flush();
+  assert.equal(get("project-gate").open, true);
+  assert.equal(get("gate-project").value, "");
+  assert.equal(get("agent-name").value, "");
+  assert.equal(editor.scene, null);
+});
+
+test("un acceso pendiente no abre la oficina desde una pestaña oculta", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  const late = Promise.withResolvers();
+  let login;
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    login = options.signal;
+    return late.promise;
+  });
+  get("gate-project").value = "web";
+  get("gate-code").value = "ejemplo";
+  submit();
+  visibility(true);
+  late.resolve(Response.json({ csrf: editor.csrf }));
+  await flush();
+  assert.ok(login.aborted);
+  assert.equal(get("gate-project").value, "");
+  assert.equal(get("project-gate").open, true);
+  assert.equal(editor.scene, null);
 });
 
 test("cualquier cambio del permiso obliga a reabrir el proyecto sin conservar el borrador", async () => {

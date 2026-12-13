@@ -649,13 +649,20 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   assert.equal(get("profile-editor").hidden, true);
   assert.equal(get("members").children.length, 5);
   assert.equal(get("rooms").children.length, 7);
+  const beforeHide = source();
   changes.length = 0;
   document.hidden = true;
   document.dispatchEvent(new Event("visibilitychange"));
   const resetOnHide = changes.some((state) => !state.active && state.reset);
+  assert.ok(beforeHide.closed);
+  assert.equal(get("members").children.length, 0);
   document.hidden = false;
   document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(get("studio").hidden, true);
+  assert.ok(changes.every((state) => !state.active));
+  await new Promise((resolve) => setImmediate(resolve));
   const first = source();
+  assert.notEqual(first, beforeHide);
   const emit = (channel, state) =>
     channel.onmessage({
       data: JSON.stringify(
@@ -688,6 +695,7 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   get("members").children[2].onclick();
   source().onerror();
   assert.ok(resetOnHide);
+  assert.equal(get("gate-project").value, "");
   assert.equal(get("project-gate").open, true);
   assert.equal(get("members").children.length, 0);
   assert.equal(get("choose-task").children.length, 0);
