@@ -222,11 +222,28 @@ export function createOfficePlan(
     };
   });
   // Las ampliaciones no consumen la secuencia de la semilla del plano base.
+  // Reservar los nombres personalizados de toda la ampliación con la misma
+  // comparación que el editor. El sufijo no ocupa el nombre de otro puesto.
+  const nameKey = (name: string) =>
+    name
+      .normalize("NFC")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .normalize("NFKC")
+      .toLocaleLowerCase("es");
+  const reserved = new Set(base.map((agent) => nameKey(agent.name)));
+  for (const { name } of custom.values()) if (name) reserved.add(nameKey(name));
+
   const seen = new Set<string>();
   const annex = staffing.agentTeams.map((team, i) => {
     const desk = positions.length + 1 + i;
     const leader = !seen.has(team);
     seen.add(team);
+    const preferred = "Agente " + desk;
+    let fallback = preferred;
+    for (let n = 2; reserved.has(nameKey(fallback)); n++) {
+      fallback = preferred + " (" + n + ")";
+    }
     return {
       desk,
       role: leader ? ("leader" as const) : ("specialist" as const),
@@ -234,7 +251,7 @@ export function createOfficePlan(
       roomId: "annex" as const,
       x: 4 + 8 * (i % 4),
       y: height + 4 + 8 * Math.floor(i / 4),
-      ...profile(desk, "Agente " + desk, hash("look-" + desk)[0]! % 8),
+      ...profile(desk, fallback, hash("look-" + desk)[0]! % 8),
     };
   });
   const theme =
