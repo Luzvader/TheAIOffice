@@ -73,6 +73,7 @@ const files = new Map([
 ]);
 for (const path of [
   "/site.mjs",
+  "/site-model.mjs",
   "/expansion.mjs",
   "/staffing.mjs",
   "/staffing-ui.mjs",

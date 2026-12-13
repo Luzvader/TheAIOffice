@@ -13,6 +13,7 @@ for (const name of [
   "score.mjs",
   "sounds.mjs",
   "site.mjs",
+  "site-model.mjs",
   "expansion.mjs",
   "staffing.mjs",
   "staffing-ui.mjs",
