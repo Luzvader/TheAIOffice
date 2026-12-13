@@ -90,13 +90,28 @@ const wholeNumber = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/;
 const numberToken = String.raw`[+\-−]?\d(?:[\d.,]*\d)?(?:[eE][+\-]?\d+)?(?:[ \t\u00a0\u202f]+\d(?:[\d.,]*\d)?)*`;
 const afterValue = new RegExp(
   String.raw`^\s*(?:(?:sera|es|son|de(?: hasta)?|hasta|por|total de|asciende a)\s+|[:=]\s*)?(${numberToken})(?!\w)`,
+  "d",
 );
 const beforeValue = new RegExp(
   String.raw`(?<![\w.,+−-])(${numberToken})(?:\s*(?:€|euros?))?(?:\s+(?:en|de))?\s+$`,
+  "d",
 );
-const difference = /^\s*(?:€|euros?)?\s*(?:o|a|\/|–|-)\s*[+\-−]?\d/;
-const invalidSuffix = /^\s*(?:[.,][.,\d]|[$%]|usd\b|dolares\b)/;
+const currency = /^\s*(?:€|euros?\b)/;
+const alternative = /^\s*(?:o\b|u\b|\/)/;
+const rangeEnd = /^\s*(?:a\b|[–-])\s*[+\-−]?\d/;
+const invalidSuffix = /^\s*(?:[.,][.,\d]|[€$%]|usd\b|dolares\b)/;
+const precedingNegation = /\b(?:no|nunca|jamas|sin)\b(?:\s+\p{L}+){0,6}\s*$/u;
 const maxMoney = 1_000_000;
+
+function invalidAmountTail(tail) {
+  const remaining = tail.replace(currency, "");
+  return (
+    alternative.test(remaining) ||
+    rangeEnd.test(remaining) ||
+    invalidSuffix.test(remaining) ||
+    /^\s*en (?:vez|lugar) de\b/.test(remaining)
+  );
+}
 
 function readInteger(literal, minimum, maximum) {
   if (!wholeNumber.test(literal)) return null;
@@ -104,50 +119,102 @@ function readInteger(literal, minimum, maximum) {
   return value >= minimum && value <= maximum ? value : null;
 }
 
-function readAmount(prompt, label, { minimum = 0, maximum = maxMoney } = {}) {
+function recordAmount(match, offset, used) {
+  const [start, end] = match.indices[1];
+  used.push([start + offset, end + offset]);
+}
+
+function hasUnassignedDigits(prompt, used, annotations) {
+  const text = annotations
+    ? prompt.replace(annotations, (annotation) => " ".repeat(annotation.length))
+    : prompt;
+  // Every remaining digit belongs to exactly one recognized amount.
+  for (const { index } of text.matchAll(/\p{Decimal_Number}/gu)) {
+    if (
+      used.filter(([start, end]) => start <= index && index < end).length !== 1
+    )
+      return true;
+  }
+  return false;
+}
+
+function readAmount(
+  prompt,
+  label,
+  used,
+  { minimum = 0, maximum = maxMoney } = {},
+) {
   const values = [];
   let mentioned = false;
   for (const match of prompt.matchAll(new RegExp(label, "g"))) {
     mentioned = true;
     const before = prompt.slice(0, match.index);
-    const after = prompt.slice(match.index + match[0].length);
+    const labelEnd = match.index + match[0].length;
+    const after = prompt.slice(labelEnd);
     const following = after.match(afterValue);
     if (following) {
-      const tail = after.slice(following[0].length);
-      values.push(
-        difference.test(tail) || invalidSuffix.test(tail) ? null : following[1],
-      );
+      if (
+        precedingNegation.test(before) ||
+        invalidAmountTail(after.slice(following[0].length))
+      ) {
+        return { invalid: true };
+      }
+      recordAmount(following, labelEnd, used);
+      values.push(following[1]);
       continue;
     }
     const preceding = before.match(beforeValue);
     if (preceding) {
-      const prefix = before.slice(0, preceding.index);
-      const ambiguousBefore = /\d\s*(?:€|euros?)?\s*(?:o|a|\/|–|-)\s*$/.test(
-        prefix,
-      );
-      values.push(ambiguousBefore ? null : preceding[1]);
+      if (precedingNegation.test(before.slice(0, preceding.index)))
+        return { invalid: true };
+      recordAmount(preceding, 0, used);
+      values.push(preceding[1]);
     } else if (/^\s*[:=]/.test(after)) {
-      values.push(null);
+      return { invalid: true };
     }
   }
 
   if (values.length === 0)
     return mentioned ? { invalid: true } : { value: undefined };
-  if (values.length > 1 || values[0] === null) return { invalid: true };
+  if (values.length > 1) return { invalid: true };
   const value = readInteger(values[0], minimum, maximum);
   return value === null ? { invalid: true } : { value };
 }
 
-function extractFields(prompt, fields) {
+function extractFields(prompt, used, fields) {
   const values = {};
   for (const [name, label, message, options] of fields) {
-    const result = readAmount(prompt, label, options);
+    const result = readAmount(prompt, label, used, options);
     if (result.invalid || (result.value === undefined && options?.required)) {
       return { error: message };
     }
     values[name] = result.value;
   }
   return values;
+}
+
+function readChoice(prompt, options, unresolved) {
+  const choices = new Set();
+  let remainder = prompt;
+  let invalid = false;
+  for (const [choice, pattern] of options) {
+    remainder = remainder.replace(pattern, (match, offset, source) => {
+      const prefix = source.slice(0, offset);
+      const suffix = source.slice(offset + match.length);
+      if (
+        precedingNegation.test(prefix) ||
+        /(?:\b(?:o|u)\b|\/)\s*$/.test(prefix) ||
+        alternative.test(suffix)
+      ) {
+        invalid = true;
+      }
+      choices.add(choice);
+      return " ".repeat(match.length);
+    });
+  }
+  if (invalid || choices.size > 1 || unresolved.test(remainder))
+    return { invalid: true };
+  return { choice: choices.values().next().value };
 }
 
 function number(value) {
@@ -181,29 +248,51 @@ function result(id, summary, outcome, steps, status = "done") {
 
 function development(prompt) {
   const email = String.raw`correo(?: electronico)?`;
-  const optional = new RegExp(
-    String.raw`\b(?:${email}\s+(?:(?:sera|es|sea)\s+)?(?:no\s+(?:es\s+)?obligatorio|opcional|facultativo)|(?:opcional|sin exigir el)\s+${email})\b`,
+  const choice = readChoice(
+    prompt,
+    [
+      [
+        "optional",
+        new RegExp(
+          String.raw`\bno\s+(?:(?:es|sera|sea)\s+(?:obligatorio|requerido)|(?:se\s+)?(?:requiere|exige|pide))\s+(?:el\s+)?${email}\b`,
+          "g",
+        ),
+      ],
+      [
+        "optional",
+        new RegExp(
+          String.raw`\b${email}\s+no\s+(?:(?:(?:es|sera|sea)\s+)?(?:obligatorio|requerido|necesario)|(?:se\s+)?(?:requiere|exige))\b`,
+          "g",
+        ),
+      ],
+      [
+        "optional",
+        new RegExp(
+          String.raw`\b(?:${email}\s+(?:(?:sera|es|sea)\s+)?(?:opcional|facultativo)|(?:opcional|sin exigir el)\s+${email})\b`,
+          "g",
+        ),
+      ],
+      [
+        "required",
+        new RegExp(
+          String.raw`\b(?:${email}\s+(?:(?:sera|es|sea)\s+)?(?:obligatorio|requerido)|(?:exige|pide|requiere|obligatorio)\s+(?:el\s+)?${email})\b`,
+          "g",
+        ),
+      ],
+    ],
+    /\b(?:obligatorio|requerido|opcional|facultativo)\b/,
   );
-  const mandatory = new RegExp(
-    String.raw`\b(?:${email}\s+(?:(?:sera|es|sea)\s+)?(?:obligatorio|requerido)|(?:exige|pide|requiere|obligatorio)\s+(?:el\s+)?${email})\b`,
-  );
-  const isOptional = optional.test(prompt);
-  const isMandatory = mandatory.test(prompt.replace(optional, ""));
   const legacy =
     /\b(?:falta|sin) el correo\b/.test(prompt) &&
     /conserva(?:r)? el nombre/.test(prompt) &&
     /(?:aviso|avisar)/.test(prompt);
-  const alternatives =
-    /\b(?:obligatorio|requerido|opcional|facultativo)\s*(?:o|u|\/)\s*(?:obligatorio|requerido|opcional|facultativo)\b/.test(
-      prompt,
-    );
-  if (alternatives || (isOptional === isMandatory && (isOptional || !legacy))) {
+  if (choice.invalid || (!choice.choice && !legacy)) {
     return {
       error:
         "Indica una sola opción para el alta, correo obligatorio o correo opcional.",
     };
   }
-  const required = !isOptional;
+  const required = choice.choice !== "optional";
   const requirement = required ? "Correo obligatorio" : "Correo opcional";
   const behavior = required
     ? "Muestra aviso y conserva el nombre"
@@ -312,11 +401,17 @@ function development(prompt) {
 }
 
 function recovery(prompt) {
-  const count = readAmount(prompt, "\\bregistros?\\b", {
+  const used = [];
+  const count = readAmount(prompt, "\\bregistros?\\b", used, {
     minimum: 2,
     maximum: 1_000_000,
   });
-  if (count.invalid || count.value === undefined) {
+  const clockTimes = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g;
+  if (
+    count.invalid ||
+    count.value === undefined ||
+    hasUnassignedDigits(prompt, used, clockTimes)
+  ) {
     return {
       error:
         "Indica un único recuento esperado de 2 a 1.000.000 registros, sin decimales.",
@@ -425,30 +520,36 @@ function recovery(prompt) {
 }
 
 function securityReport(prompt) {
-  const reference = /\bcon (?:una )?referencia\b/.test(prompt);
-  const privateMode =
-    /\b(?:sin (?:una )?(?:referencia|identificadores?)|omite (?:la )?referencia)\b/.test(
-      prompt,
-    );
+  const choice = readChoice(
+    prompt,
+    [
+      [
+        "private",
+        /\b(?:sin (?:una )?(?:referencia|identificadores?)|omite (?:la )?referencia|no (?:incluyas|incluye|compartas) (?:la )?referencia)\b/g,
+      ],
+      ["reference", /\bcon (?:una )?referencia\b/g],
+    ],
+    /\breferencias?\b/,
+  );
   const minimal = /\b(?:parte|resumen) minimo\b/.test(prompt);
   const legacy = /\bev-\d+\b/.test(prompt) && /revision humana/.test(prompt);
-  if (
-    (reference && privateMode) ||
-    (!reference && !privateMode && !minimal && !legacy)
-  ) {
+  if (choice.invalid || (!choice.choice && !minimal && !legacy)) {
     return {
       error:
         "Elige un resumen sin referencia o con referencia interna de caso.",
     };
   }
-  const count = readAmount(prompt, "\\beventos?\\b", {
+  const used = [];
+  const count = readAmount(prompt, "\\beventos?\\b", used, {
     minimum: 1,
     maximum: 1_000,
   });
-  if (count.invalid)
+  const syntheticIds = /\b[a-z][a-z0-9_]*-\d+\b/g;
+  if (count.invalid || hasUnassignedDigits(prompt, used, syntheticIds))
     return { error: "Indica un único total de 1 a 1000 eventos ficticios." };
   const total = count.value ?? 12;
-  const include = !privateMode && (reference || (!minimal && legacy));
+  const include =
+    choice.choice === "reference" || (!choice.choice && !minimal && legacy);
   const mode = include ? "Con referencia interna" : "Sin referencia";
   const rows = [
     ["Eventos clasificados", number(total)],
@@ -521,7 +622,8 @@ function securityReport(prompt) {
 }
 
 function audit(prompt) {
-  const values = extractFields(prompt, [
+  const used = [];
+  const values = extractFields(prompt, used, [
     [
       "equity",
       "\\bacciones\\b",
@@ -547,6 +649,12 @@ function audit(prompt) {
     ],
   ]);
   if (values.error) return values;
+  if (hasUnassignedDigits(prompt, used)) {
+    return {
+      error:
+        "Asocia cada importe con acciones, bonos, efectivo o cierre anterior.",
+    };
+  }
   const { equity, bonds, cash, previous } = values;
   const total = equity + bonds + cash;
   const duplicate = 250;
@@ -658,48 +766,60 @@ function audit(prompt) {
   );
 }
 
-function sumExpenses(prompt) {
-  const labels = [
-    ...prompt.matchAll(
-      /\b(?:gastos?(?: (?:total(?:es)?|del mes|mensuales?))?|costes domesticos)\b/g,
-    ),
-  ];
+function sumExpenses(prompt, used) {
+  const labels =
+    /\b(?:gastos?(?: (?:total(?:es)?|del mes|mensuales?))?|costes domesticos)\b/g;
   const nextAmount = new RegExp(
-    String.raw`^\s*(?:€|euros?)?\s*(?:,\s+|y\s+|\+\s*)(${numberToken})(?!\w)`,
+    String.raw`^\s*(?:€|euros?)?\s*(?:,\s+(?:(?:y|e)\s+)?|(?:y|e)\s+|\+\s*)(${numberToken})(?!\w)`,
+    "d",
   );
-  const amounts = [];
-  for (const label of labels) {
-    if (/\bobjetivo(?: mensual)? de $/.test(prompt.slice(0, label.index)))
-      continue;
-    const start = prompt.slice(label.index + label[0].length);
-    const first = start.match(afterValue);
+  const totals = [];
+  for (const label of prompt.matchAll(labels)) {
+    const prefix = prompt.slice(0, label.index);
+    if (/\bobjetivo(?: mensual)? de $/.test(prefix)) continue;
+    let offset = label.index + label[0].length;
+    let rest = prompt.slice(offset);
+    const first = rest.match(afterValue);
     if (!first) {
-      if (/^\s*[:=]/.test(start)) return { invalid: true };
+      const preceding = prefix.match(beforeValue);
+      if (preceding) {
+        const value = readInteger(preceding[1], 0, maxMoney);
+        if (
+          value === null ||
+          precedingNegation.test(prefix.slice(0, preceding.index))
+        )
+          return { invalid: true };
+        recordAmount(preceding, 0, used);
+        totals.push(value);
+      } else if (/^\s*(?:[:=]|(?:de|son)\b)/.test(rest)) {
+        return { invalid: true };
+      }
       continue;
     }
-    const entries = [first[1]];
-    let rest = start.slice(first[0].length);
-    if (difference.test(rest)) return { invalid: true };
-    let next;
-    while ((next = rest.match(nextAmount))) {
-      entries.push(next[1]);
-      rest = rest.slice(next[0].length);
+    if (precedingNegation.test(prefix)) return { invalid: true };
+    const entries = [];
+    let item = first;
+    while (item) {
+      entries.push(readInteger(item[1], 0, maxMoney));
+      recordAmount(item, offset, used);
+      offset += item[0].length;
+      rest = prompt.slice(offset);
+      item = rest.match(nextAmount);
     }
-    const numbers = entries.map((entry) => readInteger(entry, 0, maxMoney));
-    if (
-      numbers.includes(null) ||
-      difference.test(rest) ||
-      invalidSuffix.test(rest)
-    )
+    const truncatedList = /^\s*(?:\+|,\s*(?:€|(?:y|e)\b|$))/.test(
+      rest.replace(currency, ""),
+    );
+    if (entries.includes(null) || invalidAmountTail(rest) || truncatedList)
       return { invalid: true };
-    amounts.push(numbers.reduce((total, entry) => total + entry, 0));
+    totals.push(entries.reduce((total, entry) => total + entry, 0));
   }
-  if (amounts.length > 1 || amounts[0] > maxMoney) return { invalid: true };
-  return { value: amounts[0] };
+  if (totals.length > 1 || totals[0] > maxMoney) return { invalid: true };
+  return { value: totals[0] };
 }
 
 function household(prompt) {
-  const values = extractFields(prompt, [
+  const used = [];
+  const values = extractFields(prompt, used, [
     [
       "target",
       "\\b(?:objetivo(?: mensual)?(?: de gasto)?|tope mensual|previstos?|presupuesto objetivo)\\b",
@@ -713,8 +833,8 @@ function household(prompt) {
     ],
   ]);
   if (values.error) return values;
-  const expenses = sumExpenses(prompt);
-  if (expenses.invalid)
+  const expenses = sumExpenses(prompt, used);
+  if (expenses.invalid || hasUnassignedDigits(prompt, used))
     return {
       error:
         "Indica gastos enteros que sumen hasta 1.000.000 €, como un total o una lista única.",
@@ -915,11 +1035,18 @@ function consultingPilot(prompt) {
   const negatedBudget = /\bsin (?:un )?(?:techo|limite|presupuesto)\b/.test(
     prompt,
   );
+  const used = [];
   const budget = readAmount(
     prompt,
     "\\b(?:techo(?: de costes?)?|limite(?: de (?:costes?|presupuesto))?|presupuesto(?: maximo)?)\\b",
+    used,
   );
-  if (negatedBudget || budget.invalid || budget.value === undefined) {
+  if (
+    negatedBudget ||
+    budget.invalid ||
+    budget.value === undefined ||
+    hasUnassignedDigits(prompt, used)
+  ) {
     return {
       error:
         "Indica un único límite o techo de coste de 0 a 1.000.000 € enteros.",
