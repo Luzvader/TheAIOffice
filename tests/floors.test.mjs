@@ -1,4 +1,5 @@
 import https from "node:https";
+import { once } from "node:events";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -261,11 +262,153 @@ test("plantilla concurrente conserva al ganador de la última plaza y rechaza el
   ]);
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   const winner = results[0].status === "fulfilled" ? "Web" : "QA";
-  await assert.rejects(assign(second, ["Base"]));
+  assert.equal(
+    results.find((r) => r.status === "rejected").reason.message,
+    "CONFLICT",
+  );
+  await assert.rejects(assign(second, ["Base"]), { message: "CONFLICT" });
   assert.deepEqual(roster((await board()).floors[0]), {
     agentLimit: 10,
     agentTeams: ["Base", winner],
   });
+});
+
+test("plantilla con expected impide que otra sesión restaure el límite al dar de alta", async (t) => {
+  const { api, tokens, manager, board } = await setup(t, true);
+  const second = await api.login("ines", 600);
+  const read = async (token) => {
+    const { floors } = await api.floors(token, "portal");
+    return {
+      agentLimit: floors[0].agentLimit,
+      agents: 8 + floors[0].agentTeams.length,
+    };
+  };
+  const expected = await read(tokens.ines);
+  const stale = await read(second);
+  assert.deepEqual(expected, { agentLimit: 12, agents: 8 });
+  assert.deepEqual(stale, expected);
+  await manager({ ...staffing(0, 8, []), expected });
+  const hire = staffing(0, 12, ["Diseño"]);
+  await assert.rejects(
+    api.floors(second, "portal", { ...hire, expected: stale }),
+    { message: "CONFLICT" },
+  );
+  assert.deepEqual(roster((await board()).floors[0]), {
+    agentLimit: 8,
+    agentTeams: [],
+  });
+  await api.floors(second, "portal", { ...hire, expected: await read(second) });
+  const append = staffing(0, 12, ["Diseño", "QA"]);
+  await assert.rejects(manager({ ...append, expected }), {
+    message: "CONFLICT",
+  });
+  assert.deepEqual(await read(second), { agentLimit: 12, agents: 9 });
+  await manager({ ...append, expected: await read(tokens.ines) });
+  assert.deepEqual(await read(second), { agentLimit: 12, agents: 10 });
+});
+
+test("plantilla con expected serializa cambios simultáneos solo del máximo", async (t) => {
+  const { api, tokens, board } = await setup(t, true);
+  const second = await api.login("ines", 600);
+  const limits = [8, 16];
+  const results = await Promise.allSettled(
+    [tokens.ines, second].map((token, i) =>
+      api.floors(token, "portal", {
+        ...staffing(0, limits[i], []),
+        expected: { agentLimit: 12, agents: 8 },
+      }),
+    ),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    results.find((r) => r.status === "rejected").reason.message,
+    "CONFLICT",
+  );
+  assert.equal(
+    (await board()).floors[0].agentLimit,
+    limits[results.findIndex((r) => r.status === "fulfilled")],
+  );
+});
+
+test("plantilla obsoleta no revela un conflicto tras perder el rol de gestor", async (t) => {
+  const { provider, manager } = await setup(t);
+  await manager(staffing(0, 12, ["Web"]));
+  let calls = 0;
+  provider.resolveRole = async () => (++calls === 1 ? "manager" : "member");
+  await deny(manager(staffing(0, 12, [])));
+  calls = 0;
+  await deny(
+    manager({
+      ...staffing(0, 12, ["Web", "QA"]),
+      expected: { agentLimit: 12, agents: 8 },
+    }),
+  );
+});
+
+test("plantilla por HTTPS distingue un prefijo obsoleto de acceso o datos inválidos", async (t) => {
+  const { startDemo } = await import("../examples/floors.mjs");
+  const demo = await startDemo(cluster.database(t));
+  t.after(demo.close);
+  async function post(path, body, session) {
+    const req = https.request(demo.origin + path, {
+      method: "POST",
+      ca: demo.cert,
+      agent: false,
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        origin: demo.origin,
+        "content-type": "application/json",
+        "x-office-csrf": session?.csrf ?? "login",
+        ...(session && { cookie: session.cookie }),
+      },
+    });
+    const response = once(req, "response");
+    req.end(JSON.stringify(body));
+    const [res] = await response;
+    let text = "";
+    for await (const chunk of res) text += chunk;
+    assert.equal(res.headers["cache-control"], "no-store");
+    if (res.statusCode !== 200) assert.equal(text, "");
+    return { status: res.statusCode, headers: res.headers, text };
+  }
+
+  async function login(code) {
+    const res = await post("/login", { code });
+    assert.equal(res.status, 200);
+    const cookie = res.headers["set-cookie"][0].split(";")[0];
+    const session = { cookie, csrf: JSON.parse(res.text).csrf };
+    return async (cmd) =>
+      (await post("/projects/portal/floors", cmd, session)).status;
+  }
+
+  const manager = await login("ines");
+  const member = await login("leo");
+  assert.equal(await manager(staffing(1, 12, ["Web", "QA"])), 200);
+  const stale = staffing(1, 12, ["Web"]);
+  assert.equal(await member(stale), 403);
+  assert.equal(await manager({ ...stale, extra: true }), 403);
+  assert.equal(await manager(staffing(1, 12, ["\n"])), 403);
+  assert.equal(await manager(staffing(1, 8, ["Web"])), 403);
+  assert.equal(await manager(stale), 409);
+  assert.equal(await manager(staffing(1, 12, ["QA", "Web"])), 409);
+  assert.equal(await manager(staffing(1, 12, ["web", "qa", "Soporte"])), 200);
+  const cmd = staffing(1, 14, ["Web", "QA", "Soporte", "Web"]);
+  const expected = { agentLimit: 12, agents: 11 };
+  const obsolete = { ...cmd, expected: { agentLimit: 12, agents: 10 } };
+  assert.equal(await member(obsolete), 403);
+  assert.equal(await manager({ ...obsolete, agentLimit: 8 }), 403);
+  for (const invalid of [
+    null,
+    { agents: 11 },
+    { agentLimit: 12 },
+    { ...expected, agents: "11" },
+    { ...expected, agentLimit: 12.5 },
+    { ...expected, other: true },
+  ]) {
+    assert.equal(await manager({ ...cmd, expected: invalid }), 403);
+  }
+  assert.equal(await manager(obsolete), 409);
+  assert.equal(await manager({ ...cmd, expected }), 200);
 });
 
 test("CEO routes matching tasks, TODOs and instructions without touching work in progress", async (t) => {
