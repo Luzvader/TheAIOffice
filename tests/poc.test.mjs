@@ -10,7 +10,7 @@ const guide = () => import("../src/view/tour.mjs");
 
 test("la guía usa las seis proyecciones del motor, sin el contenido del hilo", async () => {
   const { story } = await server();
-  const { frames, budget } = story();
+  const { frames, budget, revisions } = story();
   const run = officeRun();
   const expected = [run.snapshot()];
   for (const step of ["meet", "assign", "work", "review", "finish"]) {
@@ -27,7 +27,7 @@ test("la guía usa las seis proyecciones del motor, sin el contenido del hilo", 
     ]);
   }
   assert.deepEqual(budget, { reserved: 8500, limit: 10000 });
-  assert.deepEqual(story(), { frames, budget });
+  assert.deepEqual(story(), { frames, budget, revisions });
 });
 
 test("avanzar, volver, pausar, saltar y reiniciar solo cambian la reproducción", async () => {

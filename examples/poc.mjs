@@ -17,8 +17,24 @@ export function story() {
     run.advance(step);
     frames.push(run.snapshot());
   }
+  function repeat(task, action) {
+    const cycle = officeRun();
+    for (const step of ["meet", "assign", "work"]) cycle.advance(step);
+    const decision = cycle.rework(task, action);
+    const working = cycle.snapshot();
+    cycle.advance("review");
+    const review = cycle.snapshot();
+    cycle.advance("finish");
+    return { decision, working, review, accepted: cycle.snapshot() };
+  }
+  const correction = repeat("design", "correct");
   return {
     frames,
+    revisions: {
+      dev: correction,
+      finance: correction,
+      sysadmin: repeat("qa", "fail"),
+    },
     budget: { reserved: reservedTokens, limit: policy.tokenLimit },
   };
 }

@@ -15,52 +15,75 @@ export function officeRun() {
   const steps = ["meet", "assign", "work", "review", "finish"];
   let step = 0,
     sequence = 0;
+  let repeated;
+  function send(taskId, action, fields = {}, by = "ines") {
+    const index = proposal.tasks.findIndex((task) => task.id === taskId);
+    run.dispatch(by, {
+      action,
+      commandId: "cmd-" + ++sequence,
+      schemaVersion: 1,
+      expectedVersion: snapshot()[index].version,
+      taskId,
+      ...fields,
+    });
+  }
+  const attempt = (id) => (repeated === id ? "retry-" : "work-") + id;
+  function submit(id) {
+    send(id, "submit", {
+      attemptId: attempt(id),
+      evidenceId: "example-" + attempt(id),
+    });
+  }
+  function begin(id) {
+    send(id, "queue");
+    send(id, "start", { attemptId: attempt(id) });
+  }
+  // An optional branch of the synthetic run. A failed operation and an
+  // independent request for corrections take distinct paths in the engine.
+  function rework(id, action) {
+    if (
+      step !== 3 ||
+      repeated ||
+      !["design", "qa"].includes(id) ||
+      !["correct", "fail"].includes(action)
+    )
+      throw new Error("INVALID_STEP");
+    if (action === "correct") {
+      submit(id);
+      send(id, "correct", {}, "leo");
+    } else send(id, "fail", { attemptId: attempt(id) });
+    const decision = snapshot();
+    repeated = id;
+    begin(id);
+    return decision;
+  }
   function advance(command) {
     if (step >= steps.length || command !== steps[step])
       throw new Error("INVALID_STEP");
-    const order = proposal.tasks.map((task, i) => ({
-      ...task,
-      expectedVersion: snapshot()[i].version,
-    }));
-    if (command === "finish") order.reverse();
-    for (const { id: taskId, role, expectedVersion } of order) {
-      const send = (
-        action,
-        fields = {},
-        by = "ines",
-        version = expectedVersion,
-      ) =>
-        run.dispatch(by, {
-          action,
-          commandId: "cmd-" + ++sequence,
-          schemaVersion: 1,
-          expectedVersion: version,
-          taskId,
-          ...fields,
-        });
-      const attemptId = "work-" + taskId;
+    const order =
+      command === "finish" ? [...proposal.tasks].reverse() : proposal.tasks;
+    for (const { id, role } of order) {
       switch (command) {
         case "meet":
-          if (["ceo", "leader"].includes(role)) send("plan");
+          if (["ceo", "leader"].includes(role)) send(id, "plan");
           break;
         case "assign":
-          if (!["ceo", "leader"].includes(role)) send("plan");
+          if (!["ceo", "leader"].includes(role)) send(id, "plan");
           break;
         case "work":
-          send("queue");
-          send("start", { attemptId }, "ines", expectedVersion + 1);
+          begin(id);
           break;
         case "review":
-          send("submit", { attemptId, evidenceId: "example-" + taskId });
+          submit(id);
           break;
         case "finish":
-          send("accept", {}, "leo");
+          send(id, "accept", {}, "leo");
           break;
       }
     }
     step++;
   }
-  return { advance, snapshot };
+  return { advance, snapshot, rework };
 }
 
 export function localEvents(origin) {
