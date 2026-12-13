@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createOfficePlan, officeOptions } from "../src/floor-plan.ts";
+import {
+  createOfficePlan,
+  mergeOfficeOptions,
+  officeOptions,
+} from "../src/floor-plan.ts";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -52,6 +56,7 @@ export function localStudio(origin) {
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     const project = match[1],
       room = rooms.get(project);
+    let plan;
     if (req.method === "POST") {
       if (
         req.headers.origin !== origin ||
@@ -63,30 +68,23 @@ export function localStudio(origin) {
         const chunks = [];
         for await (const chunk of req) {
           size += chunk.length;
-          if (size > 4096) throw new Error();
+          if (size > 16384) throw new Error();
           chunks.push(chunk);
         }
         const patch = officeOptions.parse(
           JSON.parse(Buffer.concat(chunks).toString()),
         );
-        const rows = new Map(room.options.agents?.map((a) => [a.desk, a]));
-        for (const a of patch.agents ?? [])
-          rows.set(a.desk, { ...rows.get(a.desk), ...a });
-        room.options = {
-          ...room.options,
-          ...patch,
-          agents: [...rows.values()],
-        };
+        const options = mergeOfficeOptions(room.options, patch);
+        plan = createOfficePlan("example", project, room.seed, options);
+        room.options = options;
       } catch {
         return res.writeHead(400).end();
       }
-    } else if (req.method !== "GET") return res.writeHead(404).end();
+    } else if (req.method === "GET") {
+      plan = createOfficePlan("example", project, room.seed, room.options);
+    } else return res.writeHead(404).end();
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify(
-        createOfficePlan("example", project, room.seed, room.options),
-      ),
-    );
+    res.end(JSON.stringify(plan));
   };
 }
 if (
