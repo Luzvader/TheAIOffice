@@ -138,6 +138,8 @@ GEMINI.md
 !/src/view/index.html
 !/src/view/poc-cases.mjs
 !/tests/poc-stories.test.mjs
+!/src/view/poc-briefs.mjs
+!/tests/poc-briefs.test.mjs
 !/src/view/office.css
 !/src/view/office.mjs
 !/tests/view.test.mjs
