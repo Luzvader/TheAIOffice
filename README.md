@@ -1,6 +1,6 @@
 # TheAIOffice
 
-**Versión 0.1.0 · Simulación local.** Reparte un encargo entre agentes en una oficina 3D, sigue su trabajo en distintas plantas y revisa la entrega. Puedes probar la guía sin cuentas, claves de API ni base de datos. Para trabajar con dos perfiles y permisos diferentes, usa el [tablero de suboficinas](#delegar-en-suboficinas).
+**Versión 0.2.0 · Guía local y asistente personal.** Reparte un encargo entre agentes en una oficina 3D, sigue su trabajo en distintas plantas y revisa la entrega. Puedes probar la guía sin cuentas, claves de API ni base de datos. Para usar el [asistente y sus cuadernos](#asistente-personal), elige el planificador integrado o activa un proveedor de texto. Para trabajar con dos perfiles y permisos diferentes, usa el [tablero de suboficinas](#delegar-en-suboficinas).
 
 ## Recorrido guiado
 
@@ -23,6 +23,49 @@ Abre [la guía local](http://127.0.0.1:4174/) y elige un recorrido en la barra s
 Usa **Siguiente**, la barra de pasos o **Avance automático**. Puedes pausar y reiniciar el caso en cualquier momento. Con el teclado, Tab recorre los controles, ← y → cambian de paso e Inicio y Fin saltan a los extremos. Si el dispositivo solicita movimiento reducido, la guía empieza en pausa. Sin WebGL 2 se muestra la lista del equipo. Pulsa Ctrl+C en la terminal para detener el servidor.
 
 La guía usa la escena 3D del proyecto y los estados de una ejecución local del motor de tareas. Los equipos, encargos y resultados de cada historia son ejemplos con datos ficticios. La guía funciona sin cuentas, modelos de IA ni base de datos. No conecta con sistemas externos, realiza transacciones ni publica las webs.
+
+## Asistente personal
+
+Abre [Asistente](http://127.0.0.1:4174/asistente) desde el recorrido que estés viendo. Puedes cambiar de caso, elegir Dirección, Especialista o Auditoría y pulsar **Usar ejemplo**. El **Planificador local** prepara una lista de pasos o criterios por reglas sin llamar a un modelo. Los encargos de este panel son borradores personales. No cambian el tablero compartido, ejecutan comandos ni modifican la historia de la guía.
+
+### Probar Nemotron con la API de NVIDIA
+
+1. En [NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b), comprueba que la opción de prototipos sigue disponible para tu cuenta y genera una clave con **Generate API Key**. Verifica las condiciones, cuota y posibles cargos antes de confirmar. Si solo quieres probarlo gratis y no tienes cuota gratuita confirmada, utiliza el planificador local.
+2. Detén la guía con Ctrl+C y, desde la carpeta que contiene `package.json`, ejecuta `npm run poc -- --nvidia`. Si todavía no has instalado las dependencias, ejecuta primero `npm ci --ignore-scripts`. Introduce la clave cuando la terminal la solicite. La entrada está oculta. También se admite la variable de proceso `NVIDIA_API_KEY`. Evita escribir la clave como argumento, en el navegador, en un cuaderno, en el historial o en archivos del proyecto.
+3. Abre **el enlace privado** de la terminal. Contiene un permiso temporal para este proceso. No lo compartas, publiques ni redirijas a registros. El navegador retira el fragmento al abrir la página. Si recargas, vuelve a entrar con ese enlace.
+4. Selecciona **NVIDIA** en **Destino**. Para una primera comprobación, elige Desarrollo y Auditoría, pulsa **Usar ejemplo** y deja las notas sin marcar. Pulsa **Revisar envío**, verifica que aparecen el modelo, el destino y el texto esperado y pulsa **Confirmar envío**. Con **Cancelar** en la revisión, el proveedor no recibe nada.
+5. Comprueba el borrador y, si el servidor las comunica, las cifras de consumo. Usa Ctrl+C para terminar el proceso y revocar el enlace. Si usaste una variable de entorno, quítala de tu sesión al terminar. La revocación de la clave se gestiona en NVIDIA.
+
+El destino de la [API de Nemotron 3.5 Lightning](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/apireference) es `https://integrate.api.nvidia.com/v1/chat/completions`, con modelo `nvidia/nemotron-3.5-lightning-30b-a3b`. La clave se usa en el servidor local para la cabecera de autorización. Al confirmar, el proveedor recibe las instrucciones visibles, tu encargo y el texto de las notas seleccionadas. No se transmite el cuaderno, su frase, la conversación de otra persona ni archivos del equipo. Usa datos ficticios.
+
+### Usar modelos o agentes en este equipo
+
+Inicia un único servicio de confianza con una interfaz de texto compatible con Chat Completions. Sustituye `NOMBRE` por el identificador de un modelo o agente que ya esté instalado y servido. Desde una segunda terminal inicia la guía, abre su enlace privado y elige el servicio en **Destino**.
+
+| Servicio | Comando de la guía | Destino de la petición |
+| --- | --- | --- |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | `npm run poc -- --ollama NOMBRE` | `http://127.0.0.1:11434/v1/chat/completions` |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | `npm run poc -- --lm-studio NOMBRE` | `http://127.0.0.1:1234/v1/chat/completions` |
+| Agente local compatible | `npm run poc -- --agent NOMBRE` | `http://127.0.0.1:8080/v1/chat/completions` |
+
+Para mantener [Ollama sin nube](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features), desactiva sus funciones de nube en el servidor antes de arrancarlo, por ejemplo con `OLLAMA_NO_CLOUD=1 ollama serve` en macOS o Linux. Reinicia cualquier instancia anterior. La guía rechaza nombres con la etiqueta de nube. LM Studio y el agente pueden recibir un token propio mediante `LM_STUDIO_API_TOKEN` u `OFFICE_AGENT_TOKEN`, respectivamente. No uses ahí la clave de NVIDIA.
+
+La guía no inicia ni descarga modelos o agentes. Elige servidores locales sin herramientas ni reenvíos a otras redes. El programa solo comprueba su conexión directa y las respuestas recibidas. Si falla el servicio, se detiene el envío. Elige otro perfil reiniciando la guía. Para usar otro puerto local, pon el número antes de la opción, por ejemplo `npm run poc -- 4184 --nvidia`.
+
+### Memoria privada
+
+1. Pulsa **Crear cuaderno**. Usa un alias de hasta 48 caracteres que empiece por una letra minúscula y contenga solo letras de la a a la z, números y guiones. Guarda la frase de 12 a 256 caracteres en un lugar seguro. No hay recuperación de frases olvidadas.
+2. Guarda en Desarrollo una nota ficticia como «La primera versión debe funcionar sin ratón». Escribe un encargo sobre la primera versión y prueba **Buscar por encargo**. Selecciona la nota que quieres adjuntar. Puedes usar hasta tres notas de este caso. Al cambiar de caso se limpia la selección.
+3. Revisa el resultado y guarda únicamente lo que quieras recordar. Los borradores y las respuestas no se añaden automáticamente. Puedes editar, borrar, vaciar el caso y bloquear el cuaderno. Si otra pestaña lo ha modificado, vuelve a abrirlo antes de seguir.
+4. Pulsa **Descargar copia** antes de borrar los datos del navegador, cambiar de perfil, equipo o puerto. Usa **Restaurar copia** con el mismo alias y frase en un destino en el que ese alias esté libre. La copia contiene todos los casos del cuaderno. El nombre del archivo incluye el alias.
+
+Las notas se cifran en IndexedDB con AES-256-GCM y una clave derivada con PBKDF2-SHA-256. La búsqueda funciona en este navegador sobre el cuaderno desbloqueado. El límite es de 256 notas por cuaderno, 6.000 caracteres por nota y 4 MiB por copia. El almacenamiento depende del navegador, el perfil y el origen, incluido el puerto. Usa una sesión normal y bloquea el cuaderno al dejar el equipo. La memoria personal no forma parte de la copia de PostgreSQL.
+
+### Límites del ensayo personal
+
+Cada proceso admite un proveedor opcional, un envío simultáneo y hasta 12 intentos de consulta al proveedor. Cada confirmación sirve una vez y caduca a los dos minutos. El encargo admite hasta 2.000 caracteres. Se solicitan como máximo 1.024 tokens de salida y se esperan hasta 60 segundos. La entrada también puede consumir cuota. Estos límites no garantizan la gratuidad. No hay reintentos, redirecciones ni cambio automático de proveedor. Una cancelación posterior a la confirmación o una respuesta incierta pueden haber consumido cuota.
+
+El nombre mostrado es el modelo solicitado. Cuando el servidor devuelve un identificador, se comprueba su coincidencia, admitiendo el nombre corto de NVIDIA y la etiqueta implícita `:latest` de Ollama. Los resultados se muestran como texto y se descartan campos de razonamiento y llamadas a herramientas. La conexión es solo para el usuario del equipo de prueba. No expongas el puerto ni utilices este modo como servidor multiusuario.
 
 ## Probar la oficina
 
