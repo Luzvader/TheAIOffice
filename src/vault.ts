@@ -8,19 +8,22 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-type Principal = {
-  userId: string;
-  workspaceId: string;
-  role: "admin" | "manager" | "member";
-  permissions: readonly string[];
-  reauthenticated: boolean;
-};
+import { z } from "zod";
+
+const principal = z.object({
+  userId: z.string().min(1),
+  workspaceId: z.string().min(1),
+  role: z.enum(["admin", "manager", "member"]),
+  permissions: z.array(z.string()),
+  reauthenticated: z.boolean(),
+});
+type Principal = z.infer<typeof principal>;
 
 type Config = {
   workspaceId: string;
   key: KeyObject;
   recoveryDigest: Buffer;
-  resolveSession: (session: string) => Principal | undefined;
+  resolveSession: (session: string) => unknown;
 };
 
 type Identity = { id: string; workspaceId: string; ownerId: string };
@@ -44,10 +47,10 @@ export function createVault(config: Config) {
   const recoveryDigest = Buffer.from(config.recoveryDigest);
 
   function identify(session: string) {
-    const actor = resolveSession(session);
-    if (!actor?.userId || actor.workspaceId !== workspaceId)
+    const actor = principal.safeParse(resolveSession(session));
+    if (!actor.success || actor.data.workspaceId !== workspaceId)
       throw new Error("DENIED");
-    return actor;
+    return actor.data;
   }
 
   function access(actor: Principal, proof?: Buffer) {
