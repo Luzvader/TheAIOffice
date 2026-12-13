@@ -478,6 +478,71 @@ test("decision previews show the exact revision, consent and provider duration",
   );
 });
 
+test("manual and automatic delegation both require a current operator", async (t) => {
+  const { manager, board, send } = await setup(t);
+  await manager(open("Design", "leo"));
+  await manager(add("Queued"));
+  await manager(grant(1, "leo", ["create"]));
+  assert.equal((await board()).floors[1].available, false);
+  assert.equal((await board("leo")).floors[1].available, undefined);
+  await deny(manager(add("Manual", 1, "delegate")));
+  const queued = list(await board())[0];
+  await deny(manager(step(queued, "transfer", { target: 1 })));
+  const { actionsFor } = await import("../src/view/floors.mjs");
+  assert.deepEqual(actionsFor(await board(), ["work"], queued), ["start"]);
+  await send("leo", add("Local note", 1));
+  await manager(grant(1, "leo", ["work"]));
+  await manager(step(queued, "transfer", { target: 1 }));
+  assert.equal(list(await board(), 1)[1].id, queued.id);
+});
+
+test("expiry prevents a new objective even with earlier consent but still permits a confirmed handback", async (t) => {
+  const { manager, send, board, pool } = await setup(t);
+  await manager(providerRequest());
+  await manager(decide((await board()).providers[0].id));
+  const current = async () => list(await board(), 1)[0];
+  await manager(route("Branding sample"));
+  await send("leo", step(await current(), "start"));
+  await manager(propose(await current(), "New deliverable"));
+  await send("leo", respond(await current(), "consent"));
+  await pool.query(
+    "UPDATE office.floors SET expires_at=clock_timestamp() WHERE floor=1",
+  );
+  const pending = await current();
+  await deny(manager(respond(pending, "confirmChange")));
+  const { actionsFor } = await import("../src/view/floors.mjs");
+  assert.deepEqual(actionsFor(await board(), ["work"], pending), [
+    "rejectChange",
+  ]);
+  await manager(respond(pending, "rejectChange"));
+  await deny(manager(propose(await current(), "Replacement")));
+  await manager(propose(await current()));
+  await send("leo", respond(await current(), "consent"));
+  await manager(respond(await current(), "confirmChange"));
+  assert.equal((await current()).state, "pending");
+  assert.equal((await current()).title, "Branding sample");
+});
+
+test("an existing provider cannot be requested again or opened by a stale session", async (t) => {
+  const { manager, board, provider } = await setup(t);
+  const request = providerRequest();
+  await manager(request);
+  const decision = decide((await board()).providers[0].id);
+  const resolve = provider.resolveRole;
+  let calls = 0;
+  provider.resolveRole = async () => (++calls === 1 ? "manager" : "member");
+  await deny(manager(decision));
+  provider.resolveRole = resolve;
+  assert.equal((await board()).floors.length, 1);
+  const results = await Promise.allSettled([
+    manager(decision),
+    manager(decision),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  await assert.rejects(manager(request), /CONFLICT/);
+  assert.equal((await board()).providers.length, 0);
+});
+
 test("two sessions see the same shared tasks, never private messages or implicit write access", async (t) => {
   const { board, send, manager, api, tokens, roles } = await setup(t);
   await api.write(tokens.ines, "portal", "private-marker");
