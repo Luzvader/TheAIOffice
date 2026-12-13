@@ -439,6 +439,45 @@ test("manager can preview an unambiguous destination before authorizing a route"
   assert.equal(list(await board(), 2)[0].title, preview.title);
 });
 
+test("decision previews show the exact revision, consent and provider duration", async () => {
+  const { changeSummary, providerSummary } = await import(
+    "../src/view/floors.mjs"
+  );
+  const proposal = {
+    operator: "Leo",
+    title: "Nueva entrega",
+    consented: false,
+  };
+  assert.match(changeSummary(proposal), /Nueva entrega.*Leo/s);
+  assert.match(
+    changeSummary({ ...proposal, consented: true }),
+    /Leo.*manager/s,
+  );
+  assert.match(
+    changeSummary({ operator: null, title: null }),
+    /Liberar.*manager/s,
+  );
+  assert.match(
+    providerSummary({
+      name: "Norte",
+      category: "supplier",
+      specialty: "Audio",
+      hours: 72,
+      member: "Leo",
+    }),
+    /Proveedor.*Norte.*Audio.*72.*Leo/s,
+  );
+  assert.match(
+    providerSummary({
+      name: "Oeste",
+      category: "subcontractor",
+      specialty: "Diseño",
+      hours: 1,
+    }),
+    /Subcontrata.*Oeste.*Diseño.*1 hora\b.*manager/s,
+  );
+});
+
 test("two sessions see the same shared tasks, never private messages or implicit write access", async (t) => {
   const { board, send, manager, api, tokens, roles } = await setup(t);
   await api.write(tokens.ines, "portal", "private-marker");
