@@ -197,6 +197,10 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     "/poc.mjs",
     "/tour.mjs",
     "/poc.css",
+    "/poc-run.css",
+    "/poc-deliveries.css",
+    "/poc-handoff.mjs",
+    "/poc-run.mjs",
     "/stage.mjs",
     "/activity.mjs",
     "/node_modules/three/build/three.module.js",
@@ -234,7 +238,11 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
 
 // Exercise real controls with either a test renderer or no WebGL.
 // Use the IDs of the shipped HTML rather than silently accepting missing controls.
-async function textGuide(t, reduced, { available = true, view } = {}) {
+async function textGuide(
+  t,
+  reduced,
+  { available = true, view, projects = false } = {},
+) {
   const { openGuide } = await import("../src/view/poc.mjs");
   const html = await readFile(
     new URL("../src/view/poc.html", import.meta.url),
@@ -256,6 +264,7 @@ async function textGuide(t, reduced, { available = true, view } = {}) {
     children: [],
     attrs: new Map(),
     classList: { toggle() {}, remove() {} },
+    scrollIntoView() {},
     focus() {
       document.activeElement = this;
     },
@@ -329,7 +338,10 @@ async function textGuide(t, reduced, { available = true, view } = {}) {
     );
   }
   get("fallback").hidden = true;
-  await openGuide(view ? async () => ({ stage: () => view }) : undefined);
+  await openGuide(
+    view ? async () => ({ stage: () => view }) : undefined,
+    projects ? "project" : "guide",
+  );
   if (!available) return { get };
   assert.equal(get("poc").hidden, false);
   assert.equal(get("fallback").hidden, !!view);
@@ -885,5 +897,151 @@ test("la conexión pertenece a un proceso, viaja por cabecera y nunca entra en l
         !value.includes(task.prompt) &&
         !value.includes(result.text),
     );
+  }
+});
+
+// The normal entry point runs an editable project. The original guided
+// examples remain available without sharing the project's clock or draft.
+test("un proyecto arranca en el editor, sigue el puesto activo y la guía conserva la decisión pendiente", async (t) => {
+  const locations = [];
+  const view = {
+    configure() {},
+    location(room, person) {
+      locations.push([room.id, person?.id]);
+    },
+    draw() {},
+    invalidate() {},
+    magnify() {},
+  };
+  const { get, click, key, advance } = await textGuide(t, false, {
+    projects: true,
+    view,
+  });
+  assert.equal(get("project-panel").hidden, false);
+  assert.equal(get("guide-panel").hidden, true);
+  assert.match(get("project-prompt").value, /correo obligatorio/);
+  click("change-prompt");
+  const prompt = get("project-prompt").value;
+  assert.match(prompt, /correo opcional/);
+  click("begin-project");
+  assert.equal(get("run-index").textContent, "1 / 7");
+  assert.match(get("run-speaker").textContent, /Vera/);
+  assert.equal(locations.at(-1)[1], 1);
+  advance(10);
+  assert.equal(get("run-index").textContent, "2 / 7");
+  click("pause");
+  advance(20);
+  assert.equal(get("run-index").textContent, "2 / 7");
+  click("pause");
+  click("run-next");
+  click("run-next");
+  assert.equal(get("run-gate").hidden, false);
+  assert.equal(get("delivery-view").hidden, false);
+  assert.equal(get("world").hidden, true);
+  click("return-scene");
+  assert.equal(get("world").hidden, false);
+  assert.equal(locations.at(-1)[1], 4);
+  click("guide-mode");
+  assert.equal(get("project-panel").hidden, true);
+  assert.equal(get("guide-panel").hidden, false);
+  click("next");
+  click("next");
+  advance(14);
+  click("project-mode");
+  assert.equal(get("guide-panel").hidden, true);
+  assert.equal(get("run-gate").hidden, false);
+  assert.equal(get("project-prompt").value, prompt);
+  key("End");
+  key("ArrowRight");
+  assert.equal(get("run-index").textContent, "4 / 7");
+  click("run-approve");
+  assert.equal(get("run-index").textContent, "5 / 7");
+  assert.equal(get("delivery-view").hidden, true);
+  click("run-next");
+  click("run-next");
+  assert.match(get("run-outcome").textContent, /Acepta el alta/);
+  assert.equal(get("delivery-view").hidden, false);
+  click("view-first");
+  click("view-second");
+  assert.equal(get("view-second").getAttribute("aria-pressed"), "true");
+  key("Home");
+  assert.equal(get("project-prompt").value, prompt);
+  assert.equal(get("project-work").hidden, true);
+});
+
+test("sin WebGL se completan catorce proyectos, se ven las cuatro plantas y la consultora puede quedar en espera", async (t) => {
+  const { get, click, key, advance, roster } = await textGuide(t, true, {
+    projects: true,
+  });
+  assert.equal(get("fallback").hidden, false);
+  for (const id of [
+    "dev",
+    "sysadmin",
+    "soc",
+    "finance",
+    "personal",
+    "web",
+    "consulting",
+  ]) {
+    click("choose-" + id);
+    let outcome;
+    for (const second of [false, true]) {
+      if (second) click("change-prompt");
+      assert.equal(get("begin-project").disabled, false, id);
+      click("begin-project");
+      advance(18);
+      assert.match(get("run-index").textContent, /^1 \/ /);
+      const floors = new Set();
+      let approvals = 0;
+      for (let n = 0; n < 9 && get("run-result").hidden; n++) {
+        if (id === "consulting" && n >= 2 && n <= 5)
+          floors.add(get("room").textContent);
+        if (!get("run-gate").hidden) {
+          approvals++;
+          key("ArrowRight");
+          key("End");
+          assert.equal(get("run-gate").hidden, false);
+          click("run-approve");
+        } else click("run-next");
+      }
+      assert.equal(approvals, 1, id);
+      assert.equal(get("run-result").hidden, false, id);
+      if (id === "consulting") {
+        assert.deepEqual(
+          [...floors],
+          ["Desarrollo", "Sistemas", "SOC", "Finanzas"],
+        );
+        assert.equal(get("run-result").dataset.hold, String(second));
+        if (second)
+          assert.ok(
+            !get("people").children.some(
+              (r) => r.children[2].textContent === "Aceptada",
+            ),
+          );
+      }
+      if (id === "web") assert.equal(get("save-site").hidden, false);
+      if (!get("delivery-view").hidden) click("return-scene");
+      assert.equal(get("list").hidden, false);
+      assert.equal(roster().length, 5);
+      click("run-history");
+      assert.match(get("record-content").textContent, /Decisión tomada/);
+      click("record-close");
+      if (second) assert.notEqual(outcome, get("run-outcome").textContent, id);
+      outcome = get("run-outcome").textContent;
+      click("run-edit");
+    }
+  }
+});
+
+test("las tareas devueltas por el motor coinciden con el agente responsable de repetirlas", async () => {
+  const { briefFor, planProject } = await import("../src/view/poc-briefs.mjs");
+  const { story } = await server();
+  const { frames, revisions } = story();
+  for (const [id, states] of Object.entries(revisions)) {
+    const { steps } = planProject(id, briefFor(id).prompt);
+    const retry = steps[steps.findIndex((step) => step.gate) + 1];
+    const changed = states.decision.findIndex((d) => d.state === "planned");
+    assert.equal(changed + 1, retry.actor, id);
+    assert.ok(states.working[changed].version > frames[3][changed].version);
   }
 });
