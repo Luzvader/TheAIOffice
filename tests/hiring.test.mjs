@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { planWork } from "../src/office.ts";
 import { createTaskRun } from "../src/tasks.ts";
 import { mergeScene } from "../src/view/office.mjs";
@@ -321,4 +322,15 @@ test("cancelar la incorporación no habilita al equipo ni a sus descendientes", 
   for (const id of ["ux", "design"])
     assert.throws(() => send(id, "queue"), /HIRING_PENDING/);
   assert.deepEqual(run.inventory("ines").installed, []);
+});
+
+test("la demo recorre las dos vías, la delegación y la reutilización sin proveedor", () => {
+  const output = execFileSync(process.execPath, ["examples/hiring.mjs"], {
+    encoding: "utf8",
+    env: {},
+  });
+  assert.match(output, /CEO → RRHH/);
+  assert.match(output, /UX → CEO → RRHH/);
+  assert.match(output, /Diseño en cola/);
+  assert.match(output, /0 nuevas incorporaciones/);
 });
