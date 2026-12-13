@@ -145,8 +145,12 @@ export function createPostgresOffice(pool: Pool, config: AccessConfig) {
         FOR SHARE OF m`,
         [workspaceId, projectId, actor.userId],
       );
+      // La sesión puede caducar mientras esperamos el bloqueo de afiliación.
+      const current = identify(sessionId);
       if (
         !rows.length ||
+        current.userId !== actor.userId ||
+        current.role !== actor.role ||
         (managerOnly &&
           (actor.role !== "manager" || actor.userId !== rows[0].manager_id))
       )
@@ -228,8 +232,10 @@ export function createPostgresOffice(pool: Pool, config: AccessConfig) {
     projectId: string,
     events: readonly TaskEvent[],
   ) {
+    // Los eventos del motor son inmutables, pero el llamante puede reutilizar la lista.
+    const batch = Array.isArray(events) ? [...events] : events;
     return inProject(sessionId, projectId, (db, userId) =>
-      saveBatch(db, userId, projectId, events),
+      saveBatch(db, userId, projectId, batch),
     );
   }
 
@@ -289,7 +295,7 @@ export function createPostgresOffice(pool: Pool, config: AccessConfig) {
             await saveBatch(db, userId, projectId, events);
             saved.add(first);
           }
-          return events;
+          return structuredClone(events);
         });
       },
       inventory: (session: string) =>
@@ -297,7 +303,9 @@ export function createPostgresOffice(pool: Pool, config: AccessConfig) {
       staffing: (session: string) =>
         access(session, async (_, userId) => run.staffing(userId)),
       history: (session: string) =>
-        access(session, async (_, userId) => run.history(userId)),
+        access(session, async (_, userId) =>
+          structuredClone(run.history(userId)),
+        ),
       scene: (session: string) =>
         access(session, async (_, userId) => run.scene(userId)),
       changes: (session: string, cursor = 0) =>
