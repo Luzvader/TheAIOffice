@@ -2,6 +2,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { startCluster } from "./postgres-cluster.mjs";
 import { createPostgresOffice, migrate } from "../src/postgres.ts";
+import { currentTransaction, transaction } from "../src/migrations.ts";
 import { acceptedProfiles, createTaskRun } from "../src/tasks.ts";
 import plan from "../examples/plan.json" with { type: "json" };
 import project from "../examples/project.json" with { type: "json" };
@@ -521,6 +522,158 @@ test("una sesión que caduca al comprobar la afiliación no confirma el alta", a
     [],
   );
   assert.equal((await run.history("ines")).at(-1).state, "review");
+});
+
+function sessionOffice(pool) {
+  const workspaceId = "estudio";
+  const sessions = new Map([
+    ["ines", { workspaceId, userId: "ines", role: "manager" }],
+    ["leo", { workspaceId, userId: "leo", role: "member" }],
+  ]);
+  const config = {
+    workspaceId,
+    resolveSession: (id) => sessions.get(id),
+    isActiveUser: (_, id) => ["ines", "leo", "eli"].includes(id),
+  };
+  return { repo: createPostgresOffice(pool, config), sessions, config };
+}
+
+// Dejar que PostgreSQL bloquee la escritura concreta antes de cambiar la sesión.
+async function duringWrite(pool, lock, start, change) {
+  const blocker = await pool.connect();
+  let pending;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(lock);
+    pending = Promise.allSettled([start()]);
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const waiters = await blocker.query(`
+        SELECT 1 FROM pg_locks WHERE NOT granted AND mode='RowExclusiveLock'
+          AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`);
+      if (waiters.rowCount) break;
+      assert.ok(Date.now() < deadline, "no se alcanzó la escritura esperada");
+    }
+    change();
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+  const [result] = await pending;
+  if (result.status === "rejected") throw result.reason;
+  return result.value;
+}
+
+const holdHires = "LOCK TABLE office.hired_resources IN SHARE MODE";
+
+for (const expires of [true, false]) {
+  const label = expires ? "caduca durante" : "sigue vigente durante";
+  test(`la sesión del revisor ${label} la escritura de perfiles`, async (t) => {
+    const { pool, repo: reader } = await setup(t);
+    const { repo, sessions } = sessionOffice(pool);
+    const run = await repo.startRun("ines", "one", job("one"));
+    const send = commands(run);
+    await send("plan", "plan");
+    await review(send);
+    const before = await run.history("ines");
+    const approval = duringWrite(
+      pool,
+      holdHires,
+      () => send("hr", "accept", {}, "leo"),
+      () => {
+        if (expires) sessions.delete("leo");
+      },
+    );
+    const [result] = await Promise.allSettled([approval]);
+    const history = await reader.history(
+      "ines",
+      "one",
+      before[0].correlationId,
+    );
+    const profiles = await pool.query(
+      "SELECT resource_id FROM office.hired_resources",
+    );
+    assert.deepEqual(
+      {
+        profiles: profiles.rowCount,
+        approvals: history.filter(
+          (e) => e.role === "hr" && e.action === "accept",
+        ).length,
+      },
+      expires ? { profiles: 0, approvals: 0 } : { profiles: 3, approvals: 1 },
+    );
+    if (expires) {
+      assert.equal(result.status, "rejected");
+      assert.equal(result.reason.message, "DENIED");
+      assert.deepEqual(history, before);
+      await assert.rejects(run.inventory("ines"), /RUN_INVALIDATED/);
+    } else {
+      assert.equal(result.status, "fulfilled");
+      assert.deepEqual(history, [...before, ...result.value]);
+      assert.equal((await run.inventory("ines")).installed.length, 3);
+    }
+  });
+}
+
+test("un cambio de rol al guardar un lote revierte también la transacción compartida", async (t) => {
+  const { pool, repo } = await setup(t);
+  const { sessions, config } = sessionOffice(pool);
+  const run = createTaskRun({
+    ...job("one"),
+    sessionId: "ines",
+    resolveSession: (userId) => ({
+      userId,
+      workspaceId: "estudio",
+      projectId: "one",
+    }),
+  });
+  const send = commands(run);
+  await send("plan", "plan");
+  await review(send);
+  const before = run.history("ines");
+  await repo.appendEvents("ines", "one", before);
+  const events = await send("hr", "accept", {}, "leo");
+  await assert.rejects(
+    duringWrite(
+      pool,
+      holdHires,
+      () =>
+        transaction(pool, async (db) => {
+          const shared = createPostgresOffice(currentTransaction(db), config);
+          await shared.appendEvents("leo", "one", events);
+        }),
+      () => {
+        sessions.get("leo").role = "manager";
+      },
+    ),
+    /DENIED/,
+  );
+  assert.deepEqual(
+    await repo.history("ines", "one", before[0].correlationId),
+    before,
+  );
+  assert.equal(
+    (await pool.query("SELECT * FROM office.hired_resources")).rowCount,
+    0,
+  );
+});
+
+test("sustituir la sesión durante el alta del responsable revierte el proyecto", async (t) => {
+  const { pool } = await setup(t);
+  const { repo, sessions } = sessionOffice(pool);
+  await assert.rejects(
+    duringWrite(
+      pool,
+      "LOCK TABLE office.members IN SHARE MODE",
+      () => repo.createProject("ines", "two"),
+      () => {
+        sessions.get("ines").userId = "eli";
+      },
+    ),
+    /DENIED/,
+  );
+  sessions.get("ines").userId = "ines";
+  await repo.createProject("ines", "two");
 });
 
 test("una aceptación de RRHH inventada no se puede adjuntar al historial", async (t) => {
