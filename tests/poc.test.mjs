@@ -251,7 +251,13 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
 async function textGuide(
   t,
   reduced,
-  { available = true, view, projects = false, storage = new Map() } = {},
+  {
+    available = true,
+    view,
+    beforeStage,
+    projects = false,
+    storage = new Map(),
+  } = {},
 ) {
   const { openGuide } = await import("../src/view/poc.mjs");
   const html = await readFile(
@@ -353,9 +359,15 @@ async function textGuide(
     );
   }
   get("poc").hidden = true;
+  get("zoom").hidden = /<div id="zoom" hidden>/.test(html);
   get("fallback").hidden = true;
   await openGuide(
-    view ? async () => ({ stage: () => view }) : undefined,
+    view
+      ? async () => {
+          beforeStage?.(get);
+          return { stage: () => view };
+        }
+      : undefined,
     projects ? "project" : "guide",
   );
   if (!available) return { get };
@@ -1758,4 +1770,30 @@ test("el acceso independiente al asistente se conserva si falla la oficina", asy
   const { get } = await textGuide(t, false, { available: false });
   assert.equal(get("assistant-link").hidden, false);
   assert.equal(get("assistant-link").href, "/asistente");
+});
+
+test("el zoom solo se activa cuando la vista 3D está lista y visible", async (t) => {
+  const camera = floorCamera();
+  let pending;
+  const { get, click } = await textGuide(t, true, {
+    projects: true,
+    view: camera.view,
+    beforeStage(node) {
+      pending = node("zoom").hidden;
+      node("team-view").onclick();
+      node("team-view").onclick();
+      pending &&= node("zoom").hidden;
+    },
+  });
+  assert.equal(pending, true);
+  assert.equal(get("zoom").hidden, false);
+  click("team-view");
+  assert.equal(get("zoom").hidden, true);
+  click("team-view");
+  assert.equal(get("zoom").hidden, false);
+  camera.view.draw = () => {
+    throw Error("Fallo de prueba");
+  };
+  click("overview");
+  assert.equal(get("zoom").hidden, true);
 });

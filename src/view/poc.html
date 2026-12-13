@@ -134,7 +134,10 @@
         >
       </button>
     </nav>
-    <div id="loading" role="status">Abriendo la oficina…</div>
+    <div id="loading" role="status">
+      Abriendo la oficina… Si no se abre, comprueba el servidor local y recarga
+      la página.
+    </div>
     <main id="poc" hidden>
       <nav id="run-rail" aria-label="Fases del proyecto" hidden></nav>
       <section class="scene" id="scene" aria-label="Oficina del recorrido">
@@ -207,7 +210,7 @@
           <div id="delivery-host" tabindex="-1"></div>
         </div>
         <div class="toolbar" id="toolbar">
-          <div id="zoom">
+          <div id="zoom" hidden>
             <button id="less" aria-label="Alejar" title="Alejar">−</button>
             <button
               id="overview"

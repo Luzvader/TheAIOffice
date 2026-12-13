@@ -321,7 +321,7 @@ async function start(data, loadStage, mode) {
   function showList(enabled) {
     list = enabled;
     $("world").hidden = list;
-    $("zoom").hidden = list;
+    $("zoom").hidden = !view || list;
     $("team-view").setAttribute("aria-pressed", String(list));
     $("list").hidden = !list;
     if (!list) draw(0, true);
@@ -665,6 +665,7 @@ async function start(data, loadStage, mode) {
       const { stage } = await loadStage();
       view = stage(canvas, $("bubbles"), followAgent, () => overview());
       configure();
+      $("zoom").hidden = !view || list || !!unmount;
       new ResizeObserver(() => draw(0, true)).observe(canvas);
     }
   } catch {
