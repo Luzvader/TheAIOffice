@@ -2,7 +2,7 @@
 
 Una oficina virtual 3D de agentes para personas y equipos. La idea es poder instalarla en un PC o servidor propio, hablar en privado con un CEO y compartir encargos concretos con un equipo de especialistas.
 
-**Estado actual · Simulación local de la asignación de trabajo.** Funciona desde la terminal con datos ficticios. Aún no incluye interfaz 3D, servidor web, autenticación real, almacenamiento persistente ni proveedores de IA.
+**Estado actual · Simulación local de la asignación de trabajo.** Funciona desde la terminal con datos ficticios. Aún no incluye interfaz 3D, servidor web, autenticación real ni proveedores de IA.
 
 ## Probar la oficina
 
@@ -11,10 +11,21 @@ Con Git, Node.js 22.18 o posterior de la rama 22, o Node.js 24, y npm, ejecuta d
 ```sh
 npm ci --ignore-scripts
 npm run demo
-npm run check
 ```
 
-La demo no necesita cuentas, claves de API ni acceso a modelos. El último comando compila TypeScript, comprueba el formato, ejecuta las pruebas con cobertura y repite la demo.
+La demo no necesita cuentas, claves de API ni acceso a modelos.
+
+## Probar la persistencia
+
+Para `npm run check` y `npm test` necesitas PostgreSQL 16 con sus herramientas de servidor y cliente en Linux o macOS. Ejecuta las pruebas con un usuario sin privilegios de root. Comprueba que `pg_config --bindir` apunta al directorio de los binarios de la versión 16. Si usas Homebrew, puedes seleccionarlo con `export PATH="$(brew --prefix postgresql@16)/bin:$PATH"`.
+
+Una vez instalado PostgreSQL, ejecuta `npm run check` para compilar TypeScript, comprobar el formato, ejecutar las pruebas con cobertura y repetir la demo.
+
+La prueba de integración `node --test tests/postgres.test.mjs` crea un clúster temporal con un socket Unix privado, sin TCP. Verifica las migraciones, el aislamiento y una copia con `pg_dump -Fc` y `pg_restore -1` en otra base vacía. El clúster se elimina al terminar. No hace falta arrancar un servicio ni configurar credenciales.
+
+El [adaptador de PostgreSQL](src/postgres.ts) es independiente de la demo. En el servidor, ejecuta `await migrate(pool)` con un `Pool` de `pg` y crea `createPostgresOffice(pool, config)` con los mismos adaptadores de identidad de [acceso](src/access.ts). Las operaciones de proyecto y miembros son asíncronas. La baja corta el acceso y conserva la autoría.
+
+Usa `appendEvents(sessionId, projectId, events)` solo con los eventos nuevos de [createTaskRun](src/tasks.ts) para una misma ejecución y autor. El motor decide las transiciones. No aceptes eventos enviados por clientes. `history(sessionId, projectId, correlationId)` devuelve el historial interno en orden. El motor sigue en memoria y no se reanuda automáticamente a partir de ese historial.
 
 ## Un encargo de ejemplo
 

@@ -99,6 +99,8 @@ test("la actualización conserva dos proyectos y la restauración conserva event
 test("una migración fallida revierte el DDL y se rechazan retrocesos o huellas alteradas", async (t) => {
   const pool = cluster.database(t);
   await migrate(pool, 1);
+  for (const target of [0, 1.5, 3])
+    await assert.rejects(migrate(pool, target), /INVALID_MIGRATION_TARGET/);
   await pool.query("CREATE TABLE office.events ()");
   await assert.rejects(migrate(pool), { code: "42P07" });
   const result = await pool.query(
@@ -128,6 +130,8 @@ test("solo el gestor del proyecto administra miembros y se revalida cada sesión
   await assert.rejects(repo.removeMember("s1", "portal", "ines"), denied);
   await assert.rejects(repo.removeMember("s1", "portal", "leo"), denied);
   await repo.addMember("s1", "portal", "leo");
+  await repo.addMember("s1", "portal", "ines");
+  await assert.rejects(repo.requireProject("s2", { id: "portal" }), denied);
   const check = () => repo.requireProject("s2", "portal");
   assert.deepEqual(await check(), {
     workspaceId: "estudio",
@@ -199,6 +203,14 @@ test("un lote inválido o concurrente no deja versiones parciales ni texto priva
     append([{ ...events[0], note: "centinela" }]),
     /INVALID_EVENT/,
   );
+  await assert.rejects(
+    repo.history("s1", "portal", "otro"),
+    /INVALID_CORRELATION/,
+  );
+  await assert.rejects(
+    append([{ ...events[0], state: "accepted" }]),
+    /INVALID_EVENT/,
+  );
   await assert.rejects(append([...events, events[0]]), /VERSION_CONFLICT/);
   assert.deepEqual(await read(), []);
   await append(events);
@@ -219,6 +231,22 @@ test("un lote inválido o concurrente no deja versiones parciales ni texto priva
     results.find((r) => r.status === "rejected").reason.message,
     /VERSION_CONFLICT/,
   );
+  for (const [action, expectedVersion, fields] of [
+    ["queue", 2, {}],
+    ["start", 3, { attemptId: "intento" }],
+    ["submit", 4, { attemptId: "intento", evidenceId: "informe" }],
+  ]) {
+    await append(
+      run.dispatch("s1", {
+        schemaVersion: 1,
+        commandId: action,
+        taskId: "plan",
+        action,
+        expectedVersion,
+        ...fields,
+      }),
+    );
+  }
   assert.deepEqual(await read(), run.history("s1"));
 });
 
@@ -243,4 +271,38 @@ test("PostgreSQL rechaza relaciones cruzadas incluso en SQL directo", async (t) 
     "UPDATE office.events SET workspace_id = 'otra'",
   ])
     await assert.rejects(pool.query(statement), { code: "23503" });
+});
+
+test("cada evento debe pertenecer al autor y al proyecto vigentes al guardar", async (t) => {
+  const pool = cluster.database(t);
+  await migrate(pool);
+  const { repo } = setup(pool);
+  for (const project of ["portal", "web"]) {
+    await repo.createProject("s1", project);
+    await repo.addMember("s1", project, "leo");
+  }
+  const run = await taskRun(repo, "s2", "portal");
+  const events = run.history("s2");
+  const append = (batch) => repo.appendEvents("s2", "portal", batch);
+  const read = () => repo.history("s1", "portal", events[0].correlationId);
+  for (const change of [{ authorId: "ines" }, { projectId: "web" }]) {
+    const mixed = [events[0], { ...events[1], ...change }];
+    await assert.rejects(append(mixed), denied);
+    assert.deepEqual(await read(), []);
+  }
+  await append(events);
+  const planned = run.dispatch("s2", {
+    schemaVersion: 1,
+    commandId: "planificar",
+    taskId: "plan",
+    expectedVersion: 1,
+    action: "plan",
+  });
+  await repo.removeMember("s1", "portal", "leo");
+  await assert.rejects(append(planned), denied);
+  assert.deepEqual(await read(), events);
+  assert.equal((await repo.requireProject("s2", "web")).userId, "leo");
+  await repo.addMember("s1", "portal", "leo");
+  await append(planned);
+  assert.deepEqual(await read(), run.history("s2"));
 });
