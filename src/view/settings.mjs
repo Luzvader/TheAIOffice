@@ -59,19 +59,19 @@ export function settings({
   let mountedFloor, unmount;
   function staffing(n) {
     if (!teams.has(n)) {
-      let settings;
+      let source, value;
       try {
-        const saved = storage.getItem(staffingKey(n));
-        if (saved) settings = capacity(8, JSON.parse(saved));
+        source = storage.getItem(staffingKey(n));
+        if (source) value = capacity(8, JSON.parse(source));
       } catch {
         // La jornada puede continuar con los ocho puestos iniciales.
       }
-      teams.set(n, settings ?? capacity(8));
+      teams.set(n, { source, value: value ?? capacity(8) });
     }
-    return teams.get(n);
+    return teams.get(n).value;
   }
-  function showStaffing(n) {
-    if (mountedFloor === n) return;
+  function showStaffing(n, refreshPanel = false) {
+    if (!refreshPanel && mountedFloor === n) return;
     unmount?.();
     unmount = undefined;
     mountedFloor = n;
@@ -81,15 +81,35 @@ export function settings({
       base: 8,
       settings: staffing(n),
       onChange(next) {
-        const value = capacity(8, next, staffing(n));
-        teams.set(n, value);
+        const entry = teams.get(n);
+        const value = capacity(8, next, entry.value);
+        const key = staffingKey(n);
+        let stale = false,
+          saved = false;
         try {
-          storage.setItem(staffingKey(n), JSON.stringify(value));
-          $("settings-status").textContent = "";
+          stale = storage.getItem(key) !== entry.source;
+          if (!stale) {
+            const source = JSON.stringify(value);
+            storage.setItem(key, source);
+            entry.source = source;
+            saved = true;
+          }
         } catch {
-          $("settings-status").textContent =
-            "Equipo aplicado solo a esta pestaña.";
+          // Sin almacenamiento, conservar los cambios en esta pestaña.
         }
+        if (stale) {
+          teams.delete(n);
+          showStaffing(n, true);
+          change();
+          $("settings-status").textContent =
+            "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
+          $("floor-staffing").querySelector('[data-staffing="limit"]')?.focus();
+          return false;
+        }
+        entry.value = value;
+        $("settings-status").textContent = saved
+          ? ""
+          : "Equipo aplicado solo a esta pestaña.";
         change();
       },
     });
