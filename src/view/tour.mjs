@@ -61,7 +61,7 @@ export function player(reduced) {
 
 export function shortcut({ key, target, altKey, ctrlKey, metaKey, shiftKey }) {
   if (altKey || ctrlKey || metaKey || shiftKey) return;
-  if (key === " " && target?.tagName === "BUTTON") return;
+  if (key === " " && ["BUTTON", "SUMMARY"].includes(target?.tagName)) return;
   return new Map([
     ["ArrowRight", "next"],
     ["ArrowLeft", "back"],
@@ -103,13 +103,18 @@ export function shot(frames, chapter, elapsed, paused, alternate) {
     meeting: trip.meeting + 2.6,
     return: trip.duration - 1,
   };
-  let travelTime = paused ? stops.meeting : stops.outbound;
+  let travelTime = trip && (paused ? stops.meeting : stops.outbound);
   let visitor = trip && trip.at(travelTime);
   const frame = {
     people,
     style,
     room: rooms.find((r) => r.id === chapter.room),
     mode: trip ? "both" : undefined,
+    get phase() {
+      if (!trip) return "";
+      if (visitor.action === "talk") return "Entrega";
+      return travelTime < trip.meeting ? "Ida" : "Vuelta";
+    },
     get upper() {
       return !!visitor?.floor;
     },

@@ -69,6 +69,7 @@ async function start({ frames, budget }) {
       }),
     );
 
+    $("trip-status").textContent = scene.phase;
     overview(false);
   }
 
@@ -310,8 +311,9 @@ async function start({ frames, budget }) {
       playback.tick(dt);
       if (index !== playback.index) display();
       else {
-        const upper = scene.upper;
+        const { upper, phase } = scene;
         scene.step(dt);
+        if (phase !== scene.phase) $("trip-status").textContent = scene.phase;
         if (upper !== scene.upper) configure();
         else draw(dt);
       }

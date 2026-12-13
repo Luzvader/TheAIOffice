@@ -192,6 +192,11 @@ main {
   font-size: 15px;
   text-shadow: 0 0 6px var(--paper);
 }
+.scene:has(#office.closeup) .location {
+  background: var(--paper);
+  padding: 9px 12px;
+  border-radius: 12px;
+}
 .location svg {
   color: #497b69;
 }
