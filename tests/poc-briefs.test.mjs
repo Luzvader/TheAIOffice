@@ -349,3 +349,93 @@ test("una ejecución nueva no hereda cambios de resultados o encargos", () => {
     1,
   );
 });
+
+test("borrar una partida deja contabilizadas las dos partidas restantes", () => {
+  const { prompt } = briefFor("personal");
+  for (const edited of [
+    prompt.replace("440 € y ", ""),
+    prompt.replace("440 € ", ""),
+  ]) {
+    const plan = hasResult("personal", edited);
+    assert.match(plan.outcome, /500 € por debajo del objetivo/);
+    assert.equal(
+      plan.steps.at(-1).rows.find(([key]) => key === "Gasto real")[1],
+      "1100 €",
+    );
+  }
+});
+
+test("el importe anterior a la etiqueta de gasto sustituye al importe de ejemplo", () => {
+  const plan = hasResult("personal", "Objetivo 1600 €. 2000 € de gastos.");
+  assert.match(plan.outcome, /400 € por encima del objetivo/);
+  assert.match(plan.outcome, /Saldo del mes 100 €/);
+});
+
+test("interpreta negaciones habituales del correo sin cambiar el sentido", () => {
+  for (const prompt of [
+    "No es obligatorio el correo",
+    "No se requiere el correo",
+    "Quiero que el correo no sea obligatorio",
+    "El correo no se requiere",
+  ]) {
+    const plan = hasResult("dev", prompt);
+    assert.equal(
+      plan.steps.find(({ preview }) => preview).preview.required,
+      false,
+    );
+  }
+  rejects(
+    "dev",
+    "No estoy pidiendo que el correo sea obligatorio",
+    "Correo opcional o déjalo pendiente",
+    "No es obligatorio el correo. El correo es obligatorio.",
+  );
+});
+
+test("rechaza intervalos, alternativas y números sobrantes en requisitos numéricos", () => {
+  rejects(
+    "consulting",
+    "Límite de 1.800 € o de 1.200 €",
+    "Límite de 1.800 € o de mil euros",
+    "Límite de 1.800 € en vez de mil euros",
+    "Límite de 1.800 €; 1200 €",
+    "Límite de 1.800 €; ١٢٠٠ €",
+    "No uses un límite de 1.800 €",
+  );
+  rejects(
+    "sysadmin",
+    "Recuperar entre 80 y 120 registros",
+    "Recuperar unos 120 registros o alrededor de 80",
+    "Recuperar 120 registros, 80 aparte",
+  );
+  rejects(
+    "personal",
+    "Objetivo 1600 €. Gastos: 900 €, € y 200 €.",
+    "Objetivo 1600 €. Gastos: 900 €, €.",
+    "Objetivo 1600 €. Gastos de un importe sin definir.",
+    "Objetivo 1600 €. Gastos: 900 €, falso y 200 €.",
+    "Objetivo 1600 €. Gastos: 900 €; 200 €.",
+    "Objetivo 1600 €. Gastos: 900 € o de 200 €.",
+    "Objetivo 1600 €. 2000 € de gastos; 1600 € de gastos.",
+  );
+  rejects(
+    "finance",
+    "Acciones 300, bonos 200, efectivo 100. 500 €.",
+    "Acciones 200 en bonos, efectivo 100.",
+  );
+});
+
+test("el parte rechaza alternativas incompletas y negaciones de referencia", () => {
+  rejects(
+    "soc",
+    "Parte sin o con referencia",
+    "Parte con o sin referencia",
+    "Parte con referencia o sin ella",
+    "No quiero un parte con referencia",
+  );
+  const withoutReference = hasResult(
+    "soc",
+    "Redacta el parte. No incluyas referencia.",
+  );
+  assert.match(withoutReference.outcome, /sin referencia/);
+});
