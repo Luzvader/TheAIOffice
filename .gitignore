@@ -94,6 +94,7 @@ GEMINI.md
 !/tests/view.test.mjs
 
 !/tests/scene.test.mjs
+!/tests/audio.test.mjs
 !/examples/office.mjs
 !/src/view/day.mjs
 !/src/view/shapes.mjs
