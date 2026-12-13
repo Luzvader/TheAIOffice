@@ -309,7 +309,8 @@ test("el escenario actualiza encuadre, actores y fondo tras cambiar de planta si
       shadowMap: {},
       setDrawingBufferSize() {},
       setRenderTarget() {},
-      render(_, camera) {
+      render(scene, camera) {
+        scene.updateMatrixWorld();
         size = camera.right;
       },
     },
@@ -328,6 +329,15 @@ test("el escenario actualiza encuadre, actores y fondo tras cambiar de planta si
   assert.deepEqual(view.draw(0, 0, true), [trip.at(0)]);
   assert.equal(bubbles.size, 1);
   assert.ok(size > previous);
+  assert.ok(view.atConnection(820, 430));
+  canvas.getBoundingClientRect = () => ({
+    left: 200,
+    top: -50,
+    width: 480,
+    height: 400,
+  });
+  assert.ok(view.atConnection(610, 165));
+  assert.equal(view.atConnection(820, 430), false);
   view.configure({ style: design(), staff: [] });
   view.draw(0, 0, true);
   assert.equal(bubbles.size, 0);
