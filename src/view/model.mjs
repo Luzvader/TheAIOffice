@@ -1,3 +1,4 @@
+import { furnishSite } from "./site-model.mjs";
 import { furnish } from "./project-model.mjs";
 import { Group } from "../../node_modules/three/build/three.module.js";
 import { group, ball, box, cylinder, hoop, shadow, mug } from "./shapes.mjs";
@@ -11,6 +12,7 @@ const wood = 0xb36a40,
   bark = 0x542e2b,
   ivory = 0xffefcf,
   iron = 0x373341;
+const linen = 0xe7d9bd;
 const cream = 0xffdda1,
   blue = 0x6097ab,
   orange = 0xd76743,
@@ -327,17 +329,14 @@ function emblem(parent, index, x) {
   }
 }
 
-function walls(world, style) {
-  box(world, dark, 0, -0.424, 0, 23.18, 0.613, 13.33, 3);
-  box(world, wood, 0, -0.247, 0, 23.34, 0.426, 13.47, 3);
-  box(world, oak, 0, -0.083, 0, 23.42, 0.141, 13.524, 3);
+function parquet(world, halfWidth, rows, pitch) {
   const timber = [0xefbc83, 0xedb77b, 0xe6ab70, 0xf1bc81, 0xf1c38f, 0xeab277];
-  for (let row = 0; row < 28; row++) {
-    const z = (row - 13.5) * 0.466;
-    let left = -11.49;
-    for (let j = 0; left < 11.49; j++) {
+  for (let row = 0; row < rows; row++) {
+    const z = (row + 0.5 - rows / 2) * pitch;
+    let left = -halfWidth;
+    for (let j = 0; left < halfWidth - 0.013; j++) {
       const length = Math.min(
-        11.49 - left,
+        halfWidth - left,
         j === 0 ? 0.85 + ((row * 1.61) % 3.27) : 3.88,
       );
       const x = left + length / 2;
@@ -349,7 +348,7 @@ function walls(world, style) {
         z,
         length - 0.013,
         0.058,
-        0.452,
+        pitch - 0.014,
       );
       if (length > 2) {
         box(
@@ -376,6 +375,13 @@ function walls(world, style) {
       left += length;
     }
   }
+}
+
+function walls(world, style) {
+  box(world, dark, 0, -0.424, 0, 23.18, 0.613, 13.33, 3);
+  box(world, wood, 0, -0.247, 0, 23.34, 0.426, 13.47, 3);
+  box(world, oak, 0, -0.083, 0, 23.42, 0.141, 13.524, 3);
+  parquet(world, 11.49, 28, 0.466);
   for (const s of sides) {
     box(world, oak, 0, 0.055, s * 6.555, 23.1, 0.145, 0.131, 1);
     box(world, oak, s * 11.512, 0.055, 0, 0.141, 0.145, 13.1, 1);
@@ -464,12 +470,7 @@ function chair(parent, x, z, angle, color, compact = false) {
     box(g, color, s * 0.379, 0.583, 0.007, 0.114, 0.34, 0.613, 2);
 }
 
-function screen(parent, x, y, z, yaw, variant, compact = false) {
-  const g = group(parent, x, y, z, yaw, "monitor");
-  box(g, iron, 0, 0.033, 0, 0.54, 0.066, 0.329, 1);
-  box(g, iron, 0, 0.241, 0, 0.114, 0.461, 0.089, 1);
-  box(g, iron, 0, 0.631, 0, 1.247, 0.799, 0.101, 1);
-  box(g, 0x263645, 0, 0.65, 0.056, 1.148, 0.658, 0.014);
+function display(g, variant) {
   box(g, 0x54607b, -0.453, 0.649, 0.068, 0.168, 0.653, 0.012);
   for (let i = 0; i < 3; i++)
     ball(g, books[i], -0.522 + i * 0.062, 0.935, 0.084, 0.034);
@@ -506,8 +507,22 @@ function screen(parent, x, y, z, yaw, variant, compact = false) {
     for (let i = 0; i < 3; i++)
       box(g, palette[i], 0.373, 0.838 - i * 0.17, 0.084, 0.205, 0.117, 0.014);
   }
+}
+
+function screen(parent, x, y, z, yaw, variant, compact = false) {
+  const g = group(parent, x, y, z, yaw, "monitor");
+  box(g, iron, 0, 0.033, 0, 0.54, 0.066, 0.329, 1);
+  box(g, iron, 0, 0.241, 0, 0.114, 0.461, 0.089, 1);
+  box(g, iron, 0, 0.631, 0, 1.247, 0.799, 0.101, 1);
+  box(g, 0x263645, 0, 0.65, 0.056, 1.148, 0.658, 0.014);
   ball(g, ivory, 0, 0.62, -0.064, 0.125, 0.129, 0.035);
-  ball(g, 0x82e0aa, 0.538, 0.282, 0.063, 0.029);
+  if (variant === null) {
+    // A sleeping display and an empty outline remain legible without colour.
+    hoop(g, linen, 0, 0.65, 0.082, 0.32, 0.32, 0.12).name = "vacant";
+  } else {
+    display(g, variant);
+    ball(g, 0x82e0aa, 0.538, 0.282, 0.063, 0.029);
+  }
   const keyboard = group(g, 0, 0.024, 0.493, 0, "keyboard");
   box(keyboard, iron, 0, 0, 0, 0.766, 0.046, 0.304, 1);
   if (compact) {
@@ -535,6 +550,16 @@ function notes(g, x, y, z, color) {
   box(pad, ivory, 0, 0.052, 0, 0.382, 0.054, 0.488);
   box(pad, color, 0, 0.086, 0, 0.4, 0.022, 0.517);
   box(pad, ivory, 0, 0.099, -0.121, 0.262, 0.011, 0.078);
+}
+
+function bouquet(g, x, z) {
+  const vase = group(g, x, 0.913, z, 0, "bouquet");
+  cylinder(vase, blue, 0, 0.14, 0, 0.26, 0.29, 0.26, true);
+  for (let i = 0; i < 5; i++) {
+    const stem = group(vase, 0, 0.17, 0, i * 1.257);
+    cylinder(stem, 0x467543, 0.075, 0.22, 0, 0.024, 0.48).rotation.z = -0.31;
+    ball(stem, i % 2 ? gold : 0xec7259, 0.15, 0.46, 0, 0.166);
+  }
 }
 
 function stations(world, style) {
@@ -571,16 +596,7 @@ function stations(world, style) {
     plant(g, -0.293, 0.905, 0.57, 0.53, ivory);
     notes(g, 0.32, 0.903, 0.875, blue);
     lamp(g, 0.11, 0.903, 0.295, 0.52);
-    if (style.bouquet) {
-      const vase = group(g, -0.25, 0.913, 1.05, 0, "bouquet");
-      cylinder(vase, blue, 0, 0.14, 0, 0.26, 0.29, 0.26, true);
-      for (let i = 0; i < 5; i++) {
-        const stem = group(vase, 0, 0.17, 0, i * 1.257);
-        cylinder(stem, 0x467543, 0.075, 0.22, 0, 0.024, 0.48).rotation.z =
-          -0.31;
-        ball(stem, i % 2 ? gold : 0xec7259, 0.15, 0.46, 0, 0.166);
-      }
-    }
+    if (style.bouquet) bouquet(g, -0.25, 1.05);
   }
   plant(world, -10.751, 0, 5.864, 1.157, orange);
   cabinet(world, -10.73, 3.643, 1.159, pi / 2);
@@ -593,12 +609,12 @@ function stations(world, style) {
   plant(world, -10.342, 0, -0.677, 1.05);
 }
 
-function boardrooms(world) {
+function director(world, occupied = true) {
   const x = -7.6;
   shelf(world, -10.166, -5.991, 1.54);
   shelf(world, -4.99, -5.991, 1.548);
   rug(world, x, -3.77, 5.95, 4.23, 0xb85a43, 0xf2bc73);
-  chair(world, x, -4.95, 0, 0x803e32);
+  chair(world, x, -4.95, 0, occupied ? 0x803e32 : linen);
   for (const s of sides)
     chair(world, x + s * 1.25, -2.62, pi + s * 0.42, 0x427467);
   const desk = group(world, x, 0, -3.914);
@@ -608,86 +624,77 @@ function boardrooms(world) {
   for (let i = -9; i <= 9; i++)
     box(desk, wood, i * 0.176, 0.435, 0.444, 0.087, 0.695, 0.037);
   box(desk, 0x487169, 0, 0.958, -0.084, 1.83, 0.031, 0.804, 1);
-  screen(desk, -0.817, 0.981, 0.066, pi - 0.641, 2);
+  screen(desk, -0.817, 0.981, 0.066, pi - 0.641, occupied ? 2 : null);
   notes(desk, 0.556, 0.986, 0.063, orange);
   lamp(desk, -1.6, 0.952, 0.082, 0.571);
   mug(desk, 1.227, 0.961, -0.211);
   plant(desk, 1.529, 0.96, 0.216, 0.411);
   plant(world, -10.626, 0, -2.39, 1.052);
   lamp(world, -4.53, 0, -3.46, 1.115);
-  for (const center of [0, 7.6]) {
-    const moon = center > 0;
-    const g = group(world, center, 0, 0);
-    const color = moon ? 0x537899 : 0x548677;
-    rug(
-      g,
-      0,
-      -3.89,
-      5.71,
-      4.018,
-      moon ? 0x80aaa9 : 0xe19a50,
-      moon ? 0xcbd6b8 : 0xffdd94,
-    );
-    chair(g, 0, -5.1, 0, color);
-    for (const s of sides) chair(g, s * 2.03, -3.85, -s * 1.32, color);
-    shadow(g, 0, -3.86, 5.025, 3.125, 0.069);
-    for (const s of sides) {
-      cylinder(g, dark, s * 0.844, 0.422, -3.855, 0.277, 0.774);
-      cylinder(g, wood, s * 0.844, 0.109, -3.855, 0.692, 0.108);
-    }
-    cylinder(g, wood, 0, 0.783, -3.85, 3.316, 0.133, 1.802);
-    cylinder(
-      g,
-      moon ? 0xffdda3 : 0xf4bf7f,
-      0,
-      0.855,
-      -3.85,
-      3.414,
-      0.108,
-      1.877,
-    );
-    for (const s of sides) {
-      notes(g, s * 1.058, 0.917, -3.788, s > 0 ? orange : blue);
-      mug(g, s * 0.924, 0.918, -4.329);
-    }
-    plant(g, 0, 0.927, -3.58, 0.396, orange);
-    box(g, iron, 0, 0.953, -4.344, 0.81, 0.048, 0.484, 1);
-    box(g, 0x5c6472, 0, 1.222, -4.084, 0.829, 0.545, 0.052, 1).rotation.x =
-      0.17;
-    ball(g, ivory, 0, 1.207, -4.034, 0.095, 0.095, 0.029);
-    if (moon) {
-      const chart = group(g, 2.067, 2.05, -6.198);
-      box(chart, dark, 0, 0, 0, 2.557, 1.624, 0.169, 1);
-      box(chart, 0x344962, 0, 0, 0.097, 2.396, 1.465, 0.092, 1);
-      for (let i = 0; i < 6; i++)
-        box(
-          chart,
-          i === 5 ? gold : 0x9bbdb4,
-          (i - 2.5) * 0.331,
-          -0.378 + 0.069 * i,
-          0.16,
-          0.205,
-          0.384 + i * 0.151,
-          0.034,
-        );
-      for (let i = 0; i < 3; i++)
-        box(
-          chart,
-          ivory,
-          -0.726,
-          0.463 - i * 0.127,
-          0.163,
-          0.542 - i * 0.112,
-          0.047,
-          0.03,
-        );
-    } else board(g, 2.105, -6.192, color);
-    cabinet(g, 2.265, -5.784, 2.246);
-    plant(g, 3.007, 1.031, -5.779, 0.553);
-    plant(g, 3.083, 0, -2.593, 1.069, moon ? orange : ivory);
-    plant(g, -2.74, 0.994, -1.604, 0.541, orange);
-    lamp(g, -3.19, 0, -5.84, 0.76);
+}
+
+function meeting(world, center, moon) {
+  const g = group(world, center, 0, 0);
+  const color = moon ? 0x537899 : 0x548677;
+  rug(
+    g,
+    0,
+    -3.89,
+    5.71,
+    4.018,
+    moon ? 0x80aaa9 : 0xe19a50,
+    moon ? 0xcbd6b8 : 0xffdd94,
+  );
+  chair(g, 0, -5.1, 0, color);
+  for (const s of sides) chair(g, s * 2.03, -3.85, -s * 1.32, color);
+  shadow(g, 0, -3.86, 5.025, 3.125, 0.069);
+  for (const s of sides) {
+    cylinder(g, dark, s * 0.844, 0.422, -3.855, 0.277, 0.774);
+    cylinder(g, wood, s * 0.844, 0.109, -3.855, 0.692, 0.108);
   }
+  cylinder(g, wood, 0, 0.783, -3.85, 3.316, 0.133, 1.802).name =
+    "meeting-table";
+  cylinder(g, moon ? 0xffdda3 : 0xf4bf7f, 0, 0.855, -3.85, 3.414, 0.108, 1.877);
+  for (const s of sides) {
+    notes(g, s * 1.058, 0.917, -3.788, s > 0 ? orange : blue);
+    mug(g, s * 0.924, 0.918, -4.329);
+  }
+  plant(g, 0, 0.927, -3.58, 0.396, orange);
+  box(g, iron, 0, 0.953, -4.344, 0.81, 0.048, 0.484, 1);
+  box(g, 0x5c6472, 0, 1.222, -4.084, 0.829, 0.545, 0.052, 1).rotation.x = 0.17;
+  ball(g, ivory, 0, 1.207, -4.034, 0.095, 0.095, 0.029);
+  if (moon) {
+    const chart = group(g, 2.067, 2.05, -6.198);
+    box(chart, dark, 0, 0, 0, 2.557, 1.624, 0.169, 1);
+    box(chart, 0x344962, 0, 0, 0.097, 2.396, 1.465, 0.092, 1);
+    for (let i = 0; i < 6; i++)
+      box(
+        chart,
+        i === 5 ? gold : 0x9bbdb4,
+        (i - 2.5) * 0.331,
+        -0.378 + 0.069 * i,
+        0.16,
+        0.205,
+        0.384 + i * 0.151,
+        0.034,
+      );
+    for (let i = 0; i < 3; i++)
+      box(
+        chart,
+        ivory,
+        -0.726,
+        0.463 - i * 0.127,
+        0.163,
+        0.542 - i * 0.112,
+        0.047,
+        0.03,
+      );
+  } else board(g, 2.105, -6.192, color);
+  cabinet(g, 2.265, -5.784, 2.246);
+  plant(g, 3.007, 1.031, -5.779, 0.553);
+  plant(g, 3.083, 0, -2.593, 1.069, moon ? orange : ivory);
+  plant(g, -2.74, 0.994, -1.604, 0.541, orange);
+  lamp(g, -3.19, 0, -5.84, 0.76);
 }
 
 function cafe(world, style) {
@@ -772,10 +779,15 @@ function assignment(parent, { from, to, at }) {
     box(card, wood, 0.052, 0.082 - i * 0.11, 0.068, 0.207, 0.037, 0.018);
     box(card, 0x458363, -0.111, 0.082 - i * 0.11, 0.068, 0.066, 0.059, 0.018);
   }
-  return (time, cards) => {
+  return (time, cards, poses) => {
     const active = cards?.find((c) => c.to === to);
-    const sender = active?.sender ?? start,
-      recipient = active?.recipient ?? end;
+    const sender =
+        active?.sender ?? (poses ? poses.get(active?.from ?? from) : start),
+      recipient = active?.recipient ?? (poses ? poses.get(to) : end);
+    if (!sender || !recipient) {
+      card.scale.setScalar(0.001);
+      return;
+    }
     const progress = cards
       ? (active?.progress ?? 0)
       : Math.min(1, Math.max(0, (time - at) / 1.4));
@@ -873,7 +885,7 @@ function connection(world, motion, mode, upper) {
       0.073,
       0.052,
     ).rotation.z = s * 0.62;
-    const panel = group(motion, x + s * 0.47, 0, -1.46);
+    const panel = group(motion, x + s * 0.47, 0, -1.46, 0, "lift-door");
     box(panel, 0x6a9490, 0, 1.33, 0, 0.928, 2.66, 0.111, 1);
     box(panel, 0x91bbb0, 0, 1.62, 0.052, 0.824, 1.876, 0.04, 1);
     box(panel, gold, -s * 0.386, 1.392, 0.083, 0.05, 2.433, 0.034);
@@ -886,6 +898,36 @@ function connection(world, motion, mode, upper) {
     doors.forEach(
       (door, i) => (door.position.x = x + sides[i] * (0.47 + 0.93 * open)),
     );
+}
+
+function bench(wing, style, x, z, w, color) {
+  const table = group(wing, x, 0, z, 0, "bench");
+  const mat = group(table, 0, 0, 0, 0, "rug");
+  box(mat, ivory, 0, 0.015, 0, w + 0.45, 0.03, 4.76, 1);
+  box(mat, color, 0, 0.035, 0, w + 0.31, 0.016, 4.62, 1);
+  shadow(table, 0, 0, w + 0.6, 3.8, 0.05);
+  for (const s of sides) {
+    box(table, dark, s * (w / 2 - 0.17), 0.43, 0, 0.13, 0.83, 1.98, 1);
+    box(table, color, s * (w / 2 - 0.17), 0.3, 0, 0.17, 0.12, 2.01);
+  }
+  box(table, wood, 0, 0.75, 0, w - 0.1, 0.1, 2.31);
+  box(table, style.wood, 0, 0.83, 0, w, 0.144, 2.4, 1);
+  box(table, color, 0, 1.04, 0, w - 0.15, 0.28, 0.08, 1);
+  box(table, ivory, 0, 1.19, 0, w - 0.13, 0.035, 0.1);
+  const pot = group(table, w / 2 - 0.22, 0.905, 0.28, 0, "plant");
+  cylinder(pot, ivory, 0, 0.13, 0, 0.29, 0.26, 0.29, true);
+  for (const s of sides)
+    ball(
+      pot,
+      s === 1 ? 0x84a555 : 0x478367,
+      s * 0.07,
+      0.35,
+      0,
+      0.15,
+      0.35,
+      0.16,
+    ).rotation.z = -s * 0.63;
+  return table;
 }
 
 function annex(world, style, { start, end, width, benches, seats }) {
@@ -936,70 +978,58 @@ function annex(world, style, { start, end, width, benches, seats }) {
     box(wing, oak, x, height / 4, 6.65 + side * 0.55, 2.1, height / 2, 0.34, 1);
 
   for (const { x, z, width: w, color } of benches) {
-    const table = group(wing, x, 0, z, 0, "bench");
-    const mat = group(table, 0, 0, 0, 0, "rug");
-    box(mat, ivory, 0, 0.015, 0, w + 0.45, 0.03, 4.76, 1);
-    box(mat, color, 0, 0.035, 0, w + 0.31, 0.016, 4.62, 1);
-    shadow(table, 0, 0, w + 0.6, 3.8, 0.05);
-    for (const s of sides) {
-      box(table, dark, s * (w / 2 - 0.17), 0.43, 0, 0.13, 0.83, 1.98, 1);
-      box(table, color, s * (w / 2 - 0.17), 0.3, 0, 0.17, 0.12, 2.01);
-    }
-    box(table, wood, 0, 0.75, 0, w - 0.1, 0.1, 2.31);
-    box(table, style.wood, 0, 0.83, 0, w, 0.144, 2.4, 1);
-    box(table, color, 0, 1.04, 0, w - 0.15, 0.28, 0.08, 1);
-    box(table, ivory, 0, 1.19, 0, w - 0.13, 0.035, 0.1);
-    const pot = group(table, w / 2 - 0.22, 0.905, 0.28, 0, "plant");
-    cylinder(pot, ivory, 0, 0.13, 0, 0.29, 0.26, 0.29, true);
-    for (const s of sides)
-      ball(
-        pot,
-        s === 1 ? 0x84a555 : 0x478367,
-        s * 0.07,
-        0.35,
-        0,
-        0.15,
-        0.35,
-        0.16,
-      ).rotation.z = -s * 0.63;
+    bench(wing, style, x, z, w, color);
   }
-  for (const [id, { x, z, angle, color }] of seats) {
-    chair(wing, x, z, angle, color, true);
-    const desk = group(wing, x, 0, z, angle + pi);
-    box(desk, color, 0, 0.913, -0.99, 1.5, 0.02, 0.87, 1);
-    screen(desk, 0, 0.93, -1.23, 0, id, true);
-    mug(desk, -0.87, 0.905, -0.87, ivory);
-  }
+  for (const [id, { x, z, angle, color }] of seats)
+    station(wing, { x, z, angle }, id, color, true);
+}
+
+function station(wing, { x, z, angle }, id, color = linen, compact = false) {
+  chair(wing, x, z, angle, color, compact);
+  const desk = group(wing, x, 0, z, angle + pi);
+  box(desk, color, 0, 0.913, -0.99, 1.5, 0.02, 0.87, 1);
+  screen(desk, 0, 0.93, -1.23, 0, id, compact);
+  if (id !== null) mug(desk, -0.87, 0.905, -0.87, ivory);
 }
 
 export function buildOffice(
   style = design(),
   mode = null,
   upper = false,
-  wing,
+  layout,
 ) {
   const world = new Group();
-  if (style.project)
-    furnish(world, style, {
-      chair,
-      rug,
-      screen,
-      plant,
-      windowBay,
-      artwork,
-      cabinet,
-      lamp,
-      shelf,
-      notes,
-      cafe,
-    });
+  const { site, staff: people = [] } = layout ?? {};
+  const kit = {
+    chair,
+    rug,
+    screen,
+    plant,
+    windowBay,
+    artwork,
+    cabinet,
+    lamp,
+    shelf,
+    notes,
+    cafe,
+    parquet,
+    emblem,
+    director,
+    meeting,
+    bench,
+    station,
+    bouquet,
+  };
+  if (site) furnishSite(world, style, site, people, upper, kit);
+  else if (style.project) furnish(world, style, kit);
   else {
     walls(world, style);
-    boardrooms(world);
+    director(world);
+    for (const center of [0, 7.6]) meeting(world, center, center > 0);
     stations(world, style);
     cafe(world, style);
   }
-  if (wing?.seats.size) annex(world, style, wing);
+  if (!site && layout?.seats.size) annex(world, style, layout);
   const hidden = [];
   world.traverse((node) => {
     if (Object.hasOwn(style, node.name) && style[node.name] === false)
@@ -1007,8 +1037,11 @@ export function buildOffice(
   });
   for (const node of hidden) node.removeFromParent();
   const motion = new Group();
-  const slide = mode ? connection(world, motion, mode, upper) : () => {};
-  if (style.project)
+  const offset = site ? site.right - 11.5 : 0;
+  const slide = mode
+    ? connection(group(world, offset), group(motion, offset), mode, upper)
+    : () => {};
+  if (!site && style.project)
     return {
       world,
       motion,
@@ -1019,12 +1052,16 @@ export function buildOffice(
   const transfers = [...handoffs, { from: 1, to: 9, at: 0 }].map((task) =>
     assignment(motion, task),
   );
-  const steam = Array.from({ length: 5 }, () =>
-    ball(motion, ivory, 0, 0, 0, 0.01),
-  );
-  const serving = mug(motion, dispenserX, 1.177, 1.256);
-  const stream = cylinder(
+  const bar = group(
     motion,
+    site ? site.rooms.find((r) => r.kind === "break").x - 7.6 : 0,
+  );
+  const steam = Array.from({ length: 5 }, () =>
+    ball(bar, ivory, 0, 0, 0, 0.01),
+  );
+  const serving = mug(bar, dispenserX, 1.177, 1.256);
+  const stream = cylinder(
+    bar,
     0x793f2a,
     dispenserX,
     1.428,
@@ -1033,17 +1070,25 @@ export function buildOffice(
     0.206,
   );
 
-  const clock = group(motion, -11.014, 2.059, -1.307, pi / 2);
+  stream.name = "pour";
+  const clock = group(
+    motion,
+    site ? site.left + 0.46 : -11.014,
+    2.059,
+    -1.307,
+    pi / 2,
+    "clock",
+  );
   cylinder(clock, dark, 0, 0, 0, 0.947, 0.137).rotation.x = pi / 2;
   cylinder(clock, ivory, 0, 0, 0.084, 0.822, 0.048).rotation.x = pi / 2;
   const minute = group(clock, 0, 0, 0.142);
   box(minute, dark, 0, 0.154, 0, 0.04, 0.329, 0.031);
   box(clock, dark, 0.094, 0.046, 0.139, 0.244, 0.06, 0.029).rotation.z = 0.489;
 
-  function animate(t, brewing, cards, doors = 0) {
+  function animate(t, brewing, cards, doors = 0, poses) {
     slide(doors);
     for (const [i, transfer] of transfers.entries())
-      transfer(t, i === handoffs.length ? (cards ?? []) : cards);
+      transfer(t, i === handoffs.length ? (cards ?? []) : cards, poses);
     minute.rotation.z = -t * 0.111;
     serving.scale.setScalar(brewing ? 1 : 0.001);
     stream.scale.y = brewing ? 0.14 : 0.001;

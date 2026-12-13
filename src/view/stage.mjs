@@ -5,6 +5,7 @@ import { batch, hoop } from "./shapes.mjs";
 import { buildOffice } from "./model.mjs";
 import { wingLayout, wingPose } from "./expansion.mjs";
 import { boss } from "./visit.mjs";
+import { seatFor } from "./site.mjs";
 
 const clamp = T.MathUtils.clamp;
 const closeup = { id: "follow", width: 7 };
@@ -28,7 +29,7 @@ export function cameraFrame(width, height, room, zoom) {
       : 7.6;
   const yaw = portrait ? 0.727 : 0.317;
   const elevation = portrait ? 0.729 : 0.568;
-  if (all && room.bounds) {
+  if (room.bounds) {
     // Orthographic extent of the entire floor, including the upper landing.
     const { w, d, h } = room.bounds;
     span = (w * Math.cos(yaw) + d * Math.sin(yaw)) * 1.05;
@@ -41,6 +42,29 @@ export function cameraFrame(width, height, room, zoom) {
     Math.min(width / span, Math.max(room.bounds ? 1 : 180, usable) / tall) *
     zoom;
   return { scale, top: mobile ? 47 : 6, yaw, elevation };
+}
+
+function previewPoses(site, staff, upper) {
+  const poses = new Map();
+  for (const person of staff) {
+    const seat = seatFor(site, person, upper);
+    if (!seat && person.id !== 9) throw new RangeError("AGENT_LIMIT");
+    const { x, z, angle, roomId } = seat ?? site.seats[0];
+    poses.set(
+      person.id,
+      seat
+        ? { x, z, angle, place: roomId, action: "type", sit: 1 }
+        : {
+            x: x + 1.25,
+            z: z + 2.33,
+            angle: Math.PI + 0.42,
+            place: "ceo",
+            action: "stand",
+            sit: 1,
+          },
+    );
+  }
+  return (person) => poses.get(person.id);
 }
 
 export function stage(
@@ -70,24 +94,44 @@ export function stage(
   scene.add(fill);
   let staff, sample, cards, actors, decor, marker, animate, mode;
   let puppets = [];
-  let bounds;
-  const general = (room) =>
-    bounds && room.id === "all"
+  let bounds, site;
+  function general(room) {
+    if (site && room.id !== "all") {
+      const zone = site.rooms.find((r) => r.id === room.id);
+      if (zone)
+        return {
+          ...zone,
+          bounds: { w: zone.w + 0.6, d: zone.d + 0.62, h: 5.1 },
+        };
+      room = rooms[0];
+    }
+    return bounds && room.id === "all"
       ? { ...room, x: bounds.x, z: bounds.z, bounds }
       : mode && room.id === "all"
         ? { ...room, extended: true, x: mode === "both" ? 2.9 : 1.75 }
         : room;
+  }
   function configure(options = {}) {
+    const roster = options.staff ?? (options.site ? [] : demo);
+    const plan = options.site;
+    const wing = plan ? null : wingLayout(roster);
+    // A client-supplied sample already follows the actual floor routes.
+    // Static previews place only the people supplied by that client.
+    const preview =
+      plan && !options.sample
+        ? previewPoses(plan, roster, options.upper)
+        : null;
     for (const puppet of puppets) puppet.bubble.remove();
     for (const layer of [actors, decor]) {
       if (!layer) continue;
       scene.remove(layer.result);
       layer.dispose();
     }
-    staff = options.staff ?? demo;
-    const wing = wingLayout(staff);
+    staff = roster;
+    site = plan;
     sample =
       options.sample ??
+      preview ??
       ((person, t) => {
         if (person.id >= 10) return wingPose(wing, person);
         if (person.id === 9) {
@@ -104,10 +148,25 @@ export function stage(
         }
         return guided(person, t);
       });
-    cards = options.cards;
+    cards = options.cards ?? (preview ? () => [] : undefined);
     mode = options.mode;
     bounds = null;
-    if (wing.seats.size) {
+    if (site) {
+      const margin = mode === "both" ? 6.08 : mode ? 3.8 : 0.22;
+      const left = site.left - 0.22,
+        right = site.right + margin;
+      bounds = {
+        left,
+        right,
+        front: site.front,
+        back: site.back,
+        x: (left + right) / 2,
+        z: (site.front + site.back) / 2,
+        w: right - left,
+        d: site.depth + 0.36,
+        h: mode ? 9.4 : 5.2,
+      };
+    } else if (wing.seats.size) {
       const left = Math.min(-12, -wing.width / 2);
       const right = Math.max(
         mode === "both" ? 17.5 : mode ? 15.2 : 12,
@@ -143,7 +202,12 @@ export function stage(
     });
     sun.shadow.camera.updateProjectionMatrix();
     camera.far = bounds ? 180 : 100;
-    const office = buildOffice(options.style, mode, options.upper, wing);
+    const office = buildOffice(
+      options.style,
+      mode,
+      options.upper,
+      site ? { site, staff } : wing,
+    );
     const { motion, world } = office;
     animate = office.animate;
     puppets = staff.map((person) => {
@@ -268,7 +332,11 @@ export function stage(
     // Face the landing as the visitor approaches, so the taller lift
     // cannot block the stairs, including on narrow screens.
     if (selected && follow.id === 9) {
-      const approach = clamp((selected.x - 6) / 6, 0, 1);
+      const approach = clamp(
+        (selected.x - (site?.right ?? 11.5) + 5.5) / 6,
+        0,
+        1,
+      );
       frame.yaw += (0.048 - frame.yaw) * approach;
       frame.elevation += (0.71 - frame.elevation) * approach;
     }
@@ -343,6 +411,9 @@ export function stage(
       frames.some((p) => p.action === "coffee"),
       cards?.(),
       frames.find((p) => p.doors)?.doors,
+      site
+        ? new Map(staff.map((person, i) => [person.id, frames[i]]))
+        : undefined,
     );
     actors.update();
     if (resized || unsettled) cached = false;
@@ -425,7 +496,7 @@ export function stage(
     );
     panZ = clamp(
       panZ + dx * sin - dz * cos,
-      -6 - general(room).z,
+      (bounds?.back ?? -6) - general(room).z,
       (bounds?.front ?? 6) - general(room).z,
     );
     pointers.set(e.pointerId, { x, y });
@@ -454,7 +525,7 @@ export function stage(
         camera,
       );
       const first = ray.intersectObjects(decor.result.children)[0];
-      return first?.point.x > 11.55 && first.point.z < 1;
+      return first?.point.x > (site?.right ?? 11.5) + 0.05 && first.point.z < 1;
     },
     location,
     magnify,

@@ -175,6 +175,7 @@ GEMINI.md
 !/src/view/day.mjs
 !/src/view/shapes.mjs
 !/src/view/model.mjs
+!/src/view/site-model.mjs
 !/src/view/people.mjs
 !/src/view/studio.css
 !/src/view/studio.mjs
