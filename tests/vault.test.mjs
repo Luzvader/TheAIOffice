@@ -130,3 +130,16 @@ test("no hay claves por defecto ni recuperación con credenciales débiles", () 
     /INVALID_VAULT/,
   );
 });
+
+test("una cadena de permisos mal formada nunca concede acceso global", () => {
+  const { vault, a, sessions } = setup();
+  sessions.get("leo").permissions = "api:read-all-disabled";
+  assert.throws(() => vault.list("leo", [a]), /DENIED/);
+  assert.throws(() => vault.reveal("leo", a), /DENIED/);
+});
+
+test("la reautenticación debe ser un booleano verificado", () => {
+  const { vault, a, sessions } = setup();
+  sessions.get("max").reauthenticated = "false";
+  assert.throws(() => vault.reveal("max", a), /DENIED/);
+});
