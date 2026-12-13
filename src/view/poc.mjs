@@ -6,7 +6,6 @@ import { rooms } from "./day.mjs";
 import { subCEO } from "./visit.mjs";
 
 const $ = (id) => document.getElementById(id);
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
 const labels = {
   draft: "Borrador",
@@ -16,14 +15,15 @@ const labels = {
   accepted: "Aceptada",
 };
 const number = (n) => String(n).padStart(2, "0");
-const help = $("help");
-const chooser = $("chooser");
-$("choose-funds").onclick = () => chooser.showModal();
-$("cancel-case").onclick = () => chooser.close();
-$("keys").onclick = () => help.showModal();
-$("close").onclick = () => help.close();
-
 async function start({ frames, budget }) {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const help = $("help");
+  const chooser = $("chooser");
+  $("choose-funds").onclick = () => chooser.showModal();
+  $("cancel-case").onclick = () => chooser.close();
+  $("keys").onclick = () => help.showModal();
+  $("close").onclick = () => help.close();
+
   const canvas = $("office");
   let scene,
     view,
@@ -445,13 +445,17 @@ async function start({ frames, budget }) {
   requestAnimationFrame(animate);
 }
 
-try {
-  const response = await fetch("/story.json");
-  if (!response.ok) throw new Error();
-  await start(await response.json());
-} catch {
-  $("poc").hidden = true;
-  $("loading").hidden = false;
-  $("loading").textContent =
-    "No se pudo abrir la guía. Comprueba el servidor local y recarga la página.";
+export async function openGuide() {
+  try {
+    const response = await fetch("/story.json");
+    if (!response.ok) throw new Error();
+    await start(await response.json());
+  } catch {
+    $("poc").hidden = true;
+    $("loading").hidden = false;
+    $("loading").textContent =
+      "No se pudo abrir la guía. Comprueba el servidor local y recarga la página.";
+  }
 }
+
+if (typeof document !== "undefined") await openGuide();
