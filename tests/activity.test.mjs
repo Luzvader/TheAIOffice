@@ -438,16 +438,27 @@ test("dos líderes aprovechan ambos grupos y una planificación simultánea empi
   }
   assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
 });
-test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+function mockView(t) {
   const errors = t.mock.method(console, "error", () => {});
   const contexts = [];
-  const { studio } = await import("../src/view/studio.mjs");
+
   class Element {
     children = [];
+    value = "";
+    hidden = true;
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+    }
+    get firstElementChild() {
+      return this.children[0];
+    }
     textContent = "";
     dataset = {};
     style = {};
-    classList = { add() {}, toggle() {} };
+    classList = { add() {}, toggle() {}, remove() {} };
     setAttribute() {}
     addEventListener() {}
     replaceChildren(...items) {
@@ -488,6 +499,7 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
       }
     },
     requestAnimationFrame: () => {},
+    cancelAnimationFrame: () => {},
     location: {
       protocol: "http:",
       hash: "#project=example&run=49352346-c810-4e27-acbf-149e65a5d19c",
@@ -508,14 +520,19 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
       else delete globalThis[name];
     });
   }
+  return { errors, contexts, get, source: () => source };
+}
+test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { errors, contexts, get, source } = mockView(t);
   const labels = { draft: "Borrador", running: "En curso" };
   await studio({}, labels);
-  assert.equal(source, undefined);
+  assert.equal(source(), undefined);
   location.protocol = "https:";
   await studio({}, labels);
   const roles = ["ceo", "leader", ...Array(5).fill("specialist")];
   const emit = (state, version) =>
-    source.onmessage({
+    source().onmessage({
       data: JSON.stringify(
         roles.map((role, i) => ({ desk: i + 1, state, role, version })),
       ),
@@ -524,12 +541,86 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
   assert.match(get("members").children.at(-1).textContent, /Borrador/);
   emit("running", 2);
   assert.match(get("members").children.at(-1).textContent, /En curso/);
-  source.onerror();
-  assert.ok(source.closed);
+  source().onerror();
+  assert.ok(source().closed);
   assert.equal(get("members").children.length, 0);
   assert.equal(get("live").textContent, "Sin conexión");
   assert.equal(errors.mock.callCount(), 0);
   assert.deepEqual(contexts, ["webgl2", "webgl2"]);
+});
+
+test("la lista de la oficina comparte selección y evidencia del encargo, incluso al cambiar y perder acceso sin WebGL", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { createOfficePlan } = await import("../src/floor-plan.ts");
+  const { get, source } = mockView(t);
+  location.protocol = "https:";
+  location.pathname = "/studio";
+  location.hash = "";
+  const office = createOfficePlan("norte", "web", crypto.randomUUID());
+  const reports = ["Alta", "Baja"].map((summary, i) => ({
+    officeId: office.id,
+    summary,
+    state: "review",
+    correlationId: crypto.randomUUID(),
+    evidence: [{ agentId: office.agents[2].id, result: "Evidencia " + i }],
+  }));
+  t.mock.method(globalThis, "fetch", async (path) =>
+    Response.json(
+      path === "/session"
+        ? { csrf: "a".repeat(43) }
+        : path.endsWith("access")
+          ? { canEdit: false }
+          : path.endsWith("tasks")
+            ? { tasks: reports }
+            : office,
+    ),
+  );
+  await studio(null, { review: "En revisión", running: "En curso" });
+  get("gate-project").value = "web";
+  get("gate-form").onsubmit({ preventDefault() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(get("project-gate").open, false);
+  assert.equal(get("profile-editor").hidden, true);
+  assert.equal(get("members").children.length, 5);
+  assert.equal(get("rooms").children.length, 7);
+  const first = source();
+  const emit = (channel, state) =>
+    channel.onmessage({
+      data: JSON.stringify(
+        office.agents.map(({ desk, role }) => ({
+          desk,
+          role,
+          state,
+          version: 1,
+        })),
+      ),
+    });
+  emit(first, "review");
+  get("members").children[2].onclick();
+  assert.equal(get("task").textContent, "En revisión");
+  assert.equal(get("who").textContent, office.agents[2].name + " · Diseño");
+  assert.equal(get("evidence").textContent, "Evidencia 0");
+  assert.equal(get("edit-desk").hidden, true);
+  get("office-toggle").onclick();
+  get("choose-task").value = reports[1].correlationId;
+  get("choose-task").onchange();
+  assert.ok(first.closed);
+  emit(first, "review");
+  assert.doesNotMatch(get("task").textContent, /En revisión/);
+  emit(source(), "running");
+  assert.equal(get("task").textContent, "En curso");
+  assert.equal(get("evidence").textContent, "Evidencia 1");
+  get("close-office").onclick();
+  get("unfollow").onclick();
+  assert.equal(get("following").hidden, true);
+  get("members").children[2].onclick();
+  source().onerror();
+  assert.equal(get("project-gate").open, true);
+  assert.equal(get("members").children.length, 0);
+  assert.equal(get("choose-task").children.length, 0);
+  assert.equal(get("who").textContent, "");
+  assert.equal(get("evidence").textContent, "");
+  assert.equal(get("view").hidden, true);
 });
 test("el ejemplo local comparte las acciones entre pestañas y solo permite cambios desde su origen", async () => {
   const { localEvents } = await import("../examples/office-run.mjs");
