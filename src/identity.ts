@@ -64,6 +64,7 @@ export type ProjectRequest = {
   userId: string;
   sessionHash: string;
   role: "admin" | "manager" | "member";
+  verifyRole: () => Promise<void>;
   route: string;
   post: boolean;
   input: unknown;
@@ -166,7 +167,7 @@ export function createIdentityHandler(
       const result = await sessions.authorized(
         token,
         projectId,
-        (db, [, , userId, sessionHash], role) =>
+        (db, [, , userId, sessionHash], role, verifyRole) =>
           extension({
             db,
             workspaceId,
@@ -174,6 +175,7 @@ export function createIdentityHandler(
             userId,
             sessionHash,
             role,
+            verifyRole,
             route: extra[2]!,
             post,
             input,

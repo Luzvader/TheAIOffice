@@ -79,6 +79,24 @@ const approval = z.strictObject({
 });
 const transition = z.strictObject({ version: z.int().min(1).max(3) });
 
+const preferencesChange = z.union([
+  officeOptions,
+  z.strictObject({ reset: z.literal(true) }),
+]);
+
+function mergeOptions(
+  current: unknown,
+  change: z.infer<typeof preferencesChange>,
+) {
+  if ("reset" in change) return {};
+  const initial = officeOptions.parse(current);
+  const agents = new Map(initial.agents?.map((agent) => [agent.desk, agent]));
+  for (const patch of change.agents ?? []) {
+    agents.set(patch.desk, { ...agents.get(patch.desk), ...patch });
+  }
+  return { ...initial, ...change, agents: [...agents.values()] };
+}
+
 async function office(request: ProjectRequest) {
   const { db, workspaceId, projectId, post, input, userId, route, role } =
     request;
@@ -93,8 +111,9 @@ async function office(request: ProjectRequest) {
   }
   const plan = await projectPlan(
     request,
-    post ? officeOptions.parse(input) : undefined,
+    post ? preferencesChange.parse(input) : undefined,
   );
+  if (post) await request.verifyRole();
   return route === "office.svg"
     ? { svg: renderOfficePlan(plan) }
     : { json: plan };
@@ -102,29 +121,32 @@ async function office(request: ProjectRequest) {
 
 async function projectPlan(
   { db, workspaceId, projectId }: ProjectRequest,
-  preferences?: z.infer<typeof officeOptions>,
+  preferences?: z.infer<typeof preferencesChange>,
 ) {
   const key = [workspaceId, projectId];
-  const existing = preferences
-    ? undefined
-    : (
-        await db.query(
-          "SELECT seed,options FROM office.project_offices WHERE workspace_id=$1 AND project_id=$2",
-          key,
-        )
-      ).rows[0];
+  const { rows } = await db.query(
+    `SELECT seed,options FROM office.project_offices WHERE workspace_id=$1 AND project_id=$2
+      ${preferences ? "FOR UPDATE" : ""}`,
+    key,
+  );
+  // Si dos solicitudes estrenan la oficina, ambas reciben la semilla ganadora.
   const row =
-    existing ??
+    rows[0] ??
     (
       await db.query(
-        `
-    INSERT INTO office.project_offices AS o (workspace_id,project_id,seed,options)
-    VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id,project_id)
-    DO UPDATE SET options=CASE WHEN $5 THEN excluded.options ELSE o.options END
-    RETURNING seed,options`,
-        [...key, randomUUID(), preferences ?? {}, preferences !== undefined],
+        `INSERT INTO office.project_offices AS o (workspace_id,project_id,seed)
+     VALUES ($1,$2,$3) ON CONFLICT (workspace_id,project_id)
+     DO UPDATE SET seed=o.seed RETURNING seed,options`,
+        [...key, randomUUID()],
       )
     ).rows[0];
+  if (preferences) {
+    row.options = mergeOptions(row.options, preferences);
+    await db.query(
+      "UPDATE office.project_offices SET options=$3 WHERE workspace_id=$1 AND project_id=$2",
+      [...key, row.options],
+    );
+  }
   return createOfficePlan(workspaceId, projectId, row.seed, row.options);
 }
 
@@ -183,7 +205,6 @@ const fields = `preview_id,correlation_id AS "correlationId",author_id AS "autho
   reviewer_id AS "reviewerId",summary,version,report`;
 type Brief = Parameters<typeof advanceTeam>[1] & {
   preview_id: string;
-  report: unknown;
 };
 
 async function advance(

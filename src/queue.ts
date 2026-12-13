@@ -286,7 +286,7 @@ export function createQueue(pool: Database, config: Config) {
     });
   }
 
-  function claim(sessionId: string, projectId: string) {
+  function claim(sessionId: string, projectId: string, attemptId?: string) {
     return inProject(sessionId, projectId, async (db, actor) => {
       await expire(db, projectId, actor, "claim");
       const { userId } = actor;
@@ -297,8 +297,9 @@ export function createQueue(pool: Database, config: Config) {
         FROM office.queue_attempts q
         JOIN office.tasks t USING (workspace_id,project_id,correlation_id,task_id,version)
         WHERE workspace_id=$1 AND project_id=$2 AND q.user_id=$3 AND q.state='pending'
+          AND ($4::text IS NULL OR q.attempt_id=$4)
         ORDER BY q.enqueued_at, q.attempt_id LIMIT 1 FOR UPDATE OF q,t SKIP LOCKED`,
-        [workspaceId, projectId, userId],
+        [workspaceId, projectId, userId, parse(ref.optional(), attemptId)],
       );
       if (!rows[0]) return null;
       const { tokens: reserved, ...request } = rows[0];

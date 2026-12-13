@@ -26,6 +26,7 @@ type Brief = {
   summary: string;
   correlationId: string | null;
   version: number;
+  report: unknown;
 };
 
 // Ejecutor de ejemplo para el alta móvil. Los casos son locales y reproducibles.
@@ -57,11 +58,12 @@ function receipt(
   attemptId: string,
   corrected: boolean,
   agentId: string,
+  summary: string,
 ) {
   const result = exercise(taskId, corrected);
   const used = taskId === "qa" || taskId === "audit" ? 7 : 8;
   const evidenceId = createHash("sha256")
-    .update(JSON.stringify([attemptId, taskId, agentId, result, used]))
+    .update(JSON.stringify([attemptId, taskId, agentId, summary, result, used]))
     .digest("hex");
   return { taskId, agentId, attemptId, evidenceId, result, used };
 }
@@ -143,7 +145,13 @@ function simulate(
     const attemptId = [correlationId, taskId, versions.get(taskId)].join("-");
     command(taskId, "start", { attemptId });
     const seat = roles.findIndex(([id]) => id === taskId);
-    const item = receipt(taskId, attemptId, corrected, office.agents[seat]!.id);
+    const item = receipt(
+      taskId,
+      attemptId,
+      corrected,
+      office.agents[seat]!.id,
+      summary,
+    );
     command(taskId, "submit", { attemptId, evidenceId: item.evidenceId });
     evidence.push(item);
   }
@@ -196,6 +204,15 @@ export async function advanceTeam(
   office: OfficePlan,
 ) {
   const { workspaceId, projectId, userId, role, db } = request;
+  if (brief.version > 0) {
+    const previous = simulate(
+      { workspaceId, projectId },
+      { ...brief, version: brief.version - 1 },
+      office,
+    );
+    if (!isDeepStrictEqual(brief.report, previous.report))
+      throw new Error("INVALID_REPORT");
+  }
   const { events, offset, report } = simulate(
     { workspaceId, projectId },
     brief,
@@ -243,7 +260,7 @@ export async function advanceTeam(
       version,
       attemptId,
     });
-    const lease = await queue.claim(userId, projectId);
+    const lease = await queue.claim(userId, projectId, attemptId);
     if (lease?.attemptId !== attemptId) throw new Error("QUEUE_BUSY");
     await queue.settle(userId, projectId, {
       attemptId,
