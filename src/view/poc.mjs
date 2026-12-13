@@ -42,6 +42,7 @@ async function start({ frames, budget }, loadStage) {
   function selectCase(next) {
     const paused = playback?.paused ?? reduced.matches;
     story = next;
+    $("assistant-link").href = "/asistente#" + story.id;
     chapters = story.steps.map((c) =>
       c.id === "floors" ? { ...c, seconds: 26 } : c,
     );
@@ -413,7 +414,8 @@ async function start({ frames, budget }, loadStage) {
     frames.at(-1).length;
   $("loading").hidden = true;
   $("poc").hidden = false;
-  selectCase(catalog[0]);
+  const requested = globalThis.location?.hash.slice(1);
+  selectCase(catalog.find((entry) => entry.id === requested) ?? catalog[0]);
   reduced.addEventListener("change", () => {
     playback.motion(reduced.matches);
     controls();

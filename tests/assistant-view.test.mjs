@@ -65,6 +65,7 @@ async function setup({
   connection = null,
   book,
   send = () => success,
+  brain = {},
 } = {}) {
   const { mountAssistant } = await import("../src/view/assistant.mjs");
   const html = await source("assistant.html");
@@ -115,6 +116,7 @@ async function setup({
     },
     create: async () => book,
     restore: async () => book,
+    ...brain,
   });
   await mountAssistant({
     root,
@@ -336,4 +338,336 @@ test("el bloqueo invalida una búsqueda en curso y cierra los datos al salir de 
   assert.equal(get("notes").children.length, 0);
   assert.equal(get("search").value, "");
   assert.equal(get("prompt").value, "");
+});
+
+test("otro enlace de terminal retira el código e invalida el envío y el cuaderno anteriores", async () => {
+  let locked = false;
+  const { page, calls, events, click, get, unlock, submit, change } =
+    await setup({
+      connection: profile,
+      send: () => ticket,
+      book: {
+        list: async () => [],
+        lock() {
+          locked = true;
+        },
+      },
+    });
+  await unlock();
+  await change("provider", "agent");
+  click("example");
+  await submit("request-form");
+  page.location.hash = "#access=segundo";
+  await events.hashchange();
+  assert.ok(locked);
+  assert.equal(get("prompt").value, "");
+  assert.equal(get("approval").open, false);
+  assert.doesNotMatch(page.location.hash, /access/);
+  assert.equal(get("provider").value, "builtin");
+  assert.equal(
+    new Headers(calls.at(-1).options.headers).get("X-Office-Session"),
+    "segundo",
+  );
+  click("confirm-send");
+  assert.equal(calls.at(-1).url, "/assistant/config");
+  page.location.hash = "#personal";
+  await events.hashchange();
+  assert.equal(get("case").value, "personal");
+});
+
+test("el conflicto de otra pestaña descarta los adjuntos y la autorización", async () => {
+  let locked = false;
+  const book = {
+    list: async (id, q) => {
+      if (q) throw Error("CONFLICT");
+      return [{ id: "1", text: "Nota de ejemplo", updatedAt: 10 }];
+    },
+    lock() {
+      locked = true;
+    },
+  };
+  const { unlock, get, click, calls, submit, change } = await setup({
+    book,
+    connection: profile,
+    send: () => ticket,
+  });
+  await unlock();
+  const box = get("notes").children[0].children[0].children[0];
+  box.checked = true;
+  box.onchange();
+  await change("provider", "agent");
+  click("example");
+  await submit("request-form");
+  assert.equal(get("approval").open, true);
+  get("search").value = "nuevo";
+  await get("search").oninput();
+  assert.ok(locked);
+  assert.equal(get("approval").open, false);
+  assert.equal(get("selection").textContent, "Sin notas adjuntas");
+  await click("confirm-send");
+  assert.equal(calls.length, 2);
+});
+
+test("las notas se guardan por elección y el borrado se limita al caso confirmado", async () => {
+  const data = new Map(),
+    commands = [];
+  const book = {
+    list: async (id) => [...data.values()].filter((n) => n.caseId === id),
+    async save(caseId, text, id = "1") {
+      commands.push(["save", caseId, text, id]);
+      data.set(id, { caseId, text, id, updatedAt: 123 });
+    },
+    async remove(caseId, id) {
+      commands.push(["remove", caseId, id]);
+      data.delete(id);
+    },
+    async clear(caseId) {
+      commands.push(["clear", caseId]);
+      data.clear();
+    },
+    lock() {},
+  };
+  const { page, get, submit, click, unlock } = await setup({ book });
+  await unlock();
+  click("example");
+  await submit("request-form");
+  assert.equal(data.size, 0);
+  click("save-answer");
+  assert.equal(get("note").value, success.text);
+  await submit("note-form");
+  const tools = () => get("notes").children[0].children[1].children;
+  tools()[1].click();
+  get("note").value = "Actualizada";
+  await submit("note-form");
+  assert.deepEqual(commands.at(-1), ["save", "dev", "Actualizada", "1"]);
+  page.confirm = () => false;
+  await tools()[2].click();
+  await click("clear");
+  assert.equal(commands.length, 2);
+  page.confirm = () => true;
+  await tools()[2].click();
+  assert.deepEqual(commands.at(-1), ["remove", "dev", "1"]);
+  click("new-note");
+  get("note").value = "Otra nota";
+  await submit("note-form");
+  await click("clear");
+  assert.deepEqual(commands.at(-1), ["clear", "dev"]);
+});
+
+test("el nombre del cuaderno acepta guiones y restringe los caracteres con la sintaxis HTML", async () => {
+  const html = await source("assistant.html");
+  const pattern = new RegExp(
+    "^" + html.match(/pattern="([^"]+)"/)[1] + "$",
+    "v",
+  );
+  assert.ok(pattern.test("mi-cuaderno"));
+  assert.ok(!pattern.test("Usar espacios"));
+});
+
+test("crear, restaurar y descargar una copia del cuaderno no realizan solicitudes", async () => {
+  const restored = [],
+    downloaded = [];
+  const book = {
+    list: async () => [],
+    lock() {},
+    backup: async () => {
+      downloaded.push(true);
+      return "copia ficticia";
+    },
+  };
+  const brain = {
+    exists: async () => false,
+    restore: async (name, pass, data) => {
+      restored.push([name, data]);
+      return book;
+    },
+  };
+  const { get, click, calls, submit } = await setup({ book, brain });
+  const enter = () => {
+    get("book-name").value = "notas";
+    get("password").value = "frase de ensayo";
+    return submit("access-form");
+  };
+  click("create-book");
+  await enter();
+  assert.equal(get("workspace").hidden, false);
+  await click("backup");
+  assert.equal(downloaded.length, 1);
+  click("lock");
+  click("restore-book");
+  get("file").files = [{ size: 4 * 1024 * 1024 + 1 }];
+  await enter();
+  assert.match(get("access-status").textContent, /4 MiB/);
+  assert.equal(restored.length, 0);
+  get("file").files = [{ size: 10, text: async () => "copia ficticia" }];
+  await enter();
+  assert.deepEqual(restored, [["notas", "copia ficticia"]]);
+  assert.equal(get("password").value, "");
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ["/assistant/config"],
+  );
+});
+
+test("cancelar la apertura bloquea el resultado tardío y no muestra su contenido", async () => {
+  let finish,
+    locked = false;
+  const { get, click, submit } = await setup({
+    brain: {
+      unlock: async () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    },
+  });
+  click("open-book");
+  get("book-name").value = "prueba";
+  get("password").value = "frase de ensayo";
+  const pending = submit("access-form");
+  await Promise.resolve();
+  click("close-access");
+  finish({
+    lock() {
+      locked = true;
+    },
+  });
+  await pending;
+  assert.equal(locked, true);
+  assert.equal(get("workspace").hidden, true);
+  assert.equal(get("password").value, "");
+});
+
+test("un fallo externo informa de cuota sin sustituir el destino ni revelar detalles", async () => {
+  const { get, click, calls, change, submit } = await setup({
+    connection: {
+      ...profile,
+      id: "nvidia",
+      origin: "https://example.invalid",
+      remote: true,
+    },
+    send: ({ url }) => {
+      if (url.endsWith("prepare")) return ticket;
+      throw Error("detalle interno");
+    },
+  });
+  await change("provider", "nvidia");
+  click("example");
+  await submit("request-form");
+  assert.match(get("cost").textContent, /cuota/);
+  await click("confirm-send");
+  assert.match(get("notice").textContent, /cuota/);
+  assert.doesNotMatch(get("notice").textContent, /detalle interno/);
+  assert.equal(calls.length, 3);
+  assert.equal(get("provider").value, "nvidia");
+  assert.equal(calls[2].body.provider, "nvidia");
+  assert.equal(calls[2].options.redirect, "error");
+});
+
+test("el acceso inválido y los mensajes incompletos no habilitan un envío", async () => {
+  const { get, click, change, submit, calls } = await setup();
+  await change("provider", "agent");
+  click("example");
+  await submit("request-form");
+  assert.equal(calls.length, 1);
+  const second = await setup({
+    connection: profile,
+    send: () => ({ ticket: "x", messages: [] }),
+  });
+  await second.change("provider", "agent");
+  second.click("example");
+  await second.submit("request-form");
+  assert.ok(!second.get("approval").open);
+  assert.match(second.get("notice").textContent, /formato/);
+  assert.equal(second.calls.length, 2);
+});
+
+test("los campos admiten el máximo en Unicode y la ayuda explica el presupuesto", async () => {
+  const html = await source("assistant.html");
+  for (const [id, max] of [
+    ["password", 256],
+    ["prompt", 2000],
+    ["search", 6000],
+    ["note", 6000],
+  ]) {
+    const tag = html.match(
+      new RegExp('<(?:input|textarea)[^>]*id="' + id + '"[^>]*>'),
+    )[0];
+    const limit = tag.match(/maxlength="(\d+)"/);
+    if (limit) assert.ok(Number(limit[1]) >= 2 * max, id);
+  }
+  assert.match(html, /12 intentos/);
+  assert.match(html, /1024 tokens/);
+});
+
+test("la frase admite de 12 a 256 puntos de código y rechaza sustitutos aislados", async () => {
+  const phrases = [];
+  const book = { list: async () => [], lock() {} };
+  const { get, click, submit } = await setup({
+    brain: {
+      unlock: async (n, p) => {
+        phrases.push([...p].length);
+        return book;
+      },
+    },
+  });
+  for (const phrase of [
+    "🧭".repeat(11),
+    "a".repeat(12) + "\ud800",
+    "🧭".repeat(257),
+    "🧭".repeat(12),
+    "🧭".repeat(256),
+  ]) {
+    click("open-book");
+    get("book-name").value = "demo";
+    get("password").value = phrase;
+    await submit("access-form");
+    assert.equal(get("password").value, "");
+    if (get("access").open) click("close-access");
+    else click("lock");
+  }
+  assert.deepEqual(phrases, [12, 256]);
+});
+
+test("el contador y el envío aceptan 2000 puntos de código sin fragmentar emojis", async () => {
+  const { get, calls, submit } = await setup();
+  const value = "🧭".repeat(2000);
+  get("prompt").value = value;
+  get("prompt").oninput();
+  assert.equal(get("count").textContent, "2000 / 2000");
+  await submit("request-form");
+  assert.equal(calls.at(-1).body.prompt, value);
+  for (const invalid of [value + "x", "a\udc00"]) {
+    get("prompt").value = invalid;
+    get("prompt").oninput();
+    await submit("request-form");
+  }
+  assert.equal(calls.length, 2);
+});
+
+test("ni búsqueda ni guardado admiten textos mal formados o de más de 6000 puntos", async () => {
+  const searched = [],
+    saved = [];
+  const book = {
+    async list(id, q) {
+      if (q) searched.push([...q].length);
+      return [];
+    },
+    async save(id, value) {
+      saved.push([...value].length);
+    },
+    lock() {},
+  };
+  const { get, submit, click, unlock } = await setup({ book });
+  await unlock();
+  const limit = "🧭".repeat(6000);
+  for (const value of [limit + "a", "mal\ud800", limit]) {
+    get("search").value = value;
+    await get("search").oninput();
+    click("new-note");
+    get("note").value = value;
+    await submit("note-form");
+    if (get("edit").open) click("close-edit");
+  }
+  assert.deepEqual(searched, [6000]);
+  assert.deepEqual(saved, [6000]);
 });
