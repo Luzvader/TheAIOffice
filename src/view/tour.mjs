@@ -81,7 +81,7 @@ export function shortcut({ key, target, altKey, ctrlKey, metaKey, shiftKey }) {
 export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
   const people = cast(frames[chapter.frame]).map((p) => ({
     ...p,
-    name: staff[p.id - 1].name,
+    name: team.names?.[p.id - 1] ?? staff[p.id - 1].name,
     title: team.roles?.[p.id - 1] ?? staff[p.id - 1].title,
     color: team.colors?.[p.id - 1] ?? p.color,
   }));

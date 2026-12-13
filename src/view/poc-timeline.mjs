@@ -11,10 +11,8 @@ export function projectRun(plan, reduced) {
     steps.filter((s) => s.gate).length !== 1
   )
     throw new RangeError("DECISION");
-  const clock = player(
-    reduced,
-    steps.map((step) => ({ seconds: step.preview ? 12 : 9 })),
-  );
+  const itinerary = steps.map((step) => ({ seconds: step.preview ? 12 : 9 }));
+  const clock = player(reduced, itinerary);
   let reached = 0,
     approved = false,
     continuous = !reduced;
@@ -56,8 +54,10 @@ export function projectRun(plan, reduced) {
     get complete() {
       return clock.index === steps.length - 1;
     },
-    get decision() {
-      return decision;
+    get remaining() {
+      return this.auto && !this.paused
+        ? Math.ceil(itinerary[this.index].seconds - this.elapsed)
+        : null;
     },
     snapshot({ frames, revisions }) {
       const variant = Object.hasOwn(revisions, plan.id) && revisions[plan.id];

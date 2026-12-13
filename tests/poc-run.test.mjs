@@ -452,3 +452,86 @@ test("el resultado web llega a la descarga tras la decisión y el traspaso entre
   assert.equal(get("transfer-status").textContent, "");
   assert.equal(get("run-rail").hidden, true);
 });
+
+test("la recepción de un envío anterior no se atribuye al texto que se acaba de editar", async () => {
+  const { get, click, outgoing } = await panel();
+  const ack = click("send-prompt");
+  get("project-prompt").value = "Prueba B";
+  get("project-prompt").oninput();
+  await ack;
+  assert.equal(outgoing[0][1].prompt, "Prueba A");
+  assert.equal(get("transfer-status").textContent, "");
+  assert.equal(get("send-prompt").disabled, false);
+});
+test("el cambio de variante permite recuperar un encargo editado sin releer el prompt de ejemplo", async () => {
+  const { get, click } = await panel();
+  const value = "Mis instrucciones de ejemplo A";
+  get("project-prompt").value = value;
+  get("project-prompt").oninput();
+  click("change-prompt");
+  assert.equal(get("project-prompt").value, "Prueba B");
+  assert.match(get("change-label").textContent, /mi prompt/i);
+  click("change-prompt");
+  assert.equal(get("project-prompt").value, value);
+});
+test("cada planta tiene responsables identificables en escena y al narrar el paso", async () => {
+  const { projectTeam } = await import("../src/view/poc-run.mjs");
+  const { briefFor, planProject } = await import("../src/view/poc-briefs.mjs");
+  const { shot } = await import("../src/view/tour.mjs");
+  const { cases } = await import("../src/view/poc-cases.mjs");
+  const consulting = cases.find((s) => s.id === "consulting");
+  const { steps } = planProject("consulting", briefFor("consulting").prompt);
+  const names = new Set();
+  const { frames } = story();
+  for (const step of steps.filter((s) => s.floor !== undefined)) {
+    const team = projectTeam(consulting, step);
+    const person = shot(frames, step, 0, true, false, team).staff.find(
+      (p) => p.id === step.actor,
+    );
+    assert.equal(person.name, team.names[step.actor - 1]);
+    names.add(person.name);
+  }
+  assert.equal(names.size, 4);
+});
+test("el temporizador explica el avance y se detiene durante las decisiones", async () => {
+  const { projectRun } = await timeline();
+  const p = projectRun(example(), false);
+  assert.equal(p.remaining, 9);
+  p.tick(2.2);
+  assert.equal(p.remaining, 7);
+  p.togglePause();
+  p.tick(100);
+  assert.equal(p.remaining, null);
+  p.togglePause();
+  assert.equal(p.remaining, 7);
+  p.tick(100);
+  p.tick(100);
+  p.tick(100);
+  assert.equal(p.waiting, true);
+  assert.equal(p.remaining, null);
+  p.approve();
+  assert.equal(p.remaining, 9);
+});
+test("el selector anuncia la función de cada caso y el enlace del asistente vuelve a la oficina", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(
+    new URL("../src/view/poc.html", import.meta.url),
+    "utf8",
+  );
+  for (const word of [
+    "Control de calidad",
+    "Reintentos",
+    "Privacidad",
+    "Auditoría y memoria",
+    "Cadena de agentes",
+    "Suboficinas",
+  ])
+    assert.ok(html.includes(word), word);
+  assert.match(
+    await readFile(
+      new URL("../src/view/assistant.html", import.meta.url),
+      "utf8",
+    ),
+    /Volver a la oficina/,
+  );
+});

@@ -53,6 +53,7 @@ async function start(data, loadStage, mode, incoming) {
     showPreview: showDelivery,
     siteDocument,
     sendDraft,
+    syncMotion: motionControls,
     reduced: () => reduced.matches,
   });
   function selectCase(next, draft) {
@@ -190,7 +191,7 @@ async function start(data, loadStage, mode, incoming) {
       ? "Planta de " + team.floor
       : follow
         ? interactive
-          ? (team.location ? team.location + " · " : "") + follow.name
+          ? (team.location ?? follow.name)
           : "Visita a Dirección"
         : (team.location ??
           (room.id === "all" ? "Planta principal" : room.label));
@@ -271,12 +272,15 @@ async function start(data, loadStage, mode, incoming) {
     configure();
   }
 
-  function controls() {
+  function motionControls() {
     $("pause-text").textContent = playback.paused ? "Reanudar" : "Pausar";
     $("play-icon").setAttribute(
       "href",
       playback.paused ? "#i-play" : "#i-pause",
     );
+  }
+  function controls() {
+    motionControls();
     if (interactive) project.controls();
     else $("auto").setAttribute("aria-checked", String(playback.auto));
   }
@@ -553,6 +557,7 @@ async function start(data, loadStage, mode, incoming) {
     ) {
       const index = playback.index;
       playback.tick(dt);
+      if (interactive && playback.auto) project.updateTime();
       if (index !== playback.index) {
         if (interactive) project.render();
         else display();

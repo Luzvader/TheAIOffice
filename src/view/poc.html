@@ -88,25 +88,29 @@
       <button id="choose-dev">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" /></svg
-        >Desarrollo
+        ><span class="route-label"
+          >Desarrollo<small>Control de calidad</small></span
+        >
       </button>
       <button id="choose-sysadmin">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="2" y="3" width="20" height="8" rx="2" />
           <rect x="2" y="14" width="20" height="7" rx="2" />
           <path d="M6 7h1m4 0h6M6 17.5h1m4 0h6" /></svg
-        >Sistemas
+        ><span class="route-label">Sistemas<small>Reintentos</small></span>
       </button>
       <button id="choose-soc">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z" />
           <path d="m8 12 3 3 5-6" /></svg
-        >SOC
+        ><span class="route-label">SOC<small>Privacidad</small></span>
       </button>
       <button id="choose-funds" aria-haspopup="dialog" aria-controls="chooser">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 20V9h5v11m0 0V4h6v16m0 0v-7h5v7M2 20h20" /></svg
-        >Finanzas
+        ><span class="route-label"
+          >Finanzas<small>Auditoría y memoria</small></span
+        >
         <svg class="down" viewBox="0 0 24 24" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />
         </svg>
@@ -115,12 +119,16 @@
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="2" y="3" width="20" height="18" rx="2" />
           <path d="M2 8h20m-14 0v13M6 5.5h.2" /></svg
-        >Agencia web
+        ><span class="route-label"
+          >Agencia web<small>Cadena de agentes</small></span
+        >
       </button>
       <button id="choose-consulting">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg
-        >Consultora TI
+        ><span class="route-label"
+          >Consultora TI<small>Suboficinas</small></span
+        >
       </button>
     </nav>
     <div id="loading" role="status">Abriendo la oficina…</div>
@@ -227,7 +235,7 @@
           </div>
           <p id="project-hint"></p>
           <div class="interpretation" id="interpretation">
-            <b id="check-label">La oficina aplicará</b
+            <b id="check-label">Requisito detectado</b
             ><span role="status" id="project-check"></span>
           </div>
           <button id="begin-project" class="run-primary">
@@ -253,7 +261,9 @@
         </div>
         <div id="project-work" hidden>
           <div class="run-meta">
-            <span id="run-phase"></span><span id="run-index"></span>
+            <span id="run-phase"></span
+            ><span id="countdown" aria-hidden="true" hidden></span
+            ><span id="run-index"></span>
           </div>
           <h1 id="run-title" tabindex="-1"></h1>
           <div class="run-speech">
@@ -569,11 +579,14 @@
       </p>
       <button id="choose-finance">
         <b>Firma de inversión</b
-        ><small>Concilia movimientos y revisa el informe.</small>
+        ><small>Una auditoría independiente detecta un apunte duplicado.</small>
       </button>
       <button id="choose-personal">
         <b>Finanzas personales</b
-        ><small>Prepara y comprueba un presupuesto.</small>
+        ><small
+          >Guarda un presupuesto en el segundo cerebro y recupéralo otro
+          mes.</small
+        >
       </button>
     </dialog>
     <dialog id="help" aria-labelledby="help-title">

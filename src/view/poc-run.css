@@ -686,3 +686,148 @@
     padding: 16px;
   }
 }
+
+/* La función que se practica es visible antes de elegir el proyecto. */
+#routes .route-label {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+#routes .route-label small {
+  font-weight: 500;
+  letter-spacing: 0;
+  font-size: 12px;
+  color: var(--soft);
+}
+#routes [aria-current] .route-label small {
+  color: #f3f8e9;
+}
+#routes button {
+  padding: 5px clamp(10px, 1.35vw, 25px);
+}
+#countdown {
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+#run-gate:not([hidden]) ~ .run-navigation #run-edit {
+  flex: 0 1 auto;
+  padding: 8px 11px;
+}
+#run-approve {
+  min-width: min(174px, 100%);
+}
+#delivery-view:has(.delivery-signup) {
+  width: min(90%, 515px);
+}
+#delivery-host .delivery-signup {
+  padding: clamp(16px, 2.1vw, 30px);
+  gap: 14px;
+}
+#delivery-host .delivery-signup-title {
+  font-size: 23px;
+  letter-spacing: -0.03em;
+}
+#delivery-host .delivery-signup-fields {
+  align-items: center;
+  gap: 12px;
+}
+#delivery-host .delivery-signup-value {
+  padding: 10px;
+}
+#delivery-host .delivery-signup-status {
+  padding: 10px;
+}
+@media (max-width: 1070px) {
+  #routes button {
+    padding: 3px 9px;
+  }
+  #routes .route-label small {
+    font-size: 11px;
+  }
+}
+@media (max-width: 906px) {
+  #routes .route-label small {
+    display: none;
+  }
+  #routes button {
+    padding: 3px 7px;
+  }
+}
+@media (max-width: 730px) {
+  #routes .route-label {
+    display: block;
+    text-align: center;
+  }
+  #routes button {
+    padding: 2px 3px;
+  }
+  #delivery-host .delivery-signup {
+    padding: 13px;
+    gap: 8px;
+  }
+  #delivery-host .delivery-signup-title {
+    font-size: 18px;
+  }
+  #delivery-host .delivery-signup-fields {
+    gap: 7px;
+  }
+  #delivery-host .delivery-signup-value,
+  #delivery-host .delivery-signup-status {
+    padding: 6px;
+  }
+  #poc[data-mode="project"] .location {
+    background: var(--paper);
+    border-radius: 8px;
+    padding: 5px 7px;
+  }
+  #poc[data-mode="project"] .scene {
+    height: clamp(198px, 25svh, 310px);
+  }
+}
+@media (max-width: 540px) {
+  #run-gate:not([hidden]) ~ .run-navigation #run-edit {
+    width: 100%;
+    min-height: 37px;
+  }
+  .project-panel h1 {
+    font-size: 23px;
+  }
+  #project-draft .project-intro {
+    margin: 6px 0 0;
+    font-size: 13px;
+  }
+  #project-draft .prompt-field {
+    margin-top: 9px;
+  }
+  #project-draft #project-prompt {
+    height: 94px;
+    min-height: 88px;
+    font-size: 16px;
+    line-height: 1.28;
+  }
+  #project-draft .interpretation {
+    margin: 8px 0;
+    padding: 9px 11px;
+  }
+  #project-hint {
+    margin: 5px 0;
+    font-size: 12px;
+  }
+  #project-draft .prompt-tools {
+    margin: 0;
+  }
+  .prompt-head label {
+    font-size: 13px;
+  }
+  #project-draft #begin-project {
+    min-height: 44px;
+  }
+  #project-draft .interpretation b {
+    display: inline;
+    margin-right: 5px;
+  }
+  #project-draft .interpretation b:after {
+    content: " · ";
+  }
+}

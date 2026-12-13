@@ -2,12 +2,22 @@ import { projectRun, projectReport } from "./poc-timeline.mjs";
 import { teamFor } from "./poc-lab.mjs";
 import { staff } from "./day.mjs";
 
+// The same physical desks can belong to distinct teams on other floors.
+const floorNames = [
+  ["Vera", "Celia", "Mara", "Raúl", "Ada"],
+  ["Vera", "Lara", "Pau", "Teo", "Ada"],
+  ["Vera", "Eva", "Álex", "Mar", "Ada"],
+  ["Vera", "Dani", "Sara", "Jaime", "Ada"],
+];
 export function projectTeam(story, step) {
-  return teamFor(
+  const team = teamFor(
     story,
     { id: step?.floor === undefined ? "project" : "work" },
     { floor: step?.floor },
   );
+  if (story.id === "consulting" && team.location)
+    team.names = floorNames[step.floor];
+  return team;
 }
 
 function saveFile(name, type, text) {
@@ -34,6 +44,7 @@ export function mountProject({
   siteDocument,
   sendDraft,
   download = saveFile,
+  syncMotion = () => {},
 }) {
   const $ = (id) => doc.getElementById(id);
   const text = (id, value) => {
@@ -50,13 +61,16 @@ export function mountProject({
     run = null,
     last,
     previous,
+    savedPrompt,
     transfer,
     preview;
   const speaker = (step) => {
     const person = staff[step.actor - 1];
     const team = projectTeam(story, step);
     const name = team.roles?.[step.actor - 1] ?? person.title;
-    return [person.name, team.location, name].filter(Boolean).join(" · ");
+    return [team.names?.[step.actor - 1] ?? person.name, team.location, name]
+      .filter(Boolean)
+      .join(" · ");
   };
   function validate() {
     const plan = planProject(story.id, prompt.value);
@@ -64,7 +78,7 @@ export function mountProject({
     $("begin-project").disabled = invalid;
     prompt.setAttribute("aria-invalid", String(invalid));
     $("interpretation").dataset.invalid = String(invalid);
-    text("check-label", invalid ? "Revisa el prompt" : "La oficina aplicará");
+    text("check-label", invalid ? "Revisa el prompt" : "Requisito detectado");
     text("project-check", plan.error ?? plan.summary);
     text("prompt-length", [...prompt.value].length + " / 2000");
     const externalOK =
@@ -74,7 +88,13 @@ export function mountProject({
     $("send-prompt").disabled = !!transfer || !externalOK;
     text(
       "change-label",
-      prompt.value === brief.alternative ? "Volver al ejemplo" : brief.change,
+      prompt.value === brief.alternative
+        ? savedPrompt === undefined
+          ? "Volver al ejemplo"
+          : "Recuperar mi prompt"
+        : prompt.value === brief.prompt
+          ? brief.change
+          : "Usar ejemplo alternativo",
     );
     return plan;
   }
@@ -108,6 +128,7 @@ export function mountProject({
     if (story === next && incoming === undefined) return resume();
     story = next;
     brief = briefFor(story.id);
+    savedPrompt = undefined;
     last = previous = null;
     text("project-feature", brief.feature);
     text("project-title", brief.title);
@@ -190,8 +211,16 @@ export function mountProject({
       $("view-second").hidden = step.preview.version !== 2;
     }
   }
+  function updateTime() {
+    const remaining = run?.remaining;
+    const label = remaining ? "Siguiente en " + remaining + " s" : "";
+    const indicator = $("countdown");
+    if (indicator.textContent !== label) indicator.textContent = label;
+    if (indicator.hidden === !!label) indicator.hidden = !label;
+  }
   function controls() {
     if (!run) return;
+    updateTime();
     const { auto, paused, waiting, complete } = run;
     $("run-auto").hidden = waiting || complete;
     $("run-auto").setAttribute("aria-checked", String(auto && !paused));
@@ -356,11 +385,13 @@ export function mountProject({
     transfer = null;
     button.disabled = false;
     if (!run) validate();
+    if (!fromResult && prompt.value !== value) return;
     status.textContent = received
       ? "Borrador abierto en otra pestaña. Sin envío a modelos."
       : "No se pudo copiar. Permite abrir una pestaña local y vuelve a intentarlo.";
   }
   prompt.oninput = () => {
+    savedPrompt = undefined;
     status.textContent = "";
     validate();
   };
@@ -376,10 +407,20 @@ export function mountProject({
     }
   };
   bind("begin-project", begin);
-  bind("reset-prompt", () => fill(brief.prompt));
-  bind("change-prompt", () =>
-    fill(prompt.value === brief.alternative ? brief.prompt : brief.alternative),
-  );
+  bind("reset-prompt", () => {
+    savedPrompt = undefined;
+    fill(brief.prompt);
+  });
+  bind("change-prompt", () => {
+    if (prompt.value === brief.alternative) {
+      const initial = savedPrompt ?? brief.prompt;
+      savedPrompt = undefined;
+      fill(initial);
+    } else {
+      savedPrompt = prompt.value === brief.prompt ? undefined : prompt.value;
+      fill(brief.alternative);
+    }
+  });
   bind("send-prompt", () => transferDraft(false));
   bind("share-report", () => transferDraft(true));
   bind("run-edit", edit);
@@ -388,6 +429,7 @@ export function mountProject({
   bind("run-back", () => command("back"));
   bind("run-auto", () => {
     run.toggleAuto();
+    syncMotion();
     controls();
   });
   bind("inspect-project", () =>
@@ -418,6 +460,7 @@ export function mountProject({
   });
   return {
     select,
+    updateTime,
     command,
     render,
     controls,
