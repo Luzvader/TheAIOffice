@@ -581,3 +581,51 @@ test("el ejemplo local comparte las acciones entre pestañas y solo permite camb
   call("/local/meet", "POST", headers);
   assert.equal(a.messages.length, b.messages.length + 1);
 });
+
+test("RRHH conserva puesto y título al recuperar el flujo, incluso sin silla libre", async () => {
+  const { cast } = await import("../src/view/activity.mjs");
+  const { subscribe } = await import("../src/view/link.mjs");
+  const hire = { desk: 6, role: "hr", state: "running", version: 3 };
+  const roles = ["ceo", "leader", "specialist", "specialist", "auditor"];
+  const team = roles.map((role, i) => ({
+    desk: i + 1,
+    role,
+    state: "planned",
+    version: 2,
+  }));
+  const [person] = cast([hire]);
+  assert.equal(person.title, "RRHH");
+  let source, members;
+  const connect = () =>
+    subscribe(
+      "/events",
+      (rows) => {
+        members = cast(rows ?? []);
+      },
+      class {
+        constructor() {
+          source = this;
+        }
+        close() {}
+      },
+    );
+  const emit = (rows) => source.onmessage({ data: JSON.stringify(rows) });
+  connect();
+  emit([...team, hire]);
+  const selected = members.find((p) => p.desk === hire.desk);
+  assert.ok(selected.id);
+  assert.equal(selected.title, "RRHH");
+  source.onerror();
+  assert.deepEqual(members, []);
+  const stop = connect();
+  emit([{ ...hire, state: "review", version: 4 }, ...team]);
+  assert.deepEqual(members.at(-1), {
+    ...selected,
+    state: "review",
+    version: 4,
+  });
+  emit([...team, hire, ...[7, 8].map((desk) => ({ ...hire, desk }))]);
+  assert.equal(members.at(-1).title, "RRHH");
+  assert.equal(members.at(-1).id, undefined);
+  stop();
+});
