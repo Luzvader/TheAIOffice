@@ -402,22 +402,52 @@ test("la falta de plaza para RRHH se detecta incluso antes del presupuesto inici
   assert.throws(simulate, /BUDGET/);
 });
 
-test("cancelar un lote conserva su escritorio y no libera otra plaza", () => {
+test("al cancelar, RRHH vuelve a espera sin perder el historial ni descontar el gasto", () => {
   const f = fixture();
   f.policy.agentLimit = 6;
   f.design.requires = [{ capability: "layout" }];
   const run = f.run();
   const send = commands(run);
   const ceo = startWork(send, "plan");
+  assert.equal(run.staffing("ines").activeAgents, 6);
   send("hr", "cancel");
   const scene = run.scene("ines");
-  assert.throws(
-    () => send("plan", "request-hire", request(ceo, "preview")),
-    /AGENT_LIMIT/,
-  );
-  assert.deepEqual(run.scene("ines"), scene);
+  assert.equal(run.staffing("ines").activeAgents, 5);
   assert.equal(scene[1].state, "cancelled");
   assert.equal(run.staffing("ines").reservedTokens, 8650);
+  const [, next] = send("plan", "request-hire", request(ceo, "preview"));
+  assert.equal(next.desk, 7);
+  assert.deepEqual(run.scene("ines")[1], scene[1]);
+  assert.equal(run.staffing("ines").activeAgents, 6);
+  approveHire(send, next.taskId);
+  assert.equal(run.staffing("ines").activeAgents, 5);
+  assert.equal(run.staffing("ines").reservedTokens, 8800);
+});
+
+test("la plaza queda ocupada mientras se confirma la cancelación y se libera también al agotar intentos", () => {
+  const f = fixture();
+  f.policy.agentLimit = 6;
+  f.design.requires = [{ capability: "layout" }];
+  const run = f.run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  const ticket = startWork(send, "hr");
+  send("hr", "cancel");
+  assert.equal(run.staffing("ines").activeAgents, 6);
+  assert.equal(run.scene("ines")[1].state, "cancelling");
+  send("hr", "confirm-cancel", ticket);
+  assert.equal(run.staffing("ines").activeAgents, 5);
+  const [, next] = send("plan", "request-hire", request(ceo, "preview"));
+  send(next.taskId, "plan");
+  for (let i = 0; i < 3; i++) {
+    const attempt = { attemptId: "attempt-" + i };
+    send(next.taskId, "queue");
+    send(next.taskId, "start", attempt);
+    assert.equal(run.staffing("ines").activeAgents, 6);
+    send(next.taskId, "fail", attempt);
+  }
+  assert.equal(run.scene("ines").at(-1).state, "failed");
+  assert.equal(run.staffing("ines").activeAgents, 5);
 });
 
 test("sin plazas la líder conserva el intento y puede usar una skill instalada", () => {
@@ -454,7 +484,7 @@ test("sin plazas la líder conserva el intento y puede usar una skill instalada"
   );
 });
 
-test("el CEO reserva la plaza doce en curso y comparte la solicitud sin crear la trece", () => {
+test("la plaza doce de RRHH se comparte hasta terminar la última solicitud", () => {
   const f = fixture();
   const tasks = f.proposal.tasks;
   while (tasks.length < 11)
@@ -468,25 +498,45 @@ test("el CEO reserva la plaza doce en curso y comparte la solicitud sin crear la
   const send = commands(run);
   const ceo = startWork(send, "plan");
   const ux = startWork(send, "ux");
+  const count = () => run.staffing("ines").activeAgents;
+  assert.equal(count(), 11);
   const [, hr] = send("plan", "request-hire", request(ceo, "layout"));
   assert.equal(hr.desk, 12);
+  assert.equal(count(), 12);
   assert.equal(send("ux", "request-hire", request(ux, "layout")).length, 1);
+  const [, preview] = send("plan", "request-hire", request(ceo, "preview"));
+  assert.notEqual(preview.desk, hr.desk);
+  assert.equal(count(), 12);
+  approveHire(send, hr.taskId);
+  assert.equal(count(), 12);
+  assert.equal(send("plan", "request-hire", request(ceo, "layout")).length, 1);
+  approveHire(send, preview.taskId);
+  assert.equal(count(), 11);
+  assert.equal(send("ux", "request-hire", request(ux, "preview")).length, 1);
+  assert.equal(count(), 11);
+  assert.equal(run.scene("leo").length, 13);
+  assert.deepEqual(run.inventory("ines").installed, ["designer", "reader"]);
+});
+
+test("una clave por gestión hasta cien, sin reciclar puestos ni gastar tras el rechazo", () => {
+  const f = fixture();
+  f.policy.agentLimit = 6;
+  f.staffing.tokensPerHire = 1;
+  const run = f.run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  const hire = () => send("plan", "request-hire", request(ceo, "layout"));
+  for (let desk = 6; desk <= 100; desk++) {
+    const [, batch] = hire();
+    assert.equal(batch.desk, desk);
+    send(batch.taskId, "cancel");
+  }
   const before = run.staffing("ines");
   const history = run.history("ines");
-  assert.throws(
-    () => send("plan", "request-hire", request(ceo, "preview")),
-    /AGENT_LIMIT/,
-  );
+  assert.throws(hire, /AGENT_LIMIT/);
   assert.deepEqual(run.history("ines"), history);
   assert.deepEqual(run.staffing("ines"), before);
-  approveHire(send, hr.taskId);
-  assert.equal(send("plan", "request-hire", request(ceo, "layout")).length, 1);
-  assert.throws(
-    () => send("ux", "request-hire", request(ux, "preview")),
-    /AGENT_LIMIT/,
-  );
-  assert.equal(run.scene("leo").length, 12);
-  assert.deepEqual(run.inventory("ines").installed, ["designer"]);
+  assert.equal(before.activeAgents, 5);
 });
 
 test("el CEO contrata en plena ejecución sin reiniciar intentos ni renumerar puestos", () => {

@@ -16,7 +16,7 @@ import {
   MAX_AGENT_LIMIT,
   extraStaff,
 } from "./staffing.mjs";
-import { officeLayout, roomViews, seatFor } from "./site.mjs";
+import { hrAppearance, officeLayout, roomViews, seatFor } from "./site.mjs";
 import { mountAudio } from "./audio-panel.mjs";
 
 const actions = {
@@ -47,10 +47,32 @@ function caption(tag, text) {
   return element;
 }
 
+// Las claves de cada solicitud siguen en el flujo. Para el reparto se
+// elige una gestión abierta y se indica cuántas atiende el residente.
+function eventRoster(rows) {
+  const pending = rows.filter(
+    (p) =>
+      p.role === "hr" && !["accepted", "failed", "cancelled"].includes(p.state),
+  );
+  const attending = pending.sort((a, b) => a.desk - b.desk)[0];
+  const people = cast(rows.filter((p) => p.role !== "hr"));
+  if (attending) {
+    people.push({
+      ...attending,
+      ...hrAppearance,
+      name: "Puesto " + attending.desk,
+      title: "RRHH",
+      requests: pending.length,
+    });
+    people.sort((a, b) => a.desk - b.desk);
+  }
+  return people;
+}
+
 // Los números de una ejecución son claves de evento. Solo la copia visual
 // necesita plazas consecutivas si algún número no cabe en la planta.
 function eventActors(roster, site) {
-  const people = roster.slice(0, site.limit);
+  const people = roster.slice(0, MAX_AGENT_LIMIT);
   const free = new Set(site.seats.map((s) => s.desk));
   const places = new Map();
   const ceo = people.find((p) => p.id === 1);
@@ -59,7 +81,8 @@ function eventActors(roster, site) {
     free.delete(1);
   }
   for (const p of people) {
-    if (p !== ceo && free.delete(p.desk)) places.set(p, p.desk);
+    if (p.role === "hr") places.set(p, site.hrSeat.desk);
+    else if (p !== ceo && free.delete(p.desk)) places.set(p, p.desk);
   }
   return people.map((p) => {
     const desk =
@@ -248,7 +271,10 @@ export async function studio(project, labels, adapters = {}) {
       : tasks()
         ? Math.min(
             MAX_AGENT_LIMIT,
-            Math.max(DEFAULT_AGENT_LIMIT, level ? 0 : roster.length),
+            Math.max(
+              DEFAULT_AGENT_LIMIT,
+              level ? 0 : roster.filter((p) => p.role !== "hr").length,
+            ),
           )
         : options.staffing(level).agentLimit;
     const cached = sites.get(level);
@@ -497,6 +523,11 @@ export async function studio(project, labels, adapters = {}) {
   function members() {
     list.clear();
     $("members").replaceChildren();
+    const hr = staff.find((p) => p.role === "hr");
+    $("hr-presence").textContent = hr
+      ? "RRHH · En consulta · " +
+        (hr.requests === 1 ? "1 solicitud" : hr.requests + " solicitudes")
+      : "RRHH · En espera · No ocupa plaza";
     for (const person of staff) {
       const button = document.createElement("button");
       const mark = caption("b", person.name[0]);
@@ -624,9 +655,10 @@ export async function studio(project, labels, adapters = {}) {
   $("loading").hidden = true;
   $("back").hidden = false;
   function localRoster(rows) {
-    const people = cast(rows);
+    const people = eventRoster(rows);
     for (const p of people)
-      if (p.id >= 1 && p.id <= demo.length) p.name = demo[p.id - 1].name;
+      if (p.role === "hr") p.name = "Clara";
+      else if (p.id >= 1 && p.id <= demo.length) p.name = demo[p.id - 1].name;
     return people;
   }
   $("back").onclick = () => {
@@ -725,11 +757,14 @@ export async function studio(project, labels, adapters = {}) {
         ? "Motor local"
         : "En directo"
       : "Sin conexión";
-    const next = example ? localRoster(snapshot ?? []) : cast(snapshot ?? []);
+    const next = example
+      ? localRoster(snapshot ?? [])
+      : eventRoster(snapshot ?? []);
+    const identity = (p) => [p.id, p.desk, p.role, p.requests];
     const same =
       connected &&
-      JSON.stringify(next.map((p) => [p.id, p.desk, p.role])) ===
-        JSON.stringify(roster.map((p) => [p.id, p.desk, p.role]));
+      JSON.stringify(next.map(identity)) ===
+        JSON.stringify(roster.map(identity));
     roster = next;
     if (!same) configure();
     else {

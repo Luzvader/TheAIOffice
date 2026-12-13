@@ -953,6 +953,80 @@
 #staff-cancel {
   border-color: #788e83;
 }
+.hr-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid #d9cede;
+  border-radius: 14px;
+  background: #f7f2fa;
+  color: #473354;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.hr-panel > div {
+  flex: 1 1 134px;
+}
+.hr-panel strong {
+  color: inherit;
+  font-size: 14px;
+}
+.hr-panel span {
+  display: block;
+  font-size: 13px;
+  margin-top: 2px;
+}
+.hr-panel button:not(.run-link) {
+  min-height: 40px;
+  padding: 7px 12px;
+  background: #65487b;
+  color: white;
+  font-size: 14px;
+  border-color: transparent;
+}
+.hr-panel button:not(.run-link):enabled:hover {
+  background: #4b345c;
+}
+.hr-panel button:disabled {
+  background: #e5ddea;
+  color: #64596d;
+  cursor: default;
+}
+#staff-hr-view {
+  color: #624178;
+  font-size: 14px;
+  min-height: 32px;
+  padding: 0 2px;
+}
+#hr-card {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(clamp(18px, 4vh, 42px) + 52px);
+  justify-self: center;
+  width: min(356px, calc(100% - 24px));
+  box-shadow: 0 4px 14px #4938531c;
+}
+@media (max-width: 740px), (max-height: 550px) {
+  #hr-card {
+    bottom: 55px;
+    margin: 0;
+    gap: 4px;
+    padding: 5px 8px;
+  }
+  #hr-card button {
+    font-size: 13px;
+    min-height: 35px;
+    padding: 6px 8px;
+  }
+  #hr-card span,
+  #hr-card strong {
+    font-size: 12px;
+  }
+}
 #list {
   max-height: min(58svh, 570px);
   overflow: auto;

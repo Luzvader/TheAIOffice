@@ -377,7 +377,7 @@ export function activity(style, site) {
     extraPoses.clear();
     const leaders = new Map();
     for (const p of roster) {
-      if (p.id < 10) continue;
+      if (p.id < 10 && !(site && p.role === "hr")) continue;
       const pose = site ? seated(site, p) : wingPose(wing, p);
       if (!pose) continue;
       extraPoses.set(p.id, pose);
@@ -394,7 +394,10 @@ export function activity(style, site) {
     }
     updateBase(
       roster.filter(
-        (p) => p.id >= 1 && p.id <= 8 && (!site || seatFor(site, p)),
+        (p) =>
+          p.id >= 1 &&
+          p.id <= 8 &&
+          (!site || (p.role !== "hr" && seatFor(site, p))),
       ),
       instant,
       visiting,
@@ -512,7 +515,7 @@ export function activity(style, site) {
     }
   }
   function pose(id) {
-    if (id >= 10) return extraPoses.get(id);
+    if (extraPoses.has(id)) return extraPoses.get(id);
     const pos = actors.get(id)?.pose();
     if (!pos) return;
     const state = people.find((p) => p.id === id).state;

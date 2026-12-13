@@ -357,6 +357,21 @@ function renderSeat(
 }
 
 function furniture(room: SiteRoom, color: string) {
+  if (room.kind === "hr") {
+    return `<g><title>Despacho de RRHH · Residente en espera, sin ocupar plaza</title>
+      <rect x="-148" y="-98" width="296" height="196" rx="22" fill="#e1d5e8"/>
+      <circle cy="-60" r="31" fill="#664482"/>
+      <circle cy="-54" r="20" fill="#f3bd8b"/>
+      <path d="M-21 -56a21 21 0 0 1 42 0l-19 -9z" fill="#673d38"/>
+      <rect x="-118" y="-23" width="236" height="64" rx="9" fill="#c2875b"/>
+      <rect x="-118" y="-29" width="236" height="62" rx="9" fill="#f1bf82"/>
+      <rect x="-51" y="-16" width="58" height="32" rx="3" fill="#405855"/>
+      <path d="M26 -16h25v32H26z" fill="white"/>
+      <path d="M30 -8h17m-17 8h13m-13 8h15" stroke="${color}" stroke-width="3"/>
+      <rect x="-89" y="46" width="50" height="37" rx="10" fill="${color}"/>
+      <rect x="39" y="46" width="50" height="37" rx="10" fill="${color}"/>
+    </g>`;
+  }
   if (room.kind === "break") {
     const { seats, extra } = loungeFurniture(room);
     const seatsSVG = extra
@@ -414,7 +429,8 @@ function renderRoom(
     h = px(r.d);
   const doorY = px(r.door - r.z + r.d / 2);
   const desks = r.kind === "desks";
-  const furnished = r.kind === "meeting" || r.kind === "break";
+  const furnished =
+    r.kind === "meeting" || r.kind === "break" || r.kind === "hr";
   // El espacio central entre ambas filas de puestos queda libre para el rótulo.
   const labelX = desks ? w / 2 - 100 : 22,
     labelY = desks ? h / 2 : 37;

@@ -1507,6 +1507,154 @@ test("la consultora conserva cinco planos distintos y recupera su sede y la fase
   click("choose-web");
   assert.notDeepEqual(site(), sites[0]);
 });
+test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampliar la planta", async (t) => {
+  const camera = floorCamera();
+  const storage = new Map();
+  const { get, click } = await textGuide(t, true, {
+    view: camera.view,
+    projects: true,
+    storage,
+  });
+  const latest = () => camera.scenes.at(-1);
+  const site = latest().site;
+  assert.ok(site.hrSeat);
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.match(get("team-hr-status").textContent, /En espera/);
+  assert.ok(!latest().staff.some((p) => p.role === "hr"));
+  click("staff-open");
+  assert.equal(get("staff-hr").textContent, "Llamar a RRHH");
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "6/12");
+  assert.equal(latest().site, site);
+  assert.equal(latest().staff.filter((p) => p.role === "hr").length, 1);
+  const resident = latest().staff.find((p) => p.role === "hr");
+  assert.equal(resident.name, "Clara");
+  const pose = latest().sample(resident);
+  assert.equal(pose.place, "hr");
+  assert.equal(pose.x, site.hrSeat.x);
+  assert.equal(pose.z, site.hrSeat.z);
+  assert.equal(storage.size, 0);
+  const f = panelFields(get("staff-controls"));
+  assert.equal(f.limit.min, "6");
+  assert.equal(f.size.max, "6");
+  f.limit.value = "5";
+  await f.save.onclick();
+  assert.equal(get("staff-count").textContent, "6/12");
+  click("staff-hr-view");
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("staff-dialog").open, false);
+  assert.equal(get("hr-card").hidden, false);
+  click("team-view");
+  assert.equal(get("hr-card").hidden, true);
+  click("team-view");
+  assert.equal(get("hr-card").hidden, false);
+  assert.equal(camera.room.id, "hr");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /6 de 12.*6 libres/);
+  const picker = get("map-select");
+  picker.value = "hr";
+  picker.onchange();
+  assert.match(get("map-detail").textContent, /Clara.*En consulta/);
+  const rooms = get("map-image").children[0].children;
+  const hr = rooms.find((n) => n.getAttribute("data-zone") === "hr");
+  assert.equal(hr.getAttribute("data-hr"), "active");
+  assert.equal(
+    rooms
+      .flatMap((n) => n.children)
+      .filter((s) => s.getAttribute("data-used") === "true").length,
+    5,
+  );
+  click("map-view");
+  click("hr-quick");
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.match(get("team-hr-status").textContent, /En espera/);
+  assert.equal(latest().site, site);
+  assert.equal(latest().staff.length, 5);
+  click("overview");
+  assert.equal(get("hr-card").hidden, true);
+  latest().onResident();
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("hr-card").hidden, false);
+  assert.equal(get("staff-count").textContent, "5/12");
+});
+
+test("llamar mientras se configura un equipo conserva el borrador y vuelve a comprobar las plazas", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("staff-open");
+  const fields = () => panelFields(get("staff-controls"));
+  const draft = fields();
+  draft.limit.value = "14";
+  draft.team.value = "Compras";
+  draft.size.value = "7";
+  click("staff-hr");
+  const active = fields();
+  assert.equal(active.team.value, "Compras");
+  assert.equal(active.size.value, "7");
+  assert.equal(active.limit.value, "14");
+  assert.equal(active.size.max, "6");
+  await active.add.onclick();
+  assert.equal(get("staff-count").textContent, "6/12");
+  await active.save.onclick();
+  await active.add.onclick();
+  assert.equal(get("staff-count").textContent, "13/14");
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "12/14");
+});
+
+test("la consulta se limita a su planta y se puede terminar sin WebGL", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("choose-consulting");
+  click("staff-open");
+  const select = (n) => {
+    get("staff-floor").value = String(n);
+    get("staff-floor").onchange();
+  };
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "6/12");
+  select(0);
+  assert.equal(get("staff-count").textContent, "5/12");
+  const f = panelFields(get("staff-controls"));
+  f.team.value = "RRHH";
+  f.size.value = "7";
+  await f.add.onclick();
+  assert.equal(get("staff-hr").disabled, true);
+  assert.match(get("staff-hr-status").textContent, /plaza libre/);
+  click("staff-hr");
+  assert.equal(get("staff-count").textContent, "12/12");
+  select(-1);
+  assert.equal(get("staff-count").textContent, "6/12");
+  assert.equal(get("staff-hr").textContent, "Finalizar consulta");
+  click("staff-done");
+  click("team-hr");
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.match(get("team-hr-status").textContent, /En espera/);
+});
+
+test("solo el capítulo de la llamada activa automáticamente a RRHH y respeta el aforo", async (t) => {
+  const camera = floorCamera();
+  const { get, click, jump } = await textGuide(t, true, { view: camera.view });
+  jump(3);
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("staff-count").textContent, "6/12");
+  assert.match(get("hr-guide").textContent, /En consulta/);
+  click("pause");
+  click("pause");
+  assert.equal(get("staff-count").textContent, "6/12");
+  jump(2);
+  assert.equal(get("staff-count").textContent, "5/12");
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "5";
+  await f.save.onclick();
+  click("staff-done");
+  jump(3);
+  assert.equal(camera.room.id, "hr");
+  assert.equal(get("staff-count").textContent, "5/5");
+  assert.match(get("hr-guide").textContent, /plaza libre/);
+  jump(0);
+  assert.equal(get("staff-count").textContent, "5/5");
+});
+
 test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible sin avanzar el proyecto", async (t) => {
   const camera = floorCamera();
   const { get, click, advance, key } = await textGuide(t, false, {
@@ -1520,7 +1668,7 @@ test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible s
   assert.equal(key("ArrowRight"), false);
   assert.equal(get("run-index").textContent, "1 / 7");
   assert.match(get("map-summary").textContent, /5 de 12.*7 libres.*2 salas/);
-  assert.equal(get("map-select").children.length, 7);
+  assert.equal(get("map-select").children.length, 8);
   const svg = get("map-image").children[0];
   assert.ok(svg.getAttribute("viewBox"));
   const picker = get("map-select");
@@ -1545,7 +1693,7 @@ test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible s
     get("map-summary").textContent,
     /5 de 6.*1 libre.*1 sala de reuniones/,
   );
-  assert.equal(get("map-select").children.length, 5);
+  assert.equal(get("map-select").children.length, 6);
   assert.ok(!get("map-select").children.some((o) => o.value === "moon"));
   click("map-close");
 });
@@ -1797,40 +1945,55 @@ test("el cambio de máximo respeta cada cruce de planta en ambos sentidos durant
     }
   }
 });
-test("la guía automática espera la vuelta a la planta de origen con cien puestos por oficina", async (t) => {
-  const storage = new Map(
-    [-1, 0].map((floor) => [
-      "TheAIOffice:demo:staff:1:dev:" + floor,
-      JSON.stringify({ agentLimit: 100, agentTeams: [] }),
-    ]),
+for (const limit of [55, 100])
+  test(
+    "la guía automática espera la vuelta a la planta de origen con " +
+      limit +
+      " puestos",
+    async (t) => {
+      const storage = new Map(
+        [-1, 0].map((floor) => [
+          "TheAIOffice:demo:staff:1:dev:" + floor,
+          JSON.stringify({ agentLimit: limit, agentTeams: [] }),
+        ]),
+      );
+      const { get, click, jump, advance, roster } = await textGuide(t, false, {
+        storage,
+      });
+      jump(4);
+      assert.equal(get("staff-count").textContent, "1/" + limit);
+      click("auto");
+      // El recorrido dura más cuanto más alejada esté la dirección del ascensor.
+      const phases = [];
+      let seconds = 0;
+      while (seconds < 75 && !get("floors").hidden) {
+        const phase = get("trip-status").textContent + " · " + roster().length;
+        if (phases.at(-1) !== phase) phases.push(phase);
+        if (roster().length === 1)
+          assert.equal(get("staff-count").textContent, "1/" + limit);
+        advance(1);
+        seconds++;
+      }
+      assert.deepEqual(phases, [
+        "Ida · 1",
+        "Ida · 6",
+        "Entrega · 6",
+        "Vuelta · 6",
+        "Vuelta · 1",
+      ]);
+      // En esta semilla la planta de 55 plazas tiene los despachos más lejos.
+      const { officeLayout } = await import("../src/view/site.mjs");
+      const layout = (floor) => officeLayout("demo/office/dev", limit, floor);
+      const route = visit(1, "both", { main: layout(0), upper: layout(1) });
+      const elapsed =
+        (route.duration - Math.min(10, route.enterMain - 2.7)) / 1.8;
+      assert.ok(
+        seconds >= Math.max(26, elapsed) && seconds < Math.max(26, elapsed) + 2,
+      );
+      if (limit === 55) assert.ok(seconds > 27 && seconds < 75);
+      assert.equal(get("work").hidden, false);
+    },
   );
-  const { get, click, jump, advance, roster } = await textGuide(t, false, {
-    storage,
-  });
-  jump(4);
-  assert.equal(get("staff-count").textContent, "1/100");
-  click("auto");
-  // El recorrido dura más cuanto más alejada esté la dirección del ascensor.
-  const phases = [];
-  let seconds = 0;
-  while (seconds < 75 && !get("floors").hidden) {
-    const phase = get("trip-status").textContent + " · " + roster().length;
-    if (phases.at(-1) !== phase) phases.push(phase);
-    if (roster().length === 1)
-      assert.equal(get("staff-count").textContent, "1/100");
-    advance(1);
-    seconds++;
-  }
-  assert.deepEqual(phases, [
-    "Ida · 1",
-    "Ida · 6",
-    "Entrega · 6",
-    "Vuelta · 6",
-    "Vuelta · 1",
-  ]);
-  assert.ok(seconds > 27 && seconds < 75);
-  assert.equal(get("work").hidden, false);
-});
 
 test("la oficina ofrece el enlace al asistente una vez seleccionado el caso", async (t) => {
   const html = await readFile(

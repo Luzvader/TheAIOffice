@@ -596,6 +596,7 @@
   margin-top: 17px;
 }
 #office-menu p:not(:empty, .staffing-panel *),
+#hr-presence,
 #members-empty {
   font-size: 14px;
   margin: 12px 2px 3px;

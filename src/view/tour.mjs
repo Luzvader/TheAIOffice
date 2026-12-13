@@ -9,7 +9,7 @@ export const chapters = [
   { id: "brief", frame: 0, room: "all" },
   { id: "plan", frame: 1, room: "ceo" },
   { id: "team", frame: 2, room: "sun" },
-  { id: "hiring", frame: 2, room: "sun" },
+  { id: "hiring", frame: 2, room: "hr" },
   { id: "floors", frame: 2, room: "ceo", seconds: 26 },
   { id: "work", frame: 3, room: "desks" },
   { id: "design", frame: 3, room: "all" },
@@ -176,15 +176,20 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
     people,
     style,
     // The camera follows the actual meeting or desk poses of this snapshot.
-    room: rooms.find(
-      (r) =>
-        r.id ===
-        (trip
-          ? "ceo"
-          : chapter.room === "all"
-            ? "all"
-            : ["all", "ceo", "sun", "desks", "desks", "break"][chapter.frame]),
-    ),
+    room:
+      chapter.id === "hiring"
+        ? { id: "hr", label: "RRHH" }
+        : rooms.find(
+            (r) =>
+              r.id ===
+              (trip
+                ? "ceo"
+                : chapter.room === "all"
+                  ? "all"
+                  : ["all", "ceo", "sun", "desks", "desks", "break"][
+                      chapter.frame
+                    ]),
+          ),
     mode: trip ? "both" : undefined,
     get remaining() {
       return trip ? Math.max(0, (trip.duration - travelTime) / travelSpeed) : 0;

@@ -107,8 +107,9 @@ function facade(world, site, kit, wallColor) {
 // visitors. Internal walls are lower to keep the preceding row in view.
 function partitions(room, r, tint, kit) {
   const director = r.kind === "ceo";
-  const index = director ? 0 : r.icon === "sun" ? 1 : 2;
-  const color = [0xe49d73, 0xffdfaa, tint][index];
+  const hr = r.kind === "hr";
+  const index = hr ? 3 : director ? 0 : r.icon === "sun" ? 1 : 2;
+  const color = [0xe49d73, 0xffdfaa, tint, 0xd4bdda][index];
   const rear = -6.43,
     door = r.door - r.aisle;
   const h = r.aisle === 0 ? 3.56 : 1.48;
@@ -117,7 +118,12 @@ function partitions(room, r, tint, kit) {
   box(room, oak, 0, 0.75, rear + 0.24, r.w, 0.11, 0.21);
   box(room, wood, 0, h, rear, r.w, 0.17, 0.35, 1);
   if (r.aisle === 0)
-    kit.windowBay(room, director ? 0 : -1.425, -6.31, director ? 3.53 : 3.98);
+    kit.windowBay(
+      room,
+      director || hr ? 0 : -1.425,
+      -6.31,
+      director || hr ? 3.53 : 3.98,
+    );
   else kit.artwork(room, -1.45, 1.04, -6.19, 1.06);
   if (director && r.w > 10.9) {
     const edge = r.w / 2 - 0.95;
@@ -215,6 +221,7 @@ function desks(room, r, style, site, occupants, kit) {
 export function furnishSite(world, style, site, people, upper, kit, mode) {
   const occupants = new Map();
   for (const person of people) {
+    if (person.role === "hr") continue;
     const seat = seatFor(site, person, upper);
     if (seat) occupants.set(seat.desk, person);
   }
@@ -230,6 +237,12 @@ export function furnishSite(world, style, site, people, upper, kit, mode) {
       const row = group(room, 0, 0, r.aisle - r.z);
       partitions(row, r, tint, kit);
       if (r.kind === "meeting") kit.meeting(row, 0, r.icon === "moon", r);
+      else if (r.kind === "hr")
+        kit.hrOffice(
+          row,
+          r,
+          people.some((p) => p.role === "hr"),
+        );
       else {
         const desk = group(row, 0, 0, site.seats[0].z, 0, "desk-1");
         kit.director(group(desk, 7.6, 0, -site.seats[0].z), occupants.has(1));

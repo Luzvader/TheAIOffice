@@ -12,7 +12,7 @@ const hairColors = [
 const ink = 0x342338;
 const ivory = 0xfff3d9;
 
-function portrait(head, id, skin, hair) {
+function portrait(head, id, skin, hair, hr) {
   const glasses = [4, 5, 8].includes(id);
   const long = [1, 3, 7].includes(id);
   const eyes = [];
@@ -65,7 +65,25 @@ function portrait(head, id, skin, hair) {
     ball(head, skin, 0, -0.162, 0.359, 0.29, 0.097, 0.03);
     ball(head, ink, 0, -0.165, 0.377, 0.094, 0.035, 0.018);
   }
-  if (id === 5 || id === 7) {
+  if (hr) {
+    // Melena recogida a un lado y pasadores dorados para distinguir el
+    // puesto de RRHH de Auditoría incluso en los planos más alejados.
+    ball(head, hair, -0.33, -0.15, -0.27, 0.53, 0.84, 0.54);
+    for (const s of [-1, 1]) {
+      box(
+        head,
+        0xffcb61,
+        s * 0.34,
+        0.19,
+        0.382,
+        0.046,
+        0.19,
+        0.042,
+        1,
+      ).rotation.z = s * 0.55;
+      ball(head, 0xffcb61, s * 0.43, -0.134, 0.052, 0.084);
+    }
+  } else if (id === 5 || id === 7) {
     ball(head, hair, 0, 0.484, -0.167, 0.526, 0.45, 0.46);
     cylinder(head, 0xe6a13d, 0, 0.38, -0.16, 0.47, 0.074);
   }
@@ -101,13 +119,14 @@ function portrait(head, id, skin, hair) {
   return eyes;
 }
 
-export function createPerson({ id: slot, look: id = slot, color }) {
+export function createPerson({ id: slot, look: id = slot, color, role }) {
   const root = new Group();
   const body = group(root);
   const skin = complexions[id - 1];
   shadow(root, 0, 0, 1.56, 1.25, 0.076);
   const head = group(body, 0, 1.44, 0.029);
-  const eyes = portrait(head, id, skin, hairColors[id - 1]);
+  const hr = role === "hr";
+  const eyes = portrait(head, id, skin, hr ? 0x37283f : hairColors[id - 1], hr);
   box(body, color, 0, 0.846, 0, 0.58, 0.626, 0.434, 2);
   cylinder(body, ivory, 0, 1.102, 0, 0.399, 0.097, 0.35);
   box(body, ink, 0, 0.584, 0, 0.535, 0.21, 0.405, 2);

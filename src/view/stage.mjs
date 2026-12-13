@@ -96,7 +96,7 @@ export function stage(
   scene.add(fill);
   let staff, sample, cards, actors, decor, marker, animate, mode;
   let puppets = [];
-  let bounds, site;
+  let bounds, site, onResident;
   function general(room) {
     if (site && room.id !== "all") {
       const zone = site.rooms.find((r) => r.id === room.id);
@@ -130,6 +130,10 @@ export function stage(
     }
     staff = roster;
     site = plan;
+    onResident =
+      site && !staff.some((p) => p.role === "hr")
+        ? options.onResident
+        : undefined;
     sample =
       clientSample ??
       ((person, t) => {
@@ -452,6 +456,14 @@ export function stage(
         person = staff[i];
       }
     });
+    // La persona en espera permite abrir su despacho, sin entrar en el
+    // reparto de puestos ni generar actividad por una simple selección.
+    if (onResident) {
+      point.set(site.hrSeat.x, 1.12, site.hrSeat.z).project(camera);
+      const px = ((point.x + 1) * width) / 2,
+        py = ((1 - point.y) * height) / 2;
+      if (Math.hypot(px - x, (py - y) * 0.65) < best) return site.hrSeat;
+    }
     return person;
   }
   const pointers = new Map();
@@ -508,7 +520,8 @@ export function stage(
     pointers.delete(e.pointerId);
     if (!moved) {
       const person = hit(e.clientX, e.clientY);
-      if (person) choose(person);
+      if (person && person === site?.hrSeat) onResident();
+      else if (person) choose(person);
     }
   };
   canvas.onpointercancel = (e) => pointers.delete(e.pointerId);

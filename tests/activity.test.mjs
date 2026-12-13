@@ -660,7 +660,8 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   assert.equal(get("project-gate").open, false);
   assert.equal(get("profile-editor").hidden, true);
   assert.equal(get("members").children.length, 5);
-  assert.equal(get("rooms").children.length, 7);
+  assert.equal(get("rooms").children.length, 8);
+  assert.ok(get("rooms").children.some((b) => b.dataset.room === "hr"));
   const beforeHide = source();
   changes.length = 0;
   document.hidden = true;

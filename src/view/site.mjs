@@ -17,6 +17,7 @@ function sequence(seed) {
 }
 function identity(kind, n) {
   if (kind === "ceo") return { id: "ceo", label: "Dirección", icon: "ceo" };
+  if (kind === "hr") return { id: "hr", label: "RRHH", icon: "team" };
   if (kind === "break")
     return {
       id: n === 1 ? "break" : "break-" + n,
@@ -146,20 +147,11 @@ export function loungeFurniture({ w }) {
 // Una planta puede completar solo el lado abierto del último pasillo.
 // Así el siguiente grupo de mesas no obliga a estirar dos despachos.
 function floorSize(meetings, breaks, limit) {
-  const rows =
-    meetings <= 3
-      ? 2
-      : meetings === 4
-        ? 3
-        : meetings <= 9
-          ? 4
-          : meetings <= 11
-            ? 5
-            : 6;
+  const rows = meetings <= 3 ? 2 : meetings <= 9 ? 4 : meetings <= 11 ? 5 : 6;
   const closed = Math.floor(rows / 2);
   const open = rows - closed;
   const columns = Math.max(
-    Math.ceil((meetings + 1) / closed),
+    Math.ceil((meetings + 2) / closed),
     Math.ceil((meetings + breaks) / open),
     // Conservar el ancho ya ganado cuando se abre un pasillo.
     open === 1 ? 2 : open === 2 ? 5 : 7,
@@ -178,7 +170,7 @@ function floorSize(meetings, breaks, limit) {
 function rowWidths(indexes, span, upper, random) {
   // Reservar el espacio sobrante para una sala útil en filas muy llenas.
   const n = indexes.length;
-  const compact = 7.6;
+  const compact = 7.61;
   const feature = upper ? Math.max(...indexes) : 0;
   const bonus =
     n >= 4 && span / n < 9.3 ? Math.min(2.45, span - compact * n) : 0;
@@ -218,8 +210,13 @@ export function officeLayout(seed, limit = 12, floor = 0) {
   const rooms = [];
   const random = sequence(JSON.stringify([seed, floor]));
   const orientation = mix(seed);
-  let conference = 0,
-    desk = 1,
+  // Los dos equipos de la jornada se reúnen junto a Dirección en el primer
+  // pasillo. El despacho de RRHH tiene entrada propia y no resta una sala.
+  const offices = Array.from({ length: meetings + 1 }, (_, i) => i);
+  // Mantener ambos despachos juntos si caben junto a Sol y Luna.
+  const firstRow = Math.ceil((meetings + 2) / closed);
+  offices.splice(firstRow >= 2 + Math.min(2, meetings) ? 0 : 3, 0, -1);
+  let desk = 1,
     lounge = 0;
   for (const [band, aisle] of aisles.entries()) {
     const share = (total, rows = aisles.length) =>
@@ -227,12 +224,7 @@ export function officeLayout(seed, limit = 12, floor = 0) {
     // El cero representa Dirección arriba y un descanso abajo. Alternar
     // descansos y mesas deja al menos un café accesible en cada pasillo.
     const top =
-      band < closed
-        ? Array.from(
-            { length: share(meetings + 1, closed) },
-            () => conference++,
-          )
-        : [];
+      band < closed ? offices.splice(0, share(meetings + 2, closed)) : [];
     const cafes = share(breaks);
     const slots = share(meetings + breaks);
     const bottom = Array.from({ length: slots - cafes }, () => desk++);
@@ -255,9 +247,9 @@ export function officeLayout(seed, limit = 12, floor = 0) {
       let edge = left;
       for (const [j, n] of indexes.entries()) {
         const w = widths[j];
-        const kind = n === 0 ? special : ordinary;
+        const kind = n === -1 ? "hr" : n === 0 ? special : ordinary;
         // Numerar después de distribuir conserva el café de la jornada en el primer pasillo.
-        const number = kind === "break" ? ++lounge : n;
+        const number = kind === "break" ? ++lounge : Math.abs(n);
         const z = aisle + (upper ? -4 : 3.65);
         const d = upper ? 5.36 : 5.6;
         rooms.push({
@@ -276,8 +268,10 @@ export function officeLayout(seed, limit = 12, floor = 0) {
       }
     }
   }
+  const hr = rooms.find((r) => r.kind === "hr");
   return {
     limit,
+    hrSeat: { desk: 0, roomId: hr.id, x: hr.x, z: hr.z - 0.95, angle: 0 },
     meetings,
     breaks,
     width,
@@ -305,7 +299,17 @@ export function roomViews(site) {
     ...site.rooms,
   ];
 }
+// El cero se reserva solo para la representación del residente, fuera de
+// los puestos del equipo y de los números originales de los eventos.
+export const hrAppearance = Object.freeze({
+  id: 0,
+  role: "hr",
+  look: 5,
+  color: 0x69508c,
+});
 export function seatFor(site, person, upper = false) {
   const desk = person.desk ?? (person.id === 9 ? (upper ? 1 : 0) : person.id);
-  return site.seats[desk - 1];
+  if (person.role === "hr" && person.id === 0 && desk === 0) return site.hrSeat;
+  const seat = site.seats[desk - 1];
+  return seat && person.role === "hr" ? { ...site.hrSeat, desk } : seat;
 }

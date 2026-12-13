@@ -45,6 +45,18 @@ La ocupación incluye a quienes dirigen y revisan. Un visitante sigue ocupando s
 
 La demo, la jornada local, el plano de proyecto y el tablero compartido son entornos de prueba independientes. El editor y los proyectos interactivos parten de cinco puestos. La jornada y el tablero parten de ocho. Los nuevos equipos de un proyecto o tablero se guardan por altas sucesivas. Bajar el límite nunca elimina personas.
 
+Las mesas de reunión se adaptan al espacio disponible, con 3, 6, 8 o 10 sillas. En los descansos amplios encontrarás hasta nueve asientos y mesas auxiliares. En **Plano** elige una sala para consultar cuántas personas caben. Las sillas de uso común quedan fuera del límite de agentes.
+
+### Llamar a RRHH
+
+Cada planta tiene un despacho de RRHH. En [Desarrollo](http://127.0.0.1:4174/#dev), pulsa sobre Clara o abre **Ampliar → Ver despacho**. Puedes hacer la misma prueba desde **Equipo** sin 3D.
+
+1. Con la plantilla inicial verás **5/12**. Clara está en su despacho, en espera y sin ocupar plaza.
+2. Pulsa **Llamar a RRHH**. El contador cambia a **6/12**. Clara atiende la consulta en su propia mesa. Las demás personas y salas conservan su ubicación.
+3. Pulsa **Finalizar consulta**. Vuelves a **5/12** y Clara sigue en su despacho. Si la planta está completa, aumenta el máximo antes de llamarla.
+
+**Guía → Un refuerzo para QA** simula la llamada al entrar en ese paso y libera la plaza al salir. Una llamada manual sigue abierta en su planta hasta que la finalizas o recargas. La simulación se queda en la pestaña, sin enviar solicitudes externas ni instalar recursos.
+
 ## Asistente personal
 
 Abre [Asistente](http://127.0.0.1:4174/asistente) desde el recorrido que estés viendo. Puedes cambiar de caso, elegir Dirección, Especialista o Auditoría y pulsar **Usar ejemplo**. El **Planificador local** prepara una lista de pasos o criterios por reglas sin llamar a un modelo. El asistente prepara borradores personales. No ejecuta comandos ni cambia el tablero compartido.
@@ -243,7 +255,9 @@ El CEO recibe el encargo de mejorar el alta de clientes. La responsable de UX lo
 
 El plan asigna **8.500 de 10.000 tokens**. El límite de 5.000 de UX ya incluye el trabajo de sus dos especialistas. Son cifras de planificación, sin gasto real.
 
-En la política del motor, `agentLimit` fija el máximo de puestos de un plan. Se aplica al plan inicial y a los nuevos puestos de RRHH solicitados durante su ejecución. El valor predeterminado es 12. Si faltan plazas, el motor devuelve `AGENT_LIMIT` antes de reservar recursos. Las herramientas no ocupan puestos. Si integras el motor con un plano propio, proporciona el límite de esa oficina al crear la ejecución. Los planes se validan de forma independiente.
+En la política del motor, `agentLimit` fija el máximo de puestos de un plan. El valor predeterminado es 12. Si faltan plazas, el motor devuelve `AGENT_LIMIT` antes de reservar recursos. Las herramientas no ocupan puestos. Si integras el motor con un plano propio, proporciona el límite de esa oficina al crear la ejecución. Los planes se validan de forma independiente.
+
+La persona creadora puede consultar la ocupación con `run.staffing(session).activeAgents`. RRHH ocupa una sola plaza mientras quede alguna gestión abierta, incluida una cancelación pendiente de confirmar. La última aceptación, cancelación confirmada o fallo definitivo libera la plaza. Cada gestión mantiene su propio coste, revisión e identificador en el historial. Para conservar la compatibilidad con los eventos se admiten hasta 100 identificadores por ejecución, contando los puestos iniciales y todas las gestiones. Reutilizar un recurso ya instalado evita una nueva gestión.
 
 El [proyecto ficticio](examples/project.json) define miembros, permisos y modelos disponibles. El [plan de ejemplo](examples/plan.json) incluye el objetivo, el criterio de aceptación y el esfuerzo de cada puesto. Para cada encargo se elige la tarifa más baja que respeta el esfuerzo y la restricción local. El plan completo se rechaza si una tarea excede su autoridad o carece de modelo compatible.
 

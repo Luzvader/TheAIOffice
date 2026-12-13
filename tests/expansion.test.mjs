@@ -16,6 +16,43 @@ import { design } from "../src/view/layout.mjs";
 import { officeLayout, roomViews, seatFor } from "../src/view/site.mjs";
 import { stage } from "../src/view/stage.mjs";
 
+test("el despacho de RRHH siempre está amueblado, incluso sin plantilla, y tiene un único residente", () => {
+  for (const [limit, upper] of [
+    [1, true],
+    [12, false],
+    [19, true],
+    [100, false],
+  ]) {
+    const site = officeLayout("planta", limit, Number(upper));
+    const [active] = cast([
+      { desk: limit, role: "hr", state: "running", version: 1 },
+    ]);
+    for (const people of [[], [active]]) {
+      const { world, motion, animate } = buildOffice(design(), null, upper, {
+        site,
+        staff: people,
+      });
+      const room = world.getObjectByName("room-hr");
+      assert.ok(room?.getObjectByName("hr-desk"));
+      assert.ok(room.getObjectByName("hr-sign"));
+      const resident = motion.getObjectByName("hr-resident");
+      assert.equal(!!resident, people.length === 0);
+      if (resident) {
+        animate(3, false, []);
+        assert.equal(resident.position.x, site.hrSeat.x);
+        assert.equal(resident.position.z, site.hrSeat.z);
+      } else {
+        const controller = activity(design(), site);
+        controller.update(people, true);
+        const pose = controller.pose(active.id);
+        assert.equal(pose.place, "hr");
+        assert.equal(pose.x, site.hrSeat.x);
+        assert.equal(pose.z, site.hrSeat.z);
+      }
+    }
+  }
+});
+
 function hires(n, team = (i) => i % 3) {
   return Array.from({ length: n }, (_, i) => ({
     desk: 9 + i,
@@ -599,6 +636,35 @@ test("cafetera, reloj, ascensor y tarjetas siguen las posiciones reales de cada 
     );
     assert.equal(motion.getObjectByName("task-9").position.x, to.x);
   }
+});
+
+test("pulsar al residente en espera abre el despacho sin dar de alta a nadie", () => {
+  const { canvas, bubbles, view, point } = cameraFixture(() =>
+    assert.fail("No es un puesto numerado"),
+  );
+  const site = officeLayout("selección", 12);
+  let visits = 0;
+  view.configure({ staff: [], site, onResident: () => visits++ });
+  view.location(roomViews(site)[0]);
+  assert.deepEqual(view.draw(0, 0, true), []);
+  assert.equal(bubbles.size, 0);
+  const { x, z } = site.hrSeat;
+  const p = point(x, 1.18, z);
+  const tap = {
+    pointerId: 1,
+    clientX: ((1 + p.x) * canvas.clientWidth) / 2,
+    clientY: ((1 - p.y) * canvas.clientHeight) / 2,
+  };
+  canvas.onpointermove(tap);
+  assert.equal(canvas.style.cursor, "pointer");
+  canvas.onpointerdown(tap);
+  canvas.onpointerup(tap);
+  assert.equal(visits, 1);
+  view.configure({ staff: [], site });
+  view.draw(0, 0, true);
+  canvas.onpointerdown(tap);
+  canvas.onpointerup(tap);
+  assert.equal(visits, 1);
 });
 
 test("la cámara, selección y accesos siguen el plano completo con cualquier ocupación", () => {

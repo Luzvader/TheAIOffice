@@ -211,7 +211,10 @@ test("el SVG de un plano v1 reserva doce plazas, con vacantes accesibles y sin p
     svg,
     /<desc id="summary">Aforo de 12 puestos\. 5 ocupados y 7 libres\. 2 salas de reuniones\./,
   );
-  assert.match(svg, />6 estancias · 12 puestos</);
+  assert.match(svg, />7 estancias · 12 puestos</);
+  assert.match(svg, /data-room="hr"/);
+  assert.match(svg, /<title>Despacho de RRHH/);
+  assert.match(svg, />RRHH<\/text>/);
   assert.match(svg, />5 ocupados · 7 libres</);
   assert.equal(svg.match(/>Libre<\/text>/g)?.length, 7);
   for (let desk = 6; desk <= 12; desk++) {

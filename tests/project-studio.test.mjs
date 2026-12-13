@@ -1600,6 +1600,80 @@ test("los recorridos de proyecto unen bandas por el pasillo y asignan seis perso
   assert.equal(scene.pose(traveler.id).x, seatFor(site, traveler).x);
 });
 
+for (const size of [5, 12, 99])
+  test(
+    "la llamada a RRHH conserva los " +
+      size +
+      " puestos, sus equipos y la planta",
+    async (t) => {
+      const scene = await openDay(t, undefined, {
+        protocol: "https:",
+        hash: "#project=web&run=" + randomUUID(),
+      });
+      const staff = Array.from({ length: size }, (_, i) => ({
+        desk: i ? i + 2 : 1,
+        role:
+          ["ceo", "leader", "specialist", "specialist", "auditor"][i] ??
+          "specialist",
+        state: "running",
+        version: 1,
+      }));
+      const hr = { desk: 2, role: "hr", state: "draft", version: 1 };
+      scene.emit([...staff, hr]);
+      const site = scene.view.site;
+      assert.equal(site.limit, Math.max(12, size));
+      assert.equal(scene.staff.length, size + 1);
+      const resident = scene.staff.find((p) => p.role === "hr");
+      assert.equal(scene.pose(resident).place, "hr");
+      assert.equal(
+        scene.staff.filter((p) => p.role === "specialist" && p.room === "sun")
+          .length,
+        2,
+      );
+      const ordinary = scene.staff.filter((p) => p.role !== "hr");
+      assert.equal(new Set(ordinary.map((p) => p.desk)).size, size);
+      assert.equal(Number(scene.get("count").textContent), size + 1);
+      scene.emit([...staff, { ...hr, state: "cancelling", version: 2 }]);
+      assert.equal(scene.pose(resident).place, "hr");
+      scene.emit([...staff, { ...hr, state: "cancelled", version: 3 }]);
+      assert.equal(scene.view.site, site);
+      assert.equal(Number(scene.get("count").textContent), size);
+      assert.deepEqual(scene.staff, ordinary);
+    },
+  );
+
+test("RRHH permanece en su despacho y solo los encargos abiertos suman una persona en directo", async (t) => {
+  const scene = await openDay(t, undefined, {
+    protocol: "https:",
+    hash: "#project=web&run=" + randomUUID(),
+  });
+  const { get } = scene;
+  const ceo = { desk: 1, role: "ceo", state: "running", version: 1 };
+  const first = { desk: 82, role: "hr", state: "running", version: 1 };
+  const second = { desk: 98, role: "hr", state: "review", version: 2 };
+  scene.emit([ceo, first, second]);
+  assert.equal(scene.staff.filter((p) => p.role === "hr").length, 1);
+  assert.equal(Number(get("count").textContent), 2);
+  assert.match(get("hr-presence").textContent, /2 solicitudes/);
+  const hr = () => scene.staff.find((p) => p.role === "hr");
+  assert.equal(scene.pose(hr()).place, "hr");
+  const site = scene.view.site;
+  scene.emit([ceo, { ...first, state: "cancelled", version: 2 }, second]);
+  assert.equal(scene.label(1), "Puesto 98");
+  assert.equal(scene.pose(hr()).place, "hr");
+  assert.equal(Number(get("count").textContent), 2);
+  scene.emit([
+    ceo,
+    { ...second, state: "accepted", version: 3 },
+    { ...first, state: "cancelled", version: 2 },
+  ]);
+  assert.equal(hr(), undefined);
+  assert.equal(Number(get("count").textContent), 1);
+  assert.match(get("hr-presence").textContent, /En espera/);
+  assert.equal(scene.view.site, site);
+  assert.ok(get("rooms").children.some((r) => r.dataset.room === "hr"));
+});
+
 test("una sesión de eventos actualiza el puesto publicado aunque se represente en otra plaza", async (t) => {
   const scene = await openDay(t, undefined, {
     protocol: "https:",

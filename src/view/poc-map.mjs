@@ -16,7 +16,7 @@ const countLabel = (used, total) =>
 
 // Los nombres del usuario se quedan fuera del dibujo. Todos los números
 // proceden del mismo plano que recibe la cámara.
-function renderMap(doc, site, used, choose) {
+function renderMap(doc, site, used, choose, attending) {
   function svg(tag, attrs = {}, children = []) {
     const node = doc.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [key, val] of Object.entries(attrs))
@@ -95,6 +95,7 @@ function renderMap(doc, site, used, choose) {
   const groups = new Map();
   const colors = {
     ceo: "#e5efdc",
+    hr: "#eee5f2",
     desks: "#fffdf5",
     meeting: "#fce4b8",
     break: "#ddece9",
@@ -109,7 +110,24 @@ function renderMap(doc, site, used, choose) {
     const opening = rect(x, r.door, 1.8, 0.42, "#f8ecd5", 0.01);
     floor.append(frame, opening);
     const desks = site.seats.filter((s) => s.roomId === r.id);
-    if (kind === "meeting") {
+    if (kind === "hr") {
+      floor.setAttribute("data-hr", attending ? "active" : "idle");
+      floor.append(
+        label(x, z - 1.65, 0.68, r.label),
+        rect(x, z + 0.12, 4.2, 1.14, "#d6a373", 0.17),
+        rect(x - 0.77, z + 0.1, 1.01, 0.61, "#48566a", 0.07),
+        rect(x + 0.72, z + 0.1, 0.56, 0.77, "#fff9ec", 0.06),
+        circle(x, z - 0.73, 0.55, attending ? "#235e4c" : "#72558c"),
+        label(x, z - 0.56, 0.51, "C", "#ffffff"),
+        label(
+          x,
+          z + 1.79,
+          0.52,
+          attending ? "En consulta" : "En espera",
+          "#57416b",
+        ),
+      );
+    } else if (kind === "meeting") {
       const { chairs, length } = meetingFurniture(r);
       floor.setAttribute("data-chairs", String(chairs.length));
       for (const [i, seat] of chairs.entries()) {
@@ -175,22 +193,30 @@ function renderMap(doc, site, used, choose) {
       );
       floor.append(label(x, z + 0.34, 0.65, r.label));
       for (const seat of desks) {
-        const busy = seat.desk <= used;
+        const reserved = attending && seat.desk === used;
+        const busy = seat.desk <= used && !reserved;
         const y = seat.z;
         floor.append(
-          circle(seat.x, y, 0.55, busy ? "#235e4c" : "#fff", {
-            stroke: busy ? "#235e4c" : "#527865",
-            "stroke-width": 0.075,
-            "data-seat": seat.desk,
-            "data-used": busy,
-          }),
+          circle(
+            seat.x,
+            y,
+            0.55,
+            reserved ? "#e5d7eb" : busy ? "#235e4c" : "#fff",
+            {
+              stroke: busy ? "#235e4c" : "#527865",
+              "stroke-width": 0.075,
+              "data-seat": seat.desk,
+              "data-used": busy,
+              "data-reserved": reserved,
+            },
+          ),
         );
         floor.append(
           label(
             seat.x,
             y + 0.18,
             seat.desk === 100 ? 0.46 : 0.54,
-            String(seat.desk),
+            reserved ? "RH" : String(seat.desk),
             busy ? "white" : "#315347",
           ),
         );
@@ -233,11 +259,15 @@ export function officeMap(doc, { manual, in3D, focus, edit }) {
   let plan;
   function open() {
     manual();
-    const { site, name, used } = plan;
+    const { site, name, used, attending } = plan;
     const rooms = roomViews(site);
     const count = roomSummary(site);
     $("map-title").textContent = name;
-    $("map-summary").textContent = countLabel(used, site.limit) + " · " + count;
+    $("map-summary").textContent =
+      countLabel(used, site.limit) +
+      " · " +
+      count +
+      (attending ? " · Una plaza en RRHH" : "");
     select.replaceChildren(
       ...rooms.map((room) => {
         const option = doc.createElement("option");
@@ -260,34 +290,45 @@ export function officeMap(doc, { manual, in3D, focus, edit }) {
       select.value = room.id;
       image.highlight(room.id, map);
       const seats = site.seats.filter((s) => s.roomId === room.id);
-      const busy = seats.filter((s) => s.desk <= used).map((s) => s.desk);
+      const reserved = attending && seats.some((s) => s.desk === used);
+      const busy = seats
+        .filter((s) => s.desk <= used - Number(attending))
+        .map((s) => s.desk);
       const free = seats.filter((s) => s.desk > used).map((s) => s.desk);
-      $("map-detail").textContent = seats.length
-        ? [
-            room.label,
-            countLabel(busy.length, seats.length),
-            busy.length &&
-              (busy.length === 1 ? "Ocupado " : "Ocupados ") + busy.join(", "),
-            free.length &&
-              (free.length === 1 ? "Libre " : "Libres ") + free.join(", "),
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : room.id === "all"
-          ? "Elige un espacio en el plano o en la lista. Cada número identifica un puesto."
-          : room.kind === "meeting"
-            ? room.label +
-              " · " +
-              meetingFurniture(room).chairs.length +
-              " sillas para reuniones. No cuentan como puestos de trabajo."
-            : room.kind === "break"
-              ? room.label +
-                " · " +
-                loungeFurniture(room).seats +
-                " asientos en la zona de descanso y café."
-              : "Zona de trabajo sin puestos asignados.";
+      $("map-detail").textContent =
+        room.kind === "hr"
+          ? "Clara · RRHH · " +
+            (attending
+              ? "En consulta · Ocupa la plaza " + used + "."
+              : "En espera · No ocupa ninguna plaza.")
+          : seats.length
+            ? [
+                room.label,
+                countLabel(busy.length + Number(reserved), seats.length),
+                reserved && "Plaza " + used + " en RRHH",
+                busy.length &&
+                  (busy.length === 1 ? "Ocupado " : "Ocupados ") +
+                    busy.join(", "),
+                free.length &&
+                  (free.length === 1 ? "Libre " : "Libres ") + free.join(", "),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : room.id === "all"
+              ? "Elige un espacio en el plano o en la lista. Cada número identifica un puesto."
+              : room.kind === "meeting"
+                ? room.label +
+                  " · " +
+                  meetingFurniture(room).chairs.length +
+                  " sillas para reuniones. No cuentan como puestos de trabajo."
+                : room.kind === "break"
+                  ? room.label +
+                    " · " +
+                    loungeFurniture(room).seats +
+                    " asientos en la zona de descanso y café."
+                  : "Zona de trabajo sin puestos asignados.";
     }
-    const image = renderMap(doc, site, used, choose);
+    const image = renderMap(doc, site, used, choose, attending);
     map.replaceChildren(image.canvas);
     scale(false);
     zoom.onclick = () => {

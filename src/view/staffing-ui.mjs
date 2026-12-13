@@ -1,7 +1,7 @@
 import { capacity, MAX_AGENT_LIMIT } from "./staffing.mjs";
 import { roomCounts, roomSummary } from "./site.mjs";
 
-export function mountStaffing(host, { base, settings, onChange }) {
+export function mountStaffing(host, { base, settings, onChange, draft }) {
   let current = capacity(base, settings);
   let live = true,
     busy = false;
@@ -242,9 +242,18 @@ export function mountStaffing(host, { base, settings, onChange }) {
       (input === limit ? save : add).onclick();
     };
   draw();
+  // Si cambia la ocupación durante la edición, volver a validar el mismo
+  // borrador sobre el nuevo límite. Los datos no se guardan al restaurarlo.
+  if (draft) {
+    limit.value = draft.limit;
+    team.value = draft.team;
+    if (draft.size !== "0") size.value = draft.size;
+    preview();
+  }
   return () => {
     if (!live) return;
     live = false;
     if (host.children[0] === panel) host.replaceChildren();
+    return { limit: limit.value, team: team.value, size: size.value };
   };
 }

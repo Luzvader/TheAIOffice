@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { agentLimit, DEFAULT_AGENT_LIMIT } from "./capacity.ts";
+import {
+  agentLimit,
+  DEFAULT_AGENT_LIMIT,
+  MAX_AGENT_LIMIT,
+} from "./capacity.ts";
 import { hiringTask, planHiring, selectResources } from "./hiring.ts";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
@@ -193,8 +197,13 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   const planned = [...allocations.values()].map(allocate);
   function reserveHiring(count: number) {
     if (!count) return;
-    // Cada lote añade un puesto de RRHH. Los recursos se asignan a puestos existentes.
-    if (allocations.size >= project.agentLimit) throw new Error("AGENT_LIMIT");
+    // Los encargos de RRHH comparten un residente. Cada lote conserva su
+    // propia clave de evento, incluso después de cerrar la consulta.
+    if (
+      tasks.length >= project.agentLimit ||
+      allocations.size >= MAX_AGENT_LIMIT
+    )
+      throw new Error("AGENT_LIMIT");
     if (!project.staffing?.tokensPerHire) throw new Error("BUDGET");
     const slot = authorize(
       hiringTask(

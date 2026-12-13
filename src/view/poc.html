@@ -181,6 +181,13 @@
           <canvas id="office"></canvas>
           <div id="bubbles"></div>
         </div>
+        <div id="hr-card" class="hr-panel" hidden>
+          <div>
+            <strong>Clara · RRHH</strong
+            ><span id="hr-status" role="status"></span>
+          </div>
+          <button type="button" id="hr-quick"></button>
+        </div>
         <div
           class="roster"
           id="list"
@@ -190,6 +197,12 @@
           hidden
         >
           <p id="fallback" hidden>Vista de equipo · 3D no disponible</p>
+          <div class="hr-panel">
+            <div>
+              <strong>Clara · RRHH</strong><span id="team-hr-status"></span>
+            </div>
+            <button type="button" id="team-hr"></button>
+          </div>
           <ul id="people"></ul>
         </div>
         <div id="preview-host" hidden></div>
@@ -455,16 +468,16 @@
           <article id="hiring" data-label="RRHH" hidden>
             <h1>Un refuerzo para QA</h1>
             <p>
-              Nico pide a Vera una habilidad para probar el alta con teclado.
-              Clara, de RRHH, busca primero una opción ya aprobada y compatible.
+              Nico necesita probar el alta con teclado. Al llamar a Clara, de
+              RRHH, se ocupa una plaza hasta que termina la consulta.
             </p>
             <div class="example lilac">
-              <div class="caption">Solicitud simulada</div>
+              <div class="caption" id="hr-guide">Solicitud simulada</div>
               <strong>Navegación por teclado</strong>
               <div class="row"><span>Permiso</span><b>Solo lectura</b></div>
               <small
-                >Si falta, RRHH propone el alta y otra persona la revisa. Aquí
-                no se instala nada.</small
+                >Clara busca una opción aprobada. Si falta, propone el alta y
+                otra persona la revisa. Aquí no se instala nada.</small
               >
             </div>
           </article>
@@ -654,11 +667,20 @@
         <select id="staff-floor"></select>
       </label>
       <p id="staff-info">
-        El máximo determina el tamaño de toda la planta. Hay una sala de
-        reuniones por cada seis plazas y una de descanso por cada doce,
-        redondeando hacia arriba. Las altas ocupan los puestos libres y el
-        ejemplo conserva sus tareas.
+        El máximo determina el tamaño de la planta. Hay una sala de reuniones
+        por cada seis plazas y una de descanso por cada doce, redondeando hacia
+        arriba.
       </p>
+      <div class="hr-panel">
+        <div>
+          <strong>Clara · RRHH</strong
+          ><span id="staff-hr-status" role="status"></span>
+        </div>
+        <button type="button" id="staff-hr"></button>
+        <button type="button" id="staff-hr-view" class="run-link">
+          Ver despacho
+        </button>
+      </div>
       <div id="staff-controls"></div>
       <button id="staff-done" class="run-primary">
         Ver oficina <svg aria-hidden="true"><use href="#i-arrow" /></svg>

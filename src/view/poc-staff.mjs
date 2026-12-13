@@ -12,12 +12,64 @@ export function officeLevel(story, team, scene) {
   return departments.findIndex((d) => d.name === team.location);
 }
 
-export function demoStaffing(doc, { manual, refresh, visit }) {
+export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
   const $ = (id) => doc.getElementById(id);
   const dialog = $("staff-dialog");
   const selector = $("staff-floor");
   const rosters = new Map();
   let active, mounted, unmount;
+  // La consulta vive solo en la planta actual de esta pestaña. Nunca se
+  // escribe junto a la plantilla ni se añade un equipo ficticio.
+  function presence(roster, request) {
+    const regular = roster.base + roster.settings.agentTeams.length;
+    const available = regular < roster.settings.agentLimit;
+    if (request !== roster.guided) {
+      roster.guided = request;
+      roster.simulated = request && available;
+    }
+    roster.attending = available && !!(roster.called || roster.simulated);
+    const state = roster.attending
+      ? "En consulta · 1 plaza"
+      : available
+        ? "En espera · No ocupa plaza"
+        : "En espera · Hace falta una plaza libre";
+    for (const [label, button] of [
+      ["staff-hr-status", "staff-hr"],
+      ["team-hr-status", "team-hr"],
+      ["hr-status", "hr-quick"],
+    ]) {
+      $(label).textContent = state;
+      $(button).textContent = roster.attending
+        ? "Finalizar consulta"
+        : "Llamar a RRHH";
+      $(button).disabled = !available;
+      $(button).setAttribute("aria-describedby", label);
+    }
+    $("staff-hr-view").hidden = !in3D();
+    $("hr-guide").textContent = state;
+    return regular + Number(roster.attending);
+  }
+  function toggle() {
+    if (!active || (dialog.open && mounted !== active)) return;
+    if (
+      active.base + active.settings.agentTeams.length >=
+      active.settings.agentLimit
+    )
+      return;
+    manual();
+    const next = !active.attending;
+    active.simulated = next && active.guided;
+    active.called = next && !active.guided;
+    refresh();
+    if (dialog.open) mount(true);
+    else if (in3D()) focusHR();
+  }
+  $("staff-hr").onclick = $("team-hr").onclick = $("hr-quick").onclick = toggle;
+  $("staff-hr-view").onclick = () => {
+    if (!dialog.open || mounted !== active || !in3D()) return;
+    dialog.close();
+    focusHR();
+  };
   const message = (temporary) => {
     $("staff-persistence").textContent = temporary
       ? "Sin almacenamiento. Los ajustes duran hasta que recargues esta página."
@@ -69,7 +121,8 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
         : "Suboficina de " + team.floor;
     const { base, settings } = active;
     const people = extraStaff(base, settings);
-    const count = String(base + people.length) + "/" + settings.agentLimit;
+    const used = presence(active, !interactive && scene.room.id === "hr");
+    const count = String(used) + "/" + settings.agentLimit;
     $("staff-count").textContent = count;
     $("staff-open").setAttribute(
       "aria-label",
@@ -84,12 +137,13 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
       upper,
       site: active.site,
       name: active.name,
-      used: base + people.length,
+      used,
+      attending: active.attending,
       extras: people,
     };
   }
-  function mount() {
-    unmount?.();
+  function mount(keepDraft = false) {
+    const previous = unmount?.();
     const roster = active;
     mounted = roster;
     $("staff-title").textContent = roster.changeable
@@ -101,7 +155,8 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
     $("staff-confirm").hidden = true;
     $("staff-reset").hidden = false;
     unmount = mountStaffing($("staff-controls"), {
-      base: roster.base,
+      base: roster.base + Number(roster.attending),
+      draft: keepDraft ? previous : undefined,
       settings: roster.settings,
       onChange(next) {
         if (!dialog.open || active !== roster) return false;

@@ -1,5 +1,6 @@
 import { furnishSite } from "./site-model.mjs";
-import { meetingFurniture, loungeFurniture } from "./site.mjs";
+import { hrAppearance, meetingFurniture, loungeFurniture } from "./site.mjs";
+import { createPerson } from "./people.mjs";
 import { furnish } from "./project-model.mjs";
 import { Group } from "../../node_modules/three/build/three.module.js";
 import { group, ball, box, cylinder, hoop, shadow, mug } from "./shapes.mjs";
@@ -297,7 +298,7 @@ function board(parent, x, z, hue) {
 
 function emblem(parent, index, x) {
   const g = group(parent, x, 0.511, -1.384);
-  const color = [0x953e2b, 0x276653, 0x364871][index];
+  const color = [0x953e2b, 0x276653, 0x364871, 0x674983][index];
   box(g, color, 0, 0, 0, 1.139, 0.736, 0.141, 2);
   if (index === 0) {
     for (let i = -1; i <= 1; i++) {
@@ -321,6 +322,13 @@ function emblem(parent, index, x) {
         0.091,
         0.037,
       ).rotation.z = -a;
+    }
+  } else if (index === 3) {
+    g.name = "hr-sign";
+    for (const s of sides) {
+      const tint = s < 0 ? ivory : gold;
+      ball(g, tint, s * 0.194, 0.12, 0.102, 0.208, 0.208, 0.066);
+      box(g, tint, s * 0.194, -0.116, 0.102, 0.32, 0.213, 0.063, 2);
     }
   } else {
     ball(g, ivory, -0.056, 0, 0.104, 0.482, 0.482, 0.067);
@@ -633,6 +641,63 @@ function director(world, occupied = true) {
   plant(desk, 1.529, 0.96, 0.216, 0.411);
   plant(world, -10.626, 0, -2.39, 1.052);
   lamp(world, -4.53, 0, -3.46, 1.115);
+}
+
+function hrOffice(room, { w, aisle }, attending) {
+  const edge = w / 2 - 0.84;
+  const plum = 0x77568e;
+  rug(room, 0, -3.84, Math.min(w - 1.6, 7.4), 4.12, 0xa48ab2, 0xf5c990);
+  chair(room, 0, -4.95, 0, plum);
+  for (const s of sides) chair(room, s * 1.14, -2.61, pi + s * 0.35, 0x457775);
+  const table = group(room, 0, 0, -3.91, 0, "hr-desk");
+  shadow(table, 0, 0, 4.87, 2.13, 0.08);
+  for (const s of sides) {
+    box(table, wood, s * 1.41, 0.44, 0, 0.65, 0.82, 0.98, 1);
+    for (let i = 0; i < 3; i++) {
+      box(table, oak, s * 1.41, 0.2 + i * 0.25, 0.49, 0.58, 0.22, 0.062, 1);
+      box(table, dark, s * 1.41, 0.2 + i * 0.25, 0.54, 0.2, 0.052, 0.054, 1);
+    }
+  }
+  box(table, oak, 0, 0.88, 0, 3.98, 0.16, 1.26, 2);
+  box(table, plum, 0, 0.974, 0, 2.42, 0.026, 0.88, 1);
+  // Portátil con indicador de actividad y carpeta de candidaturas.
+  box(table, iron, -0.24, 1, 0, 0.99, 0.038, 0.61, 1);
+  const laptop = group(table, -0.24, 1, 0.29);
+  laptop.rotation.x = 0.16;
+  box(laptop, 0x3c4656, 0, 0.303, 0, 0.99, 0.602, 0.065, 1);
+  ball(laptop, attending ? 0x80e4ad : ivory, 0, 0.3, 0.046, 0.122, 0.122, 0.03);
+  notes(table, 0.73, 0.995, 0.095, attending ? orange : 0x528d84);
+  mug(table, 1.28, 0.963, -0.14);
+  plant(table, 1.64, 0.964, 0.23, 0.39, ivory);
+  lamp(table, -1.56, 0.96, 0, 0.6);
+  if (aisle === 0) shelf(room, -edge + 0.38, -5.95, 1.46);
+  else {
+    cabinet(room, -edge, -4.93, 2.05, pi / 2);
+    notes(room, -edge, 1.04, -4.43, plum);
+    plant(room, -edge, 1.04, -5.19, 0.58);
+  }
+  cabinet(room, edge - 0.42, -5.78, 2.13);
+  plant(room, edge, 1.04, -5.73, 0.69, ivory);
+  for (let i = 0; i < 5; i++)
+    box(
+      room,
+      books[i],
+      edge - 1.11 + i * 0.145,
+      1.32,
+      -5.73,
+      0.135,
+      0.6,
+      0.48,
+      1,
+    );
+  plant(room, -edge, 0, -2.5, 1.24, orange);
+  lamp(room, edge, 0, -3.22, 1.04);
+  if (w > 10.9) {
+    cabinet(room, edge - 1.91, -3.91, 2.1, -pi / 2);
+    plant(room, edge - 1.91, 1.04, -4.53, 0.6);
+    notes(room, edge - 1.91, 1.04, -3.52, blue);
+    plant(room, -edge + 1.79, 0, -4.76, 1.31, ivory);
+  }
 }
 
 function conferenceTable(g, length, moon, chairs) {
@@ -1139,6 +1204,7 @@ export function buildOffice(
     parquet,
     emblem,
     director,
+    hrOffice,
     meeting,
     bench,
     station,
@@ -1161,6 +1227,17 @@ export function buildOffice(
   });
   for (const node of hidden) node.removeFromParent();
   const motion = new Group();
+  // En espera se dibuja a Clara fuera de la plantilla y de sus animaciones
+  // de trabajo. Al llamarla la sustituye el único avatar activo del despacho.
+  const standby =
+    site && !people.some((p) => p.role === "hr")
+      ? createPerson(hrAppearance)
+      : null;
+  if (standby) {
+    standby.root.name = "hr-resident";
+    motion.add(standby.root);
+  }
+  const idle = standby && { ...site.hrSeat, action: "stand", sit: 1 };
   const offset = site ? site.right - 11.5 : 0;
   const slide = mode
     ? connection(group(world, offset), group(motion, offset), mode, upper)
@@ -1212,6 +1289,7 @@ export function buildOffice(
   box(clock, dark, 0.094, 0.046, 0.139, 0.244, 0.06, 0.029).rotation.z = 0.489;
 
   function animate(t, brewing, cards, doors = 0, poses) {
+    standby?.pose(idle, t);
     slide(doors);
     for (const [i, transfer] of transfers.entries())
       transfer(t, i === handoffs.length ? (cards ?? []) : cards, poses);

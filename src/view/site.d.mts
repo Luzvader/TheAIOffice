@@ -7,7 +7,7 @@ export interface RoomView {
   width: number;
 }
 export interface Room extends RoomView {
-  kind: "ceo" | "meeting" | "desks" | "break";
+  kind: "ceo" | "hr" | "meeting" | "desks" | "break";
   number: number;
   w: number;
   d: number;
@@ -39,6 +39,7 @@ export function loungeFurniture(room: Pick<Room, "w">): {
   extra: Chair[];
 };
 export interface Site extends RoomCounts {
+  hrSeat: Seat;
   limit: number;
   width: number;
   depth: number;
@@ -60,8 +61,14 @@ export function officeLayout(
   floor?: number,
 ): Site;
 export function roomViews(site: Site): RoomView[];
+export const hrAppearance: Readonly<{
+  id: 0;
+  role: "hr";
+  look: number;
+  color: number;
+}>;
 export function seatFor(
   site: Site,
-  person: { id: number; desk?: number },
+  person: { id: number; desk?: number; role?: string },
   upper?: boolean,
 ): Seat | undefined;

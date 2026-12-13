@@ -7,7 +7,7 @@ import { cases } from "./poc-cases.mjs";
 import { renderExample, teamFor } from "./poc-lab.mjs";
 import { mountPreview } from "./poc-web.mjs";
 import { rooms } from "./day.mjs";
-import { roomViews, seatFor } from "./site.mjs";
+import { hrAppearance, roomViews, seatFor } from "./site.mjs";
 import { officeMap } from "./poc-map.mjs";
 import { demoStaffing, officeLevel } from "./poc-staff.mjs";
 import { subCEO } from "./visit.mjs";
@@ -136,24 +136,34 @@ async function start(data, loadStage, mode) {
 
   // A visit from the template picker is independent of the project clock.
   // Store the current scene so returning never advances a decision or a trip.
-  let inspected;
+  let inspected,
+    hrFocused = false;
+  function contactCard(focused) {
+    hrFocused = focused;
+    $("hr-card").hidden = !view || list || !hrFocused;
+  }
+  function focusRoom(room) {
+    if (!view || unmount) return;
+    if (list) showList(false);
+    if (room.id === "all") return overview();
+    contactCard(room.id === "hr");
+    $("room").textContent = room.label;
+    withView((stage) => stage.location(room));
+    draw(0, true);
+  }
+  const focusHR = () => focusRoom(activeSite.rooms.find((r) => r.id === "hr"));
   const staffing = demoStaffing(document, {
     manual,
     refresh: () => configure(true),
     visit: visitOffice,
+    focusHR,
+    in3D: () => Boolean(view),
   });
   const map = officeMap(document, {
     manual,
     in3D: () => Boolean(view),
     edit: () => $("staff-open").onclick(),
-    focus: (room) => {
-      if (!view || unmount) return;
-      if (list) showList(false);
-      if (room.id === "all") return overview();
-      $("room").textContent = room.label;
-      withView((stage) => stage.location(room));
-      draw(0, true);
-    },
+    focus: focusRoom,
   });
   function visitOffice(floor) {
     const original = inspected ?? { team, scene };
@@ -177,6 +187,8 @@ async function start(data, loadStage, mode) {
   function followAgent(person) {
     if (!view || unmount || staffing.open || map.open) return;
     manual();
+    if (person.role === "hr") return focusHR();
+    contactCard(false);
     if (list) showList(false);
     $("room").textContent = person.name + " · " + person.title;
     withView((stage) => stage.location(rooms[0], person));
@@ -199,7 +211,7 @@ async function start(data, loadStage, mode) {
       );
     if (wasUpper !== scene.upper)
       places = staffing.select(story, team, scene, interactive);
-    const { site, extras } = places;
+    const { site, extras, attending } = places;
     activeSite = site;
     map.update(places);
     $("scene").dataset.expanded = String(site.limit > 5);
@@ -212,16 +224,36 @@ async function start(data, loadStage, mode) {
       scene.mode,
       scene.upper,
       alternate,
+      attending,
       extras.map((p) => p.team),
     ]);
     if (view && key !== built) {
       const options = {
         site,
-        staff: members,
+        staff: attending
+          ? [
+              ...members,
+              {
+                ...hrAppearance,
+                desk: site.hrSeat.desk,
+                name: "Clara",
+                title: "RRHH",
+              },
+            ]
+          : members,
+        onResident: () => followAgent(hrAppearance),
         mode: scene.mode,
         upper: scene.upper,
         style: scene.style,
         sample: (person) => {
+          if (person.role === "hr")
+            return {
+              ...site.hrSeat,
+              place: "hr",
+              action: "type",
+              sit: 1,
+              y: 0,
+            };
           if (person.id < 10) return scene.sample(person);
           const seat = seatFor(site, person);
           return {
@@ -296,6 +328,7 @@ async function start(data, loadStage, mode) {
     const views = roomViews(activeSite);
     const room =
       (all ? null : views.find((r) => r.id === scene.room.id)) ?? views[0];
+    contactCard(room.id === "hr" && !follow);
     $("room").textContent = scene.upper
       ? "Planta de " + team.floor
       : story.id === "consulting" && scene.mode
@@ -320,6 +353,7 @@ async function start(data, loadStage, mode) {
 
   function showList(enabled) {
     list = enabled;
+    contactCard(hrFocused);
     $("world").hidden = list;
     $("zoom").hidden = !view || list;
     $("team-view").setAttribute("aria-pressed", String(list));
@@ -329,6 +363,7 @@ async function start(data, loadStage, mode) {
 
   function fallback() {
     view = null;
+    $("staff-hr-view").hidden = true;
     map.fallback();
     missing = true;
     renderRoster();
@@ -362,6 +397,7 @@ async function start(data, loadStage, mode) {
   function showDelivery(preview) {
     closePreview();
     if (!preview) return;
+    contactCard(false);
     $("scene-heading").hidden = true;
     $("toolbar").hidden = true;
     $("world").hidden = $("list").hidden = true;
@@ -470,6 +506,7 @@ async function start(data, loadStage, mode) {
     showList(list);
   }
   function openPreview(update) {
+    contactCard(false);
     $("scene-heading").hidden = true;
     $("map-open").hidden = true;
     $("zoom").hidden = true;

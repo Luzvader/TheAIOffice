@@ -175,6 +175,35 @@ test("al cambiar de pasillo no se estira una única mesa a todo el ancho sobrant
   }
 });
 
+test("cada planta reserva un despacho de RRHH fuera de los puestos numerados", () => {
+  for (const floor of [0, 1, 7])
+    for (let limit = 1; limit <= 100; limit++) {
+      const site = officeLayout("equipo", limit, floor);
+      const rooms = site.rooms.filter((r) => r.kind === "hr");
+      assert.equal(rooms.length, 1);
+      const [hr] = rooms;
+      assert.equal(hr.id, "hr");
+      assert.equal(hr.label, "RRHH");
+      assert.ok(hr.z < hr.aisle);
+      assert.ok(!site.seats.some((s) => s.roomId === "hr"));
+      assert.equal(site.seats.length, limit);
+      const seat = seatFor(site, { id: 3, role: "hr", desk: limit });
+      assert.equal(seat.roomId, "hr");
+      assert.equal(seat.x, hr.x);
+      assert.ok(seat.z < hr.z && seat.z > hr.z - hr.d / 2 + 0.65);
+      assert.equal(
+        seatFor(site, { id: 3, role: "hr", desk: limit + 1 }),
+        undefined,
+      );
+      assert.equal(
+        seatFor(site, { id: 3, team: "RRHH", desk: limit }),
+        site.seats.at(-1),
+      );
+      for (const id of ["ceo", "sun", ...(limit > 6 ? ["moon"] : [])])
+        assert.equal(site.rooms.find((r) => r.id === id).aisle, 0);
+    }
+});
+
 test("el generador rechaza dimensiones o identidades inválidas antes de reservar espacio", () => {
   for (const seed of ["", null, 0, {}, []])
     assert.throws(() => officeLayout(seed), RangeError);
