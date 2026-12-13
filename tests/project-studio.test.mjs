@@ -1752,7 +1752,7 @@ test("el motor recibe avatares visuales y la interfaz resuelve al equipo local p
   scene.staff.forEach(visualOnly);
   scene.pick(scene.staff[0].id);
   visualOnly(scene.selected);
-  assert.match(scene.get("who").textContent, /Puesto 95 · RRHH/);
+  assert.equal(scene.get("who").textContent, scene.label(0) + " · RRHH");
   assert.equal(scene.get("task").textContent, "En curso");
 });
 

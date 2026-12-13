@@ -69,6 +69,11 @@ function eventActors(roster, site) {
   });
 }
 
+// Los perfiles y el estado de cada puesto se consultan solo en Studio.
+function avatar({ id, desk, look, color, group, role }) {
+  return { id, desk, look, color, group, role };
+}
+
 export async function studio(project, labels, adapters = {}) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const speeds = [1, 1.5, 2, 0.5];
@@ -97,6 +102,7 @@ export async function studio(project, labels, adapters = {}) {
     status = live ? "Conectando" : "Simulación",
     roster = [],
     staff = [],
+    avatars = [],
     guests = [],
     main,
     site,
@@ -109,6 +115,7 @@ export async function studio(project, labels, adapters = {}) {
     floor,
     phase,
     noGPU = false,
+    sceneReady = false,
     stopEvents,
     stopFloors;
   let portalActivity = false;
@@ -152,6 +159,7 @@ export async function studio(project, labels, adapters = {}) {
     audio.update({
       active:
         online() &&
+        sceneReady &&
         !noGPU &&
         !$("studio").hidden &&
         (!followsFloors || authorized.includes(floor)),
@@ -286,15 +294,27 @@ export async function studio(project, labels, adapters = {}) {
       ? [lead, ...(tasks() ? [] : demo.slice(1))]
       : [...(tasks() ? actors : demo), ...(trip ? [lead] : [])];
     if (!tasks()) staff.push(...extraStaff(8, options.staffing(floor)));
-    view.configure({
-      site,
-      staff,
-      sample,
-      cards,
-      style: floorPlan ? { ...style, project: floorPlan } : style,
-      mode: trip?.mode ?? options.connection(),
-      upper: floor > 0,
-    });
+    const visible = staff.map(avatar);
+    avatars = visible;
+    const people = new Map(staff.map((person) => [person.id, person]));
+    try {
+      view.configure({
+        site,
+        staff: visible,
+        sample: ({ id }, t) => {
+          const person = people.get(id);
+          return !noGPU && avatars === visible && person
+            ? sample(person, t)
+            : null;
+        },
+        cards: () => (!noGPU && avatars === visible ? cards() : []),
+        style: floorPlan ? { ...style, project: floorPlan } : style,
+        mode: trip?.mode ?? options.connection(),
+        upper: floor > 0,
+      });
+    } catch {
+      fallback();
+    }
     const previousPerson = selected;
     const retained =
       previousFloor === floor &&
@@ -443,10 +463,14 @@ export async function studio(project, labels, adapters = {}) {
       if (active)
         button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
-    view.location(room, person);
+    view.location(
+      room,
+      person ? avatars.find((p) => p.id === person.id) : null,
+    );
   }
-  function follow(person) {
-    select(current, person);
+  function follow({ id }) {
+    const person = staff.find((p) => p.id === id);
+    if (person) select(current, person);
   }
   function reset() {
     if (noGPU && !selected) return;
@@ -509,6 +533,11 @@ export async function studio(project, labels, adapters = {}) {
       poses = view.draw(time, dt, instant) ?? poses;
     } catch {
       fallback();
+      return;
+    }
+    if (!sceneReady && !noGPU) {
+      sceneReady = true;
+      syncAudio();
     }
   }
   let lastDetail = 0;
@@ -548,18 +577,17 @@ export async function studio(project, labels, adapters = {}) {
   }
   function fallback() {
     noGPU = true;
+    sceneReady = false;
     silence();
     $("sound-toggle").hidden = true;
-    if (live) {
-      $("studio").classList.add("no-gpu");
-      $("team-menu").hidden = false;
-      view = { configure() {}, location() {}, draw() {}, invalidate() {} };
-      $("loading").hidden = true;
-      return;
+    $("studio").classList.add("no-gpu");
+    $("team-menu").hidden = false;
+    view = { configure() {}, location() {}, draw() {}, invalidate() {} };
+    $("loading").hidden = true;
+    if (!live) {
+      $("back").textContent = "← Oficina";
+      $("unavailable").hidden = false;
     }
-    portal();
-    $("back").hidden = true;
-    $("unavailable").hidden = false;
   }
   $("studio").hidden = false;
   $("project").hidden = true;
@@ -577,12 +605,10 @@ export async function studio(project, labels, adapters = {}) {
     });
   } catch {
     fallback();
-    if (!live) return;
   }
   if (!projectMode) {
     configure();
     draw(0, true);
-    if (!live && noGPU) return;
   }
   $("view").onclick = (e) => {
     if (
