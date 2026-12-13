@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Vector3 } from "../node_modules/three/build/three.module.js";
+import {
+  Box3,
+  Raycaster,
+  Vector3,
+} from "../node_modules/three/build/three.module.js";
 import { createOfficePlan } from "../src/floor-plan.ts";
 import { projectLayout } from "../src/view/project.mjs";
 import { subCEO } from "../src/view/visit.mjs";
@@ -582,4 +586,126 @@ test("la cámara, selección y accesos siguen el plano completo con cualquier oc
   view.location(rooms[0], subCEO);
   assert.equal(view.draw(1, 0, true)[0], visitor);
   assert.ok(Math.abs(point(visitor.x, visitor.y + 1.18, visitor.z).x) < 1e-8);
+});
+
+test("los remates del parquet no exceden el perímetro al crecer en profundidad", () => {
+  for (const n of [12, 19, 55, 100]) {
+    const site = officeLayout("taller", n);
+    const { world } = buildOffice(design(), null, false, { site });
+    const { min, max } = new Box3().setFromObject(
+      world.getObjectByName("floor"),
+    );
+    for (const [actual, expected] of [
+      [min.x, site.left],
+      [max.x, site.right],
+      [min.z, site.back],
+      [max.z, site.front],
+    ])
+      assert.ok(Math.abs(actual - expected) < 1e-5, actual + " vs " + expected);
+  }
+});
+
+test("se ven los respaldos por encima de las separaciones interiores desde la cámara general", () => {
+  for (const n of [19, 100]) {
+    const site = officeLayout("taller", n);
+    const { world } = buildOffice(design(), null, false, { site });
+    world.updateMatrixWorld();
+    for (const aisle of site.aisles.slice(1)) {
+      const interiors = site.rooms
+        .filter((r) => r.kind === "meeting" && r.aisle === aisle)
+        .map((r) => world.getObjectByName("room-" + r.id));
+      for (const seat of site.seats.filter(
+        (s) => s.z < aisle && s.z > aisle - 10,
+      )) {
+        const line = new Raycaster(
+          new Vector3(seat.x, 0.65, seat.z),
+          new Vector3(
+            Math.sin(0.317),
+            Math.tan(0.568),
+            Math.cos(0.317),
+          ).normalize(),
+          0,
+          6,
+        );
+        assert.equal(
+          line.intersectObjects(interiors).length,
+          0,
+          "puesto " + seat.desk,
+        );
+      }
+    }
+  }
+});
+
+test("la forma de las mesas y los colores siguen el editor también sobre un proyecto", () => {
+  for (const sun of ["square", "rectangle", "circle"]) {
+    const site = officeLayout("estudio");
+    const style = {
+      ...design({ sun, wood: "#bb2266", wall: "#276234", sunChair: "#457644" }),
+      project: { theme: "iris" },
+    };
+    const { world } = buildOffice(style, null, false, { site, staff });
+    const top = world.getObjectByName("sun-top");
+    assert.ok(top);
+    assert.equal(top.material.color.getHex(), 0xbb2266);
+    assert.equal(
+      top.geometry.type,
+      sun === "circle" ? "CylinderGeometry" : "BoxGeometry",
+    );
+    assert.equal(top.scale.x === top.scale.z, sun !== "rectangle");
+    assert.ok(world.getObjectByName("moon-top"));
+    const colors = new Set();
+    world.traverse((node) => {
+      if (node.isMesh) colors.add(node.material.color.getHex());
+    });
+    for (const color of [0x276234, 0x457644, 0x715391])
+      assert.ok(colors.has(color));
+  }
+});
+
+test("una visita no reemplaza al titular de la mesa nueve y un aforo erróneo conserva la escena anterior", () => {
+  const { view, bubbles } = cameraFixture();
+  const site = officeLayout("central");
+  view.configure({ site, staff: [...crew(9), subCEO] });
+  const poses = view.draw(14, 0, true);
+  assert.equal(poses[8].x, site.seats[8].x);
+  assert.equal(poses[9].place, "ceo");
+  assert.notEqual(poses[9].x, site.seats[0].x);
+  assert.throws(() => view.configure({ site, staff: crew(13) }), /AGENT_LIMIT/);
+  assert.throws(
+    () => view.configure({ site, staff: crew(13), sample: () => poses[0] }),
+    /AGENT_LIMIT/,
+  );
+  assert.equal(bubbles.size, 10);
+  view.configure({ site, staff: [subCEO], upper: true });
+  assert.equal(view.draw(14, 0, true)[0].x, site.seats[0].x);
+  view.configure({ site });
+  assert.deepEqual(view.draw(14, 0, true), []);
+  assert.equal(bubbles.size, 0);
+});
+
+test("en móvil tocar una silla libre no selecciona a su vecino", () => {
+  let selected;
+  const { canvas, view, point } = cameraFixture(
+    (person) => (selected = person),
+  );
+  const site = officeLayout("oficina", 100);
+  canvas.clientWidth = 390;
+  canvas.clientHeight = 844;
+  const people = crew(5);
+  view.configure({ site, staff: people, mode: "both" });
+  view.draw(1, 0, true);
+  for (const seat of site.seats) {
+    selected = undefined;
+    const person = people[seat.desk - 1];
+    const p = point(seat.x, person ? 1.18 : 0.6, seat.z);
+    const tap = {
+      pointerId: 1,
+      clientX: (p.x + 1) * 195,
+      clientY: (1 - p.y) * 422,
+    };
+    canvas.onpointerdown(tap);
+    canvas.onpointerup(tap);
+    assert.equal(selected, person, "puesto " + seat.desk);
+  }
 });
