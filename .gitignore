@@ -46,6 +46,11 @@
 !/src/queue-schema.ts
 !/tests/queue.test.mjs
 
+!/src/design-packs.ts
+!/tests/design-packs.test.mjs
+!/examples/design-pack.json
+!/examples/design-packs.mjs
+
 # Mantener privados incluso al ampliar carpetas permitidas.
 .env*
 *.key
