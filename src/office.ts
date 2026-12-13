@@ -62,15 +62,16 @@ export const taskRole = z.enum([
   "specialist",
   "auditor",
 ]);
+const requirements = z
+  .array(z.strictObject({ capability: id, kind: kind.optional() }))
+  .min(1)
+  .max(20);
 const taskSchema = z.strictObject({
   id,
   parentId: id.nullable(),
   role: taskRole.exclude(["hr"]),
-  requires: z
-    .array(z.strictObject({ capability: id, kind: kind.optional() }))
-    .min(1)
-    .max(20)
-    .optional(),
+  requires: requirements.optional(),
+  teamRequest: requirements.optional(),
   goal: z.string().trim().min(1).max(500),
   acceptance: z.string().trim().min(1).max(500),
   permissions,

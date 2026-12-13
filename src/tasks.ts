@@ -131,6 +131,7 @@ export function createTaskRun({
   const { assignments, hires, inventory } = planWork(policy, creator, proposal);
   const hiringId = assignments.find((a) => a.role === "hr")?.id;
   const pending = new Set(hires.map((h) => h.resourceId));
+  const installed = new Set(inventory?.installed);
   const needsHire = new Set<string>();
   const correlationId = randomUUID();
   const events: TaskEvent[] = [];
@@ -309,6 +310,14 @@ export function createTaskRun({
         if (action === "accept") {
           if (children(task).some((child) => child.state !== "accepted"))
             throw new Error("CHILDREN");
+          if (task.id === hiringId) {
+            // Una petición cancelada puede compartir recurso con otra activa.
+            for (const { id, resources } of assignments) {
+              const target = tasks.get(id)!;
+              if (closed(target) || target.state === "cancelling") continue;
+              for (const key of resources ?? []) installed.add(key);
+            }
+          }
           return emit("accepted");
         }
         break;
@@ -368,10 +377,7 @@ export function createTaskRun({
     dispatch,
     inventory(session: string) {
       if (identify(session) !== creator) throw new Error("FORBIDDEN");
-      const installed = [...(inventory?.installed ?? [])];
-      if (hiringId && tasks.get(hiringId)?.state === "accepted")
-        installed.push(...pending);
-      return { workspaceId, projectId, installed };
+      return { workspaceId, projectId, installed: [...installed] };
     },
     history(session: string) {
       identify(session);
