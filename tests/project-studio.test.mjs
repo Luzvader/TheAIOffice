@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createOfficePlan } from "../src/floor-plan.ts";
 import { buildOffice } from "../src/view/model.mjs";
 import { design } from "../src/view/layout.mjs";
+import { officeLayout, roomViews, seatFor } from "../src/view/site.mjs";
 const seed = randomUUID();
 const make = (options = {}) => createOfficePlan("norte", "web", seed, options);
 
@@ -85,19 +86,20 @@ test("la maqueta comparte distribución, puestos y estados del plano, incluso si
     const floor = projectLayout(plan);
     assert.equal(floor.rooms.length, 7);
     const staff = projectStaff(plan, []);
-    const poses = projectActivity(floor);
+    const site = officeLayout(plan.id, plan.agentLimit);
+    const poses = projectActivity(site);
     poses.update(staff, true);
-    const { world } = buildOffice({ ...design(), project: floor });
     for (const a of plan.agents) {
       const actor = staff.find((p) => p.desk === a.desk);
       assert.equal(actor.look, a.look + 1);
       assert.equal(actor.name, a.name);
       assert.equal(actor.id, a.desk);
       const pose = poses.pose(actor.id);
-      const seat = world.getObjectByName("desk-" + a.desk);
-      assert.equal(pose.x, seat.position.x);
-      assert.equal(pose.z, seat.position.z);
-      assert.equal(pose.place, a.roomId);
+      const seat = seatFor(site, actor);
+      assert.equal(pose.x, seat.x);
+      assert.equal(pose.z, seat.z);
+      assert.equal(pose.angle, seat.angle);
+      assert.equal(pose.place, seat.roomId);
     }
     const rows = staff
       .map(({ desk, role }) => ({ desk, role, state: "running", version: 2 }))
@@ -215,7 +217,7 @@ test("solo el inventario exacto de módulos de vista está disponible para el se
     assert.equal(studioAsset(path), undefined);
 });
 
-function mockPage(t, location, hidden) {
+function mockPage(t, location, hidden, reduced = false) {
   const plan = make();
   class Element {
     value = "";
@@ -260,15 +262,25 @@ function mockPage(t, location, hidden) {
     if (!nodes.has(id)) nodes.set(id, new Element());
     return nodes.get(id);
   };
-  let saved = plan,
+  let frame,
+    stream,
+    saved = plan,
     logout,
     post,
     offline = false;
   const csrf = "c".repeat(43);
   const globals = {
     window: new EventTarget(),
-    matchMedia: () => ({ matches: false }),
-    requestAnimationFrame: () => {},
+    EventSource: class {
+      constructor() {
+        stream = this;
+      }
+      close() {}
+    },
+    matchMedia: () => ({ matches: reduced }),
+    requestAnimationFrame: (next) => {
+      frame = next;
+    },
     cancelAnimationFrame: () => {},
     document: Object.assign(new EventTarget(), {
       getElementById: get,
@@ -323,6 +335,8 @@ function mockPage(t, location, hidden) {
   return {
     get,
     plan,
+    frame: (now) => frame(now),
+    emit: (rows) => stream.onmessage({ data: JSON.stringify(rows) }),
     csrf,
     get logout() {
       return logout;
@@ -721,7 +735,7 @@ function extended(teams, limit = 12, initial = make()) {
   return plan;
 }
 
-test("un plano v1 conserva sus cinco puestos y utiliza el ala para los equipos intercalados", async () => {
+test("un plano v1 conserva sus cinco puestos y sitúa los equipos intercalados en la planta", async () => {
   const { projectLayout, projectStaff, projectActivity } = await import(
     "../src/view/project.mjs"
   );
@@ -759,22 +773,24 @@ test("un plano v1 conserva sus cinco puestos y utiliza el ala para los equipos i
   assert.equal(chosen.agentId, plan.agents[7].id);
   assert.equal(chosen.look, 8);
   assert.equal(chosen.state, "running");
-  const animation = projectActivity(floor);
+  const site = officeLayout(plan.id, plan.agentLimit);
+  const animation = projectActivity(site);
   animation.update(staff, true);
   animation.step(0.1);
-  const { wingLayout, wingPose } = await import("../src/view/expansion.mjs");
-  const layout = wingLayout(staff);
   for (const agent of staff.slice(5)) {
     const pose = animation.pose(agent.id);
-    assert.deepEqual(pose, wingPose(layout, agent));
-    assert.ok(Number.isFinite(pose.x) && Number.isFinite(pose.z));
+    const seat = seatFor(site, agent);
+    assert.deepEqual(
+      [pose.x, pose.z, pose.angle, pose.place],
+      [seat.x, seat.z, seat.angle, seat.roomId],
+    );
   }
   assert.throws(() => projectStaff(plan, [{ ...rows[0], role: "leader" }]));
   const full = extended(Array(95).fill("QA"), 100);
   const people = projectStaff(full, []);
   assert.equal(people[99].desk, 100);
   assert.equal(people[99].id, 104);
-  const all = projectActivity(projectLayout(full));
+  const all = projectActivity(officeLayout(full.id, full.agentLimit));
   all.update(people);
   assert.ok(Number.isFinite(all.pose(104).z));
 });
@@ -951,27 +967,33 @@ test("el sondeo conserva los nombres pendientes al ampliar y rechaza el retroces
   assert.equal(get("project-staffing").children.length, 0);
 });
 
-async function openDay(t, storage, location = {}) {
+async function openDay(t, storage, location = {}, { reduced, ...motion } = {}) {
   const { studio } = await import("../src/view/studio.mjs");
-  const { get } = mockPage(
+  if (location.pathname === "/studio")
+    t.after(() => get("switch-project").onclick());
+  const { get, frame, emit } = mockPage(
     t,
     { protocol: "http:", hostname: "127.0.0.1", ...location },
     false,
+    reduced,
   );
   window.localStorage = storage;
   let selected,
+    current,
     view,
     tasks = [];
   await studio(
     { online: () => true, snapshot: () => tasks },
-    { draft: "Borrador" },
+    { draft: "Borrador", running: "En curso", review: "En revisión" },
     {
+      ...motion,
       mountAudio: () => ({ update() {}, dispose() {} }),
       stage: () => ({
         configure(options) {
           view = options;
         },
         location(room, person) {
+          current = room;
           selected = person;
         },
         draw() {
@@ -983,6 +1005,14 @@ async function openDay(t, storage, location = {}) {
   );
   return {
     get,
+    frame,
+    emit,
+    get current() {
+      return current;
+    },
+    get view() {
+      return view;
+    },
     panel: () => controls(get("floor-staffing")),
     get staff() {
       return view.staff;
@@ -1103,8 +1133,8 @@ test("el panel solo aparece en la jornada y el HTML carga los controles comparti
     });
 });
 
-test("los puestos del anexo solo muestran el estado y la versión de su propia publicación", async () => {
-  const { projectStaff, projectLayout, projectActivity } = await import(
+test("los puestos adicionales solo muestran el estado y la versión de su propia publicación", async () => {
+  const { projectStaff, projectActivity } = await import(
     "../src/view/project.mjs"
   );
   const plan = extended(["Web", "Web"]);
@@ -1118,7 +1148,7 @@ test("los puestos del anexo solo muestran el estado y la versión de su propia p
   assert.equal(partial[5].state, undefined);
   assert.equal(partial[6].state, "running");
   assert.equal(partial[6].version, 42);
-  const scene = projectActivity(projectLayout(plan));
+  const scene = projectActivity(officeLayout(plan.id, plan.agentLimit));
   scene.update(idle);
   scene.update(partial);
   assert.equal(scene.pose(partial[6].id).action, "type");
@@ -1341,4 +1371,245 @@ test("un bloqueo rechazado conserva el borrador y no escribe por la vía alterna
   assert.equal(draft.size.value, "1");
   assert.match(draft.status.textContent, /No se pudo/);
   assert.equal(draft.add.disabled, false);
+});
+
+function checkStudio(scene, site, actors) {
+  assert.deepEqual(scene.view.site, site);
+  assert.equal(scene.staff.length, actors);
+  assert.deepEqual(
+    scene.get("rooms").children.map((button) => button.dataset.room),
+    roomViews(site).map((r) => r.id),
+  );
+  for (const person of scene.staff)
+    if (person.id !== 9 || scene.view.upper)
+      assert.ok(seatFor(site, person, scene.view.upper));
+}
+
+test("el editor usa la semilla del plano y conserva la selección al ampliar y personalizar", async (t) => {
+  const scene = await openDay(t, undefined, {
+    pathname: "/studio",
+    protocol: "https:",
+    hash: "#project=web",
+  });
+  await flush();
+  const { get } = scene;
+  const panel = controls(get("project-staffing"));
+  const id = make().id;
+  checkStudio(scene, officeLayout(id), 5);
+  panel.limit.value = "5";
+  await panel.save.onclick();
+  checkStudio(scene, officeLayout(id, 5), 5);
+  panel.limit.value = "100";
+  await panel.save.onclick();
+  const site = officeLayout(id, 100);
+  checkStudio(scene, site, 5);
+  const last = get("rooms").children.at(-1);
+  last.onclick();
+  assert.deepEqual(scene.current, site.rooms.at(-1));
+  panel.team.value = "Web";
+  panel.size.value = "2";
+  await panel.add.onclick();
+  checkStudio(scene, site, 7);
+  assert.equal(scene.current.id, last.dataset.room);
+  get("members").children[6].onclick();
+  get("agent-name").value = "Luz";
+  get("agent-name").oninput();
+  get("preview-edit").onclick();
+  assert.equal(scene.selected.desk, 7);
+  assert.equal(scene.selected.name, "Luz");
+  checkStudio(scene, site, 7);
+  assert.equal(scene.pose(scene.selected).x, site.seats[6].x);
+  get("switch-project").onclick();
+  assert.equal(scene.staff.length, 0);
+  assert.notDeepEqual(scene.view.site, site);
+});
+
+test("jornada y visitas comparten plantas estables con distintas distribuciones", async (t) => {
+  const { day } = await import("../src/view/day.mjs");
+  const { visit } = await import("../src/view/visit.mjs");
+  const motion = { day: t.mock.fn(day), visit: t.mock.fn(visit) };
+  const scene = await openDay(t, undefined, {}, motion);
+  const { get, panel } = scene;
+  checkStudio(scene, officeLayout("example"), 8);
+  panel().limit.value = "100";
+  await panel().save.onclick();
+  const main = officeLayout("example", 100);
+  checkStudio(scene, main, 8);
+  assert.deepEqual(motion.day.mock.calls.at(-1).arguments[1], main);
+  panel().team.value = "Web";
+  panel().size.value = "2";
+  await panel().add.onclick();
+  checkStudio(scene, main, 10);
+  const extra = scene.staff.at(-1);
+  assert.equal(scene.pose(extra).x, seatFor(main, extra).x);
+  get("add-floor").onclick();
+  checkStudio(scene, officeLayout("example", 12, 1), 8);
+  panel().limit.value = "14";
+  await panel().save.onclick();
+  const upper = officeLayout("example", 14, 1);
+  checkStudio(scene, upper, 8);
+  assert.equal(scene.pose(scene.staff[0]).x, upper.seats[0].x);
+  panel().team.value = "QA";
+  panel().size.value = "1";
+  await panel().add.onclick();
+  checkStudio(scene, upper, 9);
+  get("floors").children[0].onclick();
+  checkStudio(scene, main, 10);
+  get("destination").value = "1";
+  get("delegate").onclick();
+  assert.deepEqual(motion.visit.mock.calls[0].arguments[2], { main, upper });
+  checkStudio(scene, upper, 9);
+  let now = 0;
+  function travelUntil(done) {
+    while (!done() && now < 90000) scene.frame((now += 100));
+    assert.ok(done());
+  }
+  travelUntil(() => !scene.view.upper);
+  checkStudio(scene, main, 11);
+  assert.equal(scene.staff.filter((p) => p.id === 9).length, 1);
+  travelUntil(() => scene.view.upper);
+  checkStudio(scene, upper, 9);
+  travelUntil(() => get("journey").hidden);
+  checkStudio(scene, main, 10);
+});
+
+test("el movimiento reducido inicia la visita en dirección y conserva las salas al volver", async (t) => {
+  const scene = await openDay(t, undefined, {}, { reduced: true });
+  const { get } = scene;
+  get("add-floor").onclick();
+  get("destination").value = "1";
+  get("delegate").onclick();
+  checkStudio(scene, officeLayout("example"), 9);
+  get("skip-visit").onclick();
+  checkStudio(scene, officeLayout("example", 12, 1), 8);
+  get("next-scene").onclick();
+  assert.ok(scene.view.site.rooms.some((r) => r.id === scene.current.id));
+});
+
+test("los eventos dispersos se sientan sin cambiar sus ids ni heredar el aforo de la jornada", async (t) => {
+  const { activity, cast } = await import("../src/view/activity.mjs");
+  const motion = { activity: t.mock.fn(activity) };
+  const scene = await openDay(t, undefined, {}, motion);
+  scene.panel().limit.value = "25";
+  await scene.panel().save.onclick();
+  const entries = Array.from({ length: 105 }, (_, i) => ({
+    desk: 20 + i,
+    role: i ? "specialist" : "ceo",
+    state: "running",
+    version: 1,
+  }));
+  const rows = entries.slice(0, 3);
+  scene.switchTasks(rows);
+  checkStudio(scene, officeLayout("example"), 3);
+  assert.deepEqual(
+    scene.staff.map((a) => a.id),
+    cast(rows).map((a) => a.id),
+  );
+  assert.equal(scene.staff[0].name, "Vera");
+  assert.equal(new Set(scene.staff.map((p) => p.desk)).size, 3);
+  assert.equal(scene.staff[0].desk, 1);
+  assert.deepEqual(
+    motion.activity.mock.calls.at(-1).arguments[1],
+    scene.view.site,
+  );
+  scene.get("members").children[2].onclick();
+  const chosen = scene.selected.id;
+  scene.switchTasks(entries.slice(0, 16));
+  checkStudio(scene, officeLayout("example", 16), 16);
+  assert.equal(scene.selected.id, chosen);
+  scene.switchTasks(entries);
+  checkStudio(scene, officeLayout("example", 100), 100);
+  assert.equal(scene.get("members").children.length, 105);
+  assert.match(scene.get("members-overflow").textContent, /100/);
+  assert.match(scene.get("members").children.at(-1).textContent, /124/);
+  assert.equal(new Set(scene.staff.map((p) => p.desk)).size, 100);
+  scene.switchTasks([]);
+  checkStudio(scene, officeLayout("example", 25), 8);
+  assert.equal(scene.get("members-overflow").textContent, "");
+});
+
+test("los recorridos de proyecto unen bandas por el pasillo y asignan seis personas por reunión", async () => {
+  const { projectActivity, projectStaff } = await import(
+    "../src/view/project.mjs"
+  );
+  const plan = extended(Array(95).fill("Web"), 100);
+  const site = officeLayout(plan.id, 100);
+  const staff = projectStaff(plan, []);
+  const scene = projectActivity(site);
+  scene.update(staff, true);
+  for (const p of staff) {
+    const { x, z, angle, roomId } = seatFor(site, p);
+    const pose = scene.pose(p.id);
+    assert.deepEqual(
+      [pose.x, pose.z, pose.angle, pose.place],
+      [x, z, angle, roomId],
+    );
+  }
+  const meetings = site.rooms.filter((r) => r.kind === "meeting");
+  const traveler = staff.find((p) => {
+    const room = site.rooms.find((r) => r.id === seatFor(site, p).roomId);
+    return (
+      room.aisle !==
+      meetings.find((m) => m.number === Math.ceil(p.desk / 6)).aisle
+    );
+  });
+  scene.update(staff.map((p) => ({ ...p, state: "planned" })));
+  let usedLane = false;
+  for (let i = 0; i < 1200; i++) {
+    scene.step(0.1);
+    const pose = scene.pose(traveler.id);
+    if (pose.action !== "walk") break;
+    if (Math.abs(pose.x - site.lane) < 0.01) usedLane = true;
+    assert.ok(
+      pose.x >= site.left &&
+        pose.x <= site.right &&
+        pose.z >= site.back &&
+        pose.z <= site.front,
+    );
+  }
+  assert.ok(usedLane);
+  scene.step(180);
+  const positions = new Set();
+  for (const p of staff) {
+    const pose = scene.pose(p.id);
+    assert.equal(
+      pose.place,
+      meetings.find((r) => r.number === Math.ceil(p.desk / 6)).id,
+    );
+    assert.equal(pose.action, "talk");
+    positions.add([pose.x, pose.z].join(","));
+  }
+  assert.equal(positions.size, 100);
+  scene.update(
+    staff.map((p) => ({ ...p, state: "running" })),
+    true,
+  );
+  assert.equal(scene.pose(traveler.id).action, "type");
+  assert.equal(scene.pose(traveler.id).x, seatFor(site, traveler).x);
+});
+
+test("una sesión de eventos actualiza el puesto publicado aunque se represente en otra plaza", async (t) => {
+  const scene = await openDay(t, undefined, {
+    protocol: "https:",
+    hash: "#project=web&run=" + randomUUID(),
+  });
+  const first = { desk: 90, role: "hr", state: "running", version: 1 };
+  const second = { desk: 99, role: "specialist", state: "running", version: 1 };
+  scene.emit([first, second]);
+  checkStudio(scene, officeLayout("web"), 2);
+  assert.equal(scene.staff[0].name, "Puesto 90");
+  scene.get("members").children[0].onclick();
+  const id = scene.selected.id;
+  scene.emit([{ ...first, version: 2, state: "review" }, second]);
+  assert.equal(scene.selected.id, id);
+  assert.equal(scene.get("task").textContent, "En revisión");
+  scene.emit([
+    { desk: 1, role: "ceo", state: "running", version: 1 },
+    { ...first, version: 2, state: "review" },
+    second,
+  ]);
+  assert.equal(scene.selected.id, id);
+  assert.equal(scene.selected.name, "Puesto 90");
+  assert.equal(scene.get("task").textContent, "En revisión");
+  checkStudio(scene, officeLayout("web"), 3);
 });
