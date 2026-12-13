@@ -306,3 +306,27 @@ test("cada evento debe pertenecer al autor y al proyecto vigentes al guardar", a
   await append(planned);
   assert.deepEqual(await read(), run.history("s2"));
 });
+
+test("las migraciones de módulos conviven y rechazan cambios de versiones aplicadas", async (t) => {
+  const { migrateModule } = await import("../src/migrations.ts");
+  const pool = cluster.database(t);
+  const a = "CREATE TABLE office.sample_a (id int)";
+  const b = "CREATE TABLE office.sample_b (id int)";
+  await Promise.all([
+    migrateModule(pool, "a", [a]),
+    migrateModule(pool, "b", [b]),
+    migrateModule(pool, "a", [a]),
+  ]);
+  const next = "INSERT INTO office.sample_a VALUES (1)";
+  await migrateModule(pool, "a", [a, next]);
+  await migrateModule(pool, "a", [a, next]);
+  await assert.rejects(migrateModule(pool, "a", [a]), /MIGRATION_MISMATCH/);
+  await assert.rejects(migrateModule(pool, "b", [a]), /MIGRATION_MISMATCH/);
+  await assert.rejects(migrateModule(pool, "b", [b, next, a]), {
+    code: "42P07",
+  });
+  await migrateModule(pool, "b", [b]);
+  assert.deepEqual((await pool.query("SELECT id FROM office.sample_a")).rows, [
+    { id: 1 },
+  ]);
+});
