@@ -44,11 +44,13 @@ export function cameraFrame(width, height, room, zoom) {
   return { scale, top: mobile ? 47 : 6, yaw, elevation };
 }
 
-function previewPoses(site, staff, upper) {
+function siteSample(site, staff, upper, sample) {
   const poses = new Map();
   for (const person of staff) {
     const seat = seatFor(site, person, upper);
-    if (!seat && person.id !== 9) throw new RangeError("AGENT_LIMIT");
+    if (!seat && (person.id !== 9 || person.desk != null))
+      throw new RangeError("AGENT_LIMIT");
+    if (sample) continue;
     const { x, z, angle, roomId } = seat ?? site.seats[0];
     poses.set(
       person.id,
@@ -64,7 +66,7 @@ function previewPoses(site, staff, upper) {
           },
     );
   }
-  return (person) => poses.get(person.id);
+  return sample ?? ((person) => poses.get(person.id));
 }
 
 export function stage(
@@ -117,10 +119,9 @@ export function stage(
     const wing = plan ? null : wingLayout(roster);
     // A client-supplied sample already follows the actual floor routes.
     // Static previews place only the people supplied by that client.
-    const preview =
-      plan && !options.sample
-        ? previewPoses(plan, roster, options.upper)
-        : null;
+    const clientSample = plan
+      ? siteSample(plan, roster, options.upper, options.sample)
+      : options.sample;
     for (const puppet of puppets) puppet.bubble.remove();
     for (const layer of [actors, decor]) {
       if (!layer) continue;
@@ -130,8 +131,7 @@ export function stage(
     staff = roster;
     site = plan;
     sample =
-      options.sample ??
-      preview ??
+      clientSample ??
       ((person, t) => {
         if (person.id >= 10) return wingPose(wing, person);
         if (person.id === 9) {
@@ -148,7 +148,7 @@ export function stage(
         }
         return guided(person, t);
       });
-    cards = options.cards ?? (preview ? () => [] : undefined);
+    cards = options.cards ?? (site && !options.sample ? () => [] : undefined);
     mode = options.mode;
     bounds = null;
     if (site) {
@@ -441,7 +441,9 @@ export function stage(
   }
   function hit(clientX, clientY) {
     const { x, y } = localPoint(clientX, clientY);
-    let best = Math.max(15, scale * 0.76),
+    // On a large floor, a full touch target can span several desks.
+    const minRadius = site ? Math.min(15, scale) : 15;
+    let best = Math.max(minRadius, scale * 0.76),
       person = null;
     puppets.forEach(({ px, py }, i) => {
       const dist = Math.hypot(px - x, (py - y) * 0.65);

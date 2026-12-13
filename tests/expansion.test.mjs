@@ -709,3 +709,54 @@ test("en móvil tocar una silla libre no selecciona a su vecino", () => {
     assert.equal(selected, person, "puesto " + seat.desk);
   }
 });
+
+test("la iluminación incluye las tres bandas, el rellano superior y los cantos junto al acceso", () => {
+  const { view, current } = cameraFixture();
+  const site = officeLayout("galería", 100);
+  for (const [mode, upper] of [
+    [null, false],
+    ["both", true],
+    ["stairs", false],
+    ["lift", false],
+  ]) {
+    view.configure({ site, staff: crew(5), mode, upper });
+    view.draw(1, 0, true);
+    const { scene } = current();
+    scene.updateMatrixWorld();
+    const sun = scene.children.find(
+      (n) => n.isDirectionalLight && n.castShadow,
+    );
+    sun.shadow.updateMatrices(sun);
+    for (const x of [
+      site.left,
+      site.right + (mode === "both" ? 6 : mode ? 3.6 : 0),
+    ])
+      for (const y of [upper ? -3.2 : -0.8, 5.2])
+        for (const z of [site.back, ...site.aisles, site.front]) {
+          const p = new Vector3(x, y, z).project(sun.shadow.camera);
+          assert.ok(
+            Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1,
+            JSON.stringify(p),
+          );
+        }
+    const { world } = buildOffice(design(), mode, upper, { site });
+    const edge = world.getObjectByName("floor");
+    edge.updateMatrixWorld();
+    for (const x of [site.left + 0.08, site.right - 0.08]) {
+      for (const z of [-3, 0, 3, ...site.aisles.slice(1), site.front - 0.4]) {
+        const ray = new Raycaster(
+          new Vector3(x, 0.5, z),
+          new Vector3(0, -1, 0),
+          0,
+          0.46,
+        );
+        const open = !!mode && x > 0 && z === 0;
+        assert.equal(
+          ray.intersectObject(edge).length > 0,
+          !open,
+          JSON.stringify({ mode, x, z }),
+        );
+      }
+    }
+  }
+});
