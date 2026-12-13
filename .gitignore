@@ -41,6 +41,7 @@
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
 !/tests/postgres-vault.test.mjs
+!/tests/private-host.test.mjs
 !/tests/publication.test.mjs
 
 !/src/tasks.ts
