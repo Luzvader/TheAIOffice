@@ -1737,3 +1737,25 @@ test("la guía automática espera la vuelta a la planta de origen con cien puest
   advance(10);
   assert.equal(get("work").hidden, false);
 });
+
+test("la oficina ofrece el enlace al asistente una vez seleccionado el caso", async (t) => {
+  const html = await readFile(
+    new URL("../src/view/poc.html", import.meta.url),
+    "utf8",
+  );
+  for (const id of ["assistant-link", "restart", "keys", "routes"]) {
+    const tag = html.match(new RegExp('<[^>]*\\bid="' + id + '"[^>]*>'))?.[0];
+    assert.match(tag, /\bhidden\b/, id);
+  }
+  const { get, click } = await textGuide(t, true, { projects: true });
+  for (const id of ["assistant-link", "restart", "keys", "routes"])
+    assert.equal(get(id).hidden, false, id);
+  assert.equal(get("assistant-link").href, "/asistente#dev");
+  click("choose-web");
+  assert.equal(get("assistant-link").href, "/asistente#web");
+});
+test("el acceso independiente al asistente se conserva si falla la oficina", async (t) => {
+  const { get } = await textGuide(t, false, { available: false });
+  assert.equal(get("assistant-link").hidden, false);
+  assert.equal(get("assistant-link").href, "/asistente");
+});

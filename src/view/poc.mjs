@@ -68,6 +68,8 @@ async function start(data, loadStage, mode) {
     if (globalThis.location?.hash !== "#" + story.id)
       globalThis.history?.replaceState(null, "", "#" + story.id);
     $("assistant-link").href = "/asistente#" + story.id;
+    for (const id of ["assistant-link", "keys", "restart"])
+      $(id).hidden = false;
     chapters = story.steps.map((c) =>
       c.id === "floors" ? { ...c, seconds: 26 } : c,
     );
@@ -629,6 +631,8 @@ async function start(data, loadStage, mode) {
     frames.at(-1).filter((d) => d.state === "accepted").length +
     " de " +
     frames.at(-1).length;
+  // Se puede elegir un caso mientras llega el borrador de otra pestaña.
+  $("routes").hidden = false;
   const receiving = interactive && isDraftLink();
   if (receiving) {
     // Acknowledge only after the actual input accepts the text. A manual
@@ -710,6 +714,8 @@ export async function openGuide(
     if (isDraftLink())
       window.history.replaceState(null, "", window.location.pathname);
     for (const id of ["keys", "restart", "routes", "poc"]) $(id).hidden = true;
+    $("assistant-link").href = "/asistente";
+    $("assistant-link").hidden = false;
     $("loading").hidden = false;
     $("loading").textContent =
       "No se pudo abrir la guía. Comprueba el servidor local y recarga la página.";

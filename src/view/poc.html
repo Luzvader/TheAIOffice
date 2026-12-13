@@ -67,7 +67,7 @@
       </div>
       <span class="context" id="case-label">Recorrido guiado</span>
       <span class="badge">Simulación local</span>
-      <a id="assistant-link" href="/asistente#dev"
+      <a id="assistant-link" href="/asistente#dev" hidden
         ><svg aria-hidden="true" viewBox="0 0 24 24">
           <path
             d="M12 3c0 6-3 9-9 9 6 0 9 3 9 9 0-6 3-9 9-9-6 0-9-3-9-9Zm7-1v5m-2.5-2.5h5"
@@ -76,17 +76,18 @@
       >
       <button
         id="keys"
+        hidden
         aria-label="Atajos de teclado"
         title="Atajos de teclado"
       >
         <svg aria-hidden="true"><use href="#i-keys" /></svg>
       </button>
-      <button id="restart" aria-label="Reiniciar" title="Reiniciar">
+      <button id="restart" hidden aria-label="Reiniciar" title="Reiniciar">
         <svg aria-hidden="true"><use href="#i-reset" /></svg
         ><span>Reiniciar</span>
       </button>
     </header>
-    <nav id="routes" aria-label="Elegir recorrido">
+    <nav id="routes" hidden aria-label="Elegir recorrido">
       <button id="choose-dev">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" /></svg
