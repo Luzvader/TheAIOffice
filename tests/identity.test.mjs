@@ -42,6 +42,16 @@ const alice = { workspaceId, userId: "alice", mfa: false };
 const bob = { workspaceId, userId: "bob", mfa: false };
 const admin = { workspaceId, userId: "chief", mfa: true };
 
+function taskRun() {
+  const scope = { workspaceId, projectId: "portal" };
+  return createTaskRun({
+    policy: { ...policy, ...scope, members: ["alice", "bob"] },
+    proposal: { ...proposal, ...scope },
+    sessionId: "alice",
+    resolveSession: () => ({ ...scope, userId: "alice" }),
+  });
+}
+
 async function setup(t) {
   const identity = await import("../src/identity.ts");
   const pool = cluster.database(t);
@@ -125,9 +135,9 @@ async function setup(t) {
     }
     async function call(status, ...args) {
       const response = await open(...args);
+      assert.equal(response.statusCode, status);
       let text = "";
       for await (const chunk of response) text += chunk;
-      assert.equal(response.statusCode, status);
       assert.equal(response.headers["cache-control"], "no-store");
       if (status === 403) {
         assert.equal(response.headers["set-cookie"], undefined);
@@ -295,13 +305,7 @@ test("la proyección en vivo solo publica puestos y se corta al perder el proyec
   const { serve, repo } = await setup(t);
   const { call, login, events } = await serve();
   const b = await login(bob);
-  const scope = { workspaceId, projectId: "portal" };
-  const run = createTaskRun({
-    policy: { ...policy, ...scope, members: ["alice", "bob"] },
-    proposal: { ...proposal, ...scope },
-    sessionId: "alice",
-    resolveSession: () => ({ ...scope, userId: "alice" }),
-  });
+  const run = taskRun();
   const initial = run.history("alice");
   const path = "/projects/portal/runs/" + initial[0].correlationId + "/events";
   const next = await events(path, b);
@@ -367,4 +371,58 @@ test("el vencimiento corta la conexión aunque el cliente conserve la cookie", a
   assert.equal(await next(), null);
   await call(403, "/session", session);
   await call(403, threads, session, { text: "x" });
+});
+
+test("renovar en el mismo navegador rota la cookie y anula el acceso anterior", async (t) => {
+  const { serve, issue } = await setup(t);
+  const { login, call } = await serve();
+  const first = await login(alice);
+  const fresh = await call(
+    200,
+    "/login",
+    first,
+    { code: issue(alice) },
+    { "x-office-csrf": "login" },
+  );
+  assert.notEqual(fresh.body.csrf, first.csrf);
+  await call(403, "/session", first);
+  await call(403, "/logout", first, {});
+  await call(403, threads + "/bad", first);
+  await call(403, threads + "/" + randomUUID(), first, { text: "x" });
+  await call(403, "/projects/web/runs/" + randomUUID(), first);
+});
+
+test("una baja y realta rápidas exigen una nueva suscripción", async (t) => {
+  const { serve, repo, roles } = await setup(t);
+  const { login, events, call } = await serve();
+  const member = await login(bob);
+  const run = taskRun();
+  const initial = run.history("alice");
+  const path = "/projects/portal/runs/" + initial[0].correlationId + "/events";
+  const next = await events(path, member);
+  assert.deepEqual(await next(), []);
+  await repo.removeMember("alice", "portal", "bob");
+  await repo.addMember("alice", "portal", "bob");
+  await call(200, threads, member);
+  await repo.appendEvents("alice", "portal", initial);
+  assert.equal(await next(), null);
+  const fresh = await events(path, member);
+  assert.deepEqual(await fresh(), run.scene("alice"));
+  roles.delete("bob");
+  assert.equal(await fresh(), null);
+});
+
+test("un estado corrupto de la base no se publica como parte de la escena", async (t) => {
+  const { serve, repo, pool } = await setup(t);
+  const { login, call } = await serve();
+  const member = await login(bob);
+  const run = taskRun();
+  const initial = run.history("alice");
+  await repo.appendEvents("alice", "portal", initial);
+  await pool.query("UPDATE office.events SET state='invalid'");
+  await call(
+    403,
+    "/projects/portal/runs/" + initial[0].correlationId + "/events",
+    member,
+  );
 });
