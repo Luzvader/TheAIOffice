@@ -787,6 +787,22 @@ test("the local building serves its board and never exposes files outside the de
   assert.match((await get("/building.mjs")).body, /actionsFor/);
   assert.equal((await get("/floors.mjs")).status, 200);
   assert.equal((await get("/package.json")).status, 403);
+  assert.equal((await get("/src/floors.ts")).status, 403);
+  assert.equal((await get("/node_modules/three/package.json")).status, 403);
+  assert.match((await get("/")).body, /id="floor-view"/);
+  for (const name of [
+    "floor-team.mjs",
+    "floor-scene.mjs",
+    "stage.mjs",
+    "model.mjs",
+    "people.mjs",
+    "day.mjs",
+    "shapes.mjs",
+    "node_modules/three/build/three.module.js",
+    "node_modules/three/build/three.core.js",
+  ]) {
+    assert.equal((await get("/" + name)).status, 200, name);
+  }
   assert.equal((await get("/projects/portal/floors")).status, 403);
 });
 

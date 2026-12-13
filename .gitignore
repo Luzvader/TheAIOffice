@@ -88,6 +88,7 @@ GEMINI.md
 # Vista local con datos ficticios.
 !/src/view/
 /src/view/*
+!/tests/floor-scene.test.mjs
 !/tests/floors.test.mjs
 !/src/delegation.ts
 !/src/floors.ts
