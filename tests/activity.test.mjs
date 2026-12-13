@@ -614,6 +614,11 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   const { studio } = await import("../src/view/studio.mjs");
   const { createOfficePlan } = await import("../src/floor-plan.ts");
   const { get, stream: source, adapters } = studioDOM(t);
+  const changes = [];
+  adapters.mountAudio = () => ({
+    update: (state) => changes.push(state),
+    dispose() {},
+  });
   location.protocol = "https:";
   location.pathname = "/studio";
   location.hash = "";
@@ -644,6 +649,12 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   assert.equal(get("profile-editor").hidden, true);
   assert.equal(get("members").children.length, 5);
   assert.equal(get("rooms").children.length, 7);
+  changes.length = 0;
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  const resetOnHide = changes.some((state) => !state.active && state.reset);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
   const first = source();
   const emit = (channel, state) =>
     channel.onmessage({
@@ -676,6 +687,7 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   assert.equal(get("following").hidden, true);
   get("members").children[2].onclick();
   source().onerror();
+  assert.ok(resetOnHide);
   assert.equal(get("project-gate").open, true);
   assert.equal(get("members").children.length, 0);
   assert.equal(get("choose-task").children.length, 0);
@@ -918,8 +930,8 @@ test("una sola mezcla sigue las poses dibujadas y exige una planta confirmada", 
   get("pause").onclick();
   assert.equal(active(), false);
   assert.deepEqual(inspect().poses, []);
-  window.dispatchEvent(new Event("pagehide"));
   assert.ok(disposed);
+  window.dispatchEvent(new Event("pagehide"));
 });
 
 test("una petición de plantas sin respuesta cierra el acceso al vencer el plazo", async (t) => {
