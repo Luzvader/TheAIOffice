@@ -98,6 +98,14 @@ export function mount(root) {
   const defaultSummary = "Mejorar el alta en móvil";
   summary.value = defaultSummary;
 
+  // El fragmento identifica la sesión de la oficina.
+  get("skip-flow").onclick = (event) => {
+    event.preventDefault();
+    const flow = get("flow");
+    flow.focus({ preventScroll: true });
+    flow.scrollIntoView();
+  };
+
   function select(desk) {
     for (let i = 1; i <= team.length; i++) {
       get("desk-" + i).setAttribute("aria-pressed", String(i === desk));
@@ -184,10 +192,15 @@ export function mount(root) {
   };
 }
 if (typeof document !== "undefined") {
-  const project = mount(document);
+  const project = location.pathname === "/studio" ? null : mount(document);
   import("./studio.mjs")
     .then(({ studio }) => studio(project, labels))
     .catch(() => {
+      if (!project) {
+        document.body.textContent =
+          "No se pudo abrir la oficina. Recarga la página para volver a intentarlo.";
+        return;
+      }
       document.getElementById("studio").hidden = true;
       document.getElementById("project").hidden = false;
       document.getElementById("unavailable").hidden = false;

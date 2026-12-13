@@ -5,7 +5,8 @@ import { TLSSocket } from "node:tls";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId } from "./access.ts";
-import { createSessions, type Provider } from "./sessions.ts";
+import type { Provider } from "./sessions.ts";
+import { createFloorSessions } from "./floors.ts";
 
 export { migrateIdentity, revokeSessions } from "./sessions.ts";
 
@@ -84,7 +85,11 @@ export function createIdentityHandler(
   if (url.protocol !== "https:" || url.origin !== origin)
     throw new Error("INVALID_ORIGIN");
   z.int().positive().max(86400).parse(ttlSeconds);
-  const sessions = createSessions(pool, accessId.parse(workspaceId), config);
+  const sessions = createFloorSessions(
+    pool,
+    accessId.parse(workspaceId),
+    config,
+  );
 
   async function stream(
     res: ServerResponse,
@@ -152,6 +157,22 @@ export function createIdentityHandler(
       await sessions.logout(token);
       res.setHeader("Set-Cookie", header("", 0));
       return reply(res, 204);
+    }
+    const floors = /^\/projects\/([^/]+)\/floors$/.exec(path);
+    if (floors) {
+      try {
+        const result = await sessions.floors(
+          token,
+          accessId.parse(floors[1]),
+          post ? await body(req) : undefined,
+        );
+        if (!post) res.setHeader("X-Office-CSRF", csrf(token));
+        return reply(res, 200, result);
+      } catch (error) {
+        if (error instanceof Error && error.message === "CONFLICT")
+          return reply(res, 409);
+        throw error;
+      }
     }
     const match =
       /^\/projects\/([^/]+)\/(threads|runs)(?:\/([^/]+)(?:\/(messages|events))?)?$/.exec(

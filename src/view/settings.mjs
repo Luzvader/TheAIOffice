@@ -4,7 +4,14 @@ import { runPath } from "./link.mjs";
 const $ = (id) => document.getElementById(id);
 export const floorName = (n) => (n ? "Suboficina " + n : "Oficina principal");
 
-export function settings({ scope, remote, example, change, invite }) {
+export function settings({
+  scope,
+  remote,
+  example,
+  change,
+  invite,
+  projectMode,
+}) {
   let storage,
     hasDesign = false;
   try {
@@ -19,7 +26,7 @@ export function settings({ scope, remote, example, change, invite }) {
     levels = [0],
     mode = "both",
     preview = false,
-    section = "design-panel";
+    section = projectMode ? "project-panel" : "design-panel";
   try {
     const saved = JSON.parse(storage.getItem(buildingKey));
     if (["both", "stairs", "lift"].includes(saved?.mode)) mode = saved.mode;
@@ -33,6 +40,7 @@ export function settings({ scope, remote, example, change, invite }) {
   } catch {
     /* Invalid or unavailable storage. */
   }
+  if (projectMode) levels = [0];
   function persist() {
     try {
       storage.setItem(
@@ -125,6 +133,7 @@ export function settings({ scope, remote, example, change, invite }) {
   }
   function close() {
     cancel();
+    if (projectMode) section = "project-panel";
     $("office-menu").hidden = true;
     $("office-toggle").setAttribute("aria-expanded", "false");
   }
@@ -142,11 +151,21 @@ export function settings({ scope, remote, example, change, invite }) {
     $("settings-status").textContent = "";
     $("close-office").focus({ preventScroll: true });
   }
-  for (const button of $("sections").children)
-    button.onclick = () => show(button.getAttribute("aria-controls"));
+  for (const button of $("sections").children) {
+    const panel = button.getAttribute("aria-controls");
+    if (projectMode)
+      button.hidden = !["project-panel", "design-panel"].includes(panel);
+    button.onclick = () => show(panel);
+  }
+  if (projectMode) {
+    for (const label of document.querySelectorAll("[data-project-label]"))
+      label.textContent = label.dataset.projectLabel;
+    $("office-toggle").querySelector("span").textContent = "Proyecto";
+    $("office-toggle").setAttribute("aria-label", "Proyecto");
+  }
   $("office-toggle").onclick = () =>
     $("office-menu").hidden ? show(section) : close();
-  $("live").onclick = () => show("run-panel");
+  $("live").onclick = () => show(projectMode ? "project-panel" : "run-panel");
   $("close-office").onclick = () => {
     close();
     $("office-toggle").focus();
@@ -211,7 +230,8 @@ export function settings({ scope, remote, example, change, invite }) {
   };
   $("tour").hidden = !(example || remote);
   $("tour").onclick = () => {
-    location.hash = "tour";
+    if (location.hash === "#tour") location.reload();
+    else location.hash = "tour";
   };
   $("retry").onclick = () => location.reload();
   $("run-link").onclick = () => {
@@ -244,6 +264,12 @@ export function settings({ scope, remote, example, change, invite }) {
   return {
     close,
     show,
+    setProject(id) {
+      scope = "project/" + id;
+      styles.clear();
+      section = "project-panel";
+      refresh();
+    },
     style,
     connection,
     active: () => active,

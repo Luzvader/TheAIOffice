@@ -8,9 +8,10 @@
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <title>The AI Office</title>
-    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="audio.css" />
     <link rel="stylesheet" href="office.css" />
+    <link rel="stylesheet" href="project.css" />
     <script type="module" src="office.mjs"></script>
   </head>
   <body>
@@ -80,10 +81,45 @@
         <g id="i-minus"><path d="M5 12h14" /></g>
         <g id="i-plus"><path d="M5 12h14m-7-7v14" /></g>
         <g id="i-reset"><path d="M4.6 9a8 8 0 1 1-.2 5M3 4v6h6" /></g>
+        <g id="i-muted"><path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5" /></g>
+        <g id="i-speaker">
+          <path
+            d="M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"
+          />
+        </g>
         <g id="i-close"><path d="m6 6 12 12M6 18 18 6" /></g>
       </defs>
     </svg>
     <main id="studio" aria-label="Oficina 3D" hidden>
+      <dialog id="project-gate" aria-labelledby="gate-title">
+        <form id="gate-form" autocomplete="off">
+          <h2 id="gate-title">
+            <svg aria-hidden="true"><use href="#i-all" /></svg>The AI Office
+          </h2>
+          <p id="gate-intro">
+            Abre un proyecto con tu sesión actual o introduce un código de
+            acceso de un solo uso.
+          </p>
+          <label
+            >Proyecto<input
+              id="gate-project"
+              maxlength="48"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="none"
+              required
+          /></label>
+          <label id="code-label"
+            >Código de acceso<input
+              id="gate-code"
+              type="password"
+              maxlength="2048"
+              autocomplete="one-time-code"
+          /></label>
+          <p id="gate-feedback" role="status"></p>
+          <button id="enter-office" type="submit">Abrir oficina</button>
+        </form>
+      </dialog>
       <canvas
         id="view"
         aria-label="Maqueta interactiva de la oficina. Usa los botones de sala y equipo para recorrerla."
@@ -104,7 +140,7 @@
               d="m9 21 4 2v5l-4-2zm7 4 4 2v5l-4-2zm12 3 4-2v5l-4 2zm7-4 4-2v5l-4 2zm-6 18v-6l6-3v6z"
             />
           </svg>
-          The AI Office
+          <span id="project-name">The AI Office</span>
         </h1>
         <button class="live" id="live" aria-label="Actividad de la oficina">
           Simulación
@@ -131,6 +167,16 @@
           </button>
           <button id="to-project" class="hud" aria-label="Encargo de Portal">
             <svg><use href="#i-project" /></svg><span>Encargo</span>
+          </button>
+          <button
+            id="sound-toggle"
+            class="hud"
+            aria-label="Sonido"
+            title="Sonido"
+            aria-expanded="false"
+            aria-controls="sound-menu"
+          >
+            <svg><use href="#i-muted" /></svg>
           </button>
           <button
             id="expand"
@@ -163,6 +209,14 @@
           </button>
         </div>
         <div id="sections" role="group" aria-label="Ajustes de oficina">
+          <button
+            id="manage-project"
+            aria-controls="project-panel"
+            aria-pressed="false"
+            hidden
+          >
+            Proyecto
+          </button>
           <button aria-controls="design-panel" aria-pressed="true">
             Diseño
           </button>
@@ -173,27 +227,130 @@
             Actividad
           </button>
         </div>
+        <div id="project-panel" hidden>
+          <div class="paired">
+            <button id="switch-project">Cambiar proyecto</button
+            ><button id="leave-project">Cerrar sesión</button>
+          </div>
+          <p role="status" id="scope-note"></p>
+          <label id="run-picker"
+            >Encargo compartido<select id="choose-task"></select
+          ></label>
+          <p id="run-empty">Sin encargos compartidos.</p>
+          <p id="run-state"></p>
+          <fieldset id="profile-editor" hidden>
+            <h2>Identidad de la oficina</h2>
+            <div class="paired">
+              <label
+                >Nombre de oficina<input
+                  id="name-office"
+                  maxlength="28"
+                  autocomplete="off"
+              /></label>
+              <label
+                >Tema<select id="theme-office">
+                  <option value="sea">Mar</option>
+                  <option value="grove">Bosque</option>
+                  <option value="sun">Sol</option>
+                  <option value="iris">Lila</option>
+                </select></label
+              >
+            </div>
+            <label>Puesto<select id="pick-desk"></select></label>
+            <div class="paired">
+              <label
+                >Nombre del agente<input
+                  id="agent-name"
+                  maxlength="18"
+                  autocomplete="off"
+              /></label>
+              <label
+                >Género opcional<select id="agent-gender">
+                  <option value="">Sin indicar</option>
+                  <option value="woman">Mujer</option>
+                  <option value="man">Hombre</option>
+                  <option value="nonbinary">No binario</option>
+                </select></label
+              >
+            </div>
+            <label
+              >Aspecto<select id="agent-look">
+                <option value="0">Coral · Pendientes</option>
+                <option value="1">Verde · Barba</option>
+                <option value="2">Miel · Horquillas</option>
+                <option value="3">Azul · Rizos y gafas</option>
+                <option value="4">Lila · Moño y gafas</option>
+                <option value="5">Marino · Auriculares</option>
+                <option value="6">Rosa · Moño alto</option>
+                <option value="7">Oliva · Gafas y auriculares</option>
+              </select></label
+            >
+            <div class="paired">
+              <button id="randomize">Puesto al azar</button
+              ><button id="random-team">Repartir nombres</button>
+            </div>
+            <details id="name-import">
+              <summary>Importar nombres desde TXT</summary>
+              <label
+                >Un nombre por línea<input
+                  type="file"
+                  id="txt-file"
+                  accept=".txt,text/plain"
+              /></label>
+              <p>
+                UTF-8 · 64 KiB · Hasta 500 nombres de 18 caracteres. El archivo
+                queda en esta pestaña. Solo se guardan los nombres asignados.
+              </p>
+              <p id="txt-names" role="status"></p>
+              <label
+                >Lista para el sorteo<select id="name-mode">
+                  <option value="combined">Combinar con los de ejemplo</option>
+                  <option value="exclusive">Solo los del TXT</option>
+                </select></label
+              >
+            </details>
+            <div class="paired">
+              <button id="preview-edit">Vista previa</button
+              ><button id="save-edit" class="primary">Guardar cambios</button>
+            </div>
+            <button id="cancel-edit">Descartar cambios</button>
+            <p id="editor-feedback" role="status"></p>
+          </fieldset>
+        </div>
         <div id="design-panel">
-          <h2>Mesas por equipo</h2>
+          <h2><span data-project-label="Mesas">Mesas por equipo</span></h2>
           <div class="paired">
             <label
-              >Equipo Sol<select id="sun-shape" data-design="sun"></select
+              ><span data-project-label="Puestos">Equipo Sol</span
+              ><select id="sun-shape" data-design="sun"></select
             ></label>
             <label
-              >Equipo Luna<select id="moon-shape" data-design="moon"></select
+              ><span data-project-label="Reuniones">Equipo Luna</span
+              ><select id="moon-shape" data-design="moon"></select
             ></label>
           </div>
           <h2>Colores</h2>
           <div id="palette">
             <label><input type="color" data-design="wood" />Mesas</label>
             <label
-              ><input type="color" data-design="sunChair" />Sillas Sol</label
+              ><input type="color" data-design="sunChair" /><span
+                data-project-label="Puestos"
+                >Sillas Sol</span
+              ></label
             >
             <label
-              ><input type="color" data-design="moonChair" />Sillas Luna</label
+              ><input type="color" data-design="moonChair" /><span
+                data-project-label="Reuniones"
+                >Sillas Luna</span
+              ></label
             >
             <label><input type="color" data-design="sofa" />Sofá</label>
-            <label><input type="color" data-design="wall" />Pared Luna</label>
+            <label
+              ><input type="color" data-design="wall" /><span
+                data-project-label="Paredes"
+                >Pared Luna</span
+              ></label
+            >
           </div>
           <h2>Decoración</h2>
           <div class="paired choices">
@@ -284,11 +441,80 @@
         <div id="members"></div>
         <p id="members-empty" role="status" hidden></p>
       </section>
+      <section class="hud" id="sound-menu" aria-label="Sonido" hidden>
+        <div class="menu-title">
+          Sonido
+          <button id="close-sound" aria-label="Cerrar sonido">
+            <svg><use href="#i-close" /></svg>
+          </button>
+        </div>
+        <div class="channel">
+          <label
+            ><input
+              id="effects"
+              type="checkbox"
+              role="switch"
+              autocomplete="off"
+            />Efectos de la oficina</label
+          >
+          <p>
+            Voces, teclas y café. Al elegir una sala, oirás mejor lo que pasa en
+            ella.
+          </p>
+          <div class="level">
+            <input
+              id="effects-level"
+              type="range"
+              min="0"
+              max="100"
+              value="60"
+              aria-label="Volumen de efectos"
+            />
+            <span id="effects-value" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="channel">
+          <label
+            ><input
+              id="music"
+              type="checkbox"
+              role="switch"
+              autocomplete="off"
+            />Música</label
+          >
+          <div id="music-style" role="radiogroup" aria-label="Estilo musical">
+            <label
+              ><input
+                type="radio"
+                name="style"
+                value="standard"
+                checked
+              />Estándar</label
+            >
+            <label><input type="radio" name="style" value="lofi" />Lo-fi</label>
+            <label><input type="radio" name="style" value="jazz" />Jazz</label>
+          </div>
+          <div class="level">
+            <input
+              id="music-level"
+              type="range"
+              min="0"
+              max="100"
+              value="35"
+              aria-label="Volumen de música"
+            />
+            <span id="music-value" aria-hidden="true"></span>
+          </div>
+        </div>
+        <p id="sound-status" role="status"></p>
+      </section>
       <section id="following" class="hud" hidden>
         <div>
           <strong id="who"></strong>
           <p id="activity"></p>
           <small id="task"></small>
+          <p id="evidence"></p>
+          <button id="edit-desk" hidden>Editar puesto</button>
         </div>
         <button id="unfollow" aria-label="Dejar de seguir">
           <svg><use href="#i-close" /></svg>
@@ -324,7 +550,7 @@
         </div>
       </div>
     </main>
-    <a class="skip" href="#flow">Saltar al encargo</a>
+    <a class="skip" id="skip-flow" href="#flow">Saltar al encargo</a>
     <svg width="0" height="0" class="sprites" aria-hidden="true">
       <defs>
         <g id="face">

@@ -2,7 +2,7 @@
 
 Una oficina virtual 3D de agentes para personas y equipos. La idea es poder instalarla en un PC o servidor propio, hablar en privado con un CEO y compartir encargos concretos con un equipo de especialistas.
 
-**Oficina 3D con actividad en directo.** Puedes explorar una jornada de ejemplo, probar el motor con un encargo ficticio o seguir una ejecución desde un servidor HTTPS con sesión iniciada.
+**Oficina 3D de prueba con datos ficticios.** Puedes explorar una jornada de ejemplo, editar la oficina de un proyecto, simular el reparto de un encargo o seguir una ejecución desde un servidor HTTPS. El ensayo local permite comprobar el aislamiento de sesiones y proyectos en PostgreSQL sin cuentas de proveedores de IA.
 
 ## Recorrido guiado
 
@@ -40,8 +40,20 @@ Abre [la oficina local](http://127.0.0.1:4173/). El servidor solo escucha en est
 - Pulsa un personaje o selecciónalo en **Equipo** para seguirlo. Usa Tab y Enter para recorrer los controles y Escape para volver.
 - Puedes pausar, cambiar la velocidad entre 0,5× y 2× y saltar a la siguiente escena. Si el dispositivo pide movimiento reducido, la jornada empieza en pausa.
 - En **Oficina → Diseño** elige mesas cuadradas, rectangulares o circulares por equipo. Ajusta la madera, las sillas, el sofá, la pared y la decoración. **Crear oficina** guarda el primer diseño. Los cambios se guardan por proyecto y planta en el navegador. Cerrar el panel sin guardar descarta la vista previa.
-- En **Oficina → Plantas** añade una suboficina y elige escalera, ascensor o ambos. Para ver una visita de prueba pulsa **Convocar al SubCEO**. La cámara sigue al visitante hasta el despacho principal y de vuelta. Si hay ambas conexiones, baja en ascensor y sube por la escalera. En pausa se muestra la entrega.
-- En **Oficina → Actividad → Probar el motor de tareas** o en [el ejemplo con eventos](http://127.0.0.1:4173/#local), avanza con el botón verde. Puedes abrir otra pestaña para ver el mismo encargo. Cada paso envía acciones al motor local. El ejemplo empieza de nuevo al reiniciar el servidor. **Encargo** conserva el recorrido de texto de Portal y refleja los cinco estados en la maqueta al volver.
+- En **Oficina → Plantas** añade una suboficina y elige escalera, ascensor o ambos. Para ver una visita de prueba pulsa **Convocar al SubCEO**. La cámara sigue al visitante hasta el despacho principal y de vuelta. Si hay ambas conexiones, baja en ascensor y sube por la escalera. Si pausas antes de convocarlo, pulsa **Reproducir** para iniciar el viaje. Con movimiento reducido y la animación en pausa, la visita empieza en la entrega.
+- En **Oficina → Actividad → Probar el motor de tareas** o en [el ejemplo con eventos](http://127.0.0.1:4173/#local), avanza con el botón verde. Puedes abrir otra pestaña para ver el mismo encargo. Cada paso envía acciones al motor local. El ejemplo empieza de nuevo al reiniciar el servidor. En este modo se oculta **Encargo**.
+- Para probar **Encargo**, parte del [recorrido principal](http://127.0.0.1:4173/) o elige **Oficina → Actividad → Volver al recorrido**. Si has creado otra planta, vuelve primero a **Oficina → Plantas → Oficina principal**. Abre **Encargo**, prepara y aprueba el resumen de Portal y pulsa **Oficina 3D** para ver el estado de los cinco puestos. Puedes volver a **Encargo** para continuar.
+
+En **Sonido** puedes activar efectos y música por separado. La oficina se abre en silencio. Los efectos siguen la actividad visible y se detienen al pausar la animación. Al ocultar la pestaña, salir de la vista o perder el acceso se silencian ambos canales. En el editor HTTPS y en las sesiones HTTPS sin seguimiento de plantas, vuelve a activar el sonido al regresar a la pestaña.
+
+| Para probar | Comando |
+| --- | --- |
+| [Editor de proyectos y personajes](#recorrer-y-editar-una-oficina) en http://127.0.0.1:4173/studio | `npm run office` |
+| [Tablero compartido y visitas entre plantas](#delegar-en-suboficinas) con dos perfiles de navegador | `npm run office:floors` |
+| Solicitudes a RRHH, revisión independiente y reutilización del equipo en la terminal | `npm run office:hiring` |
+| Vista previa, aplicación y retirada del paquete Mediterráneo en la terminal | `npm run office:designs` |
+
+Los ejemplos de RRHH y diseño trabajan en memoria. Las incorporaciones son simuladas y el paquete de ejemplo no modifica el diseño guardado en tu navegador.
 
 ## Seguir una ejecución
 
@@ -51,7 +63,7 @@ Tras iniciar sesión, abre **Oficina → Actividad** e indica el proyecto y el i
 
 La proyección identifica puestos y roles. Sin un identificador de equipo, la vista asigna los especialistas por orden de puesto al último líder con sitio. Hay dos grupos de tres puestos, Dirección y Auditoría. El resto de puestos aparece en la lista **Equipo**.
 
-En servidores que también ofrecen `GET /projects/{projectId}/floors` con cabecera de sesión `X-Office-CSRF`, marca **Seguir delegaciones entre plantas** o añade `&floors=1`. La vista consulta el tablero autorizado cada segundo. Una nueva delegación a una planta visible activa el viaje si el usuario también tiene acceso a Dirección. Los objetivos anteriores a la conexión se omiten. El tablero de plantas es opcional y se instala por separado.
+En servidores que también ofrecen `GET /projects/{projectId}/floors` con cabecera de sesión `X-Office-CSRF`, marca **Seguir delegaciones entre plantas** o añade `&floors=1`. La vista consulta el tablero autorizado cada segundo. Una nueva delegación a una planta visible activa el viaje si el usuario también tiene acceso a Dirección. Los objetivos anteriores a la conexión se omiten. Para preparar la base del ejemplo de sesiones con plantas, ejecuta en orden `migrate(pool)` de `src/postgres.ts`, `migrateIdentity(pool)` y `migrateFloors(pool)`.
 
 La vista 3D necesita WebGL 2. Si el navegador no puede iniciarla, se muestran directamente la lista y el encargo. Para la simulación de terminal ejecuta `npm run demo`.
 
@@ -69,6 +81,18 @@ El [adaptador HTTPS](src/identity.ts) es independiente de la demo. Ejecuta `awai
 - `POST /logout` con `{}` revoca la sesión. En el servidor, `revokeSessions(pool, workspaceId, userId)` revoca todas las de una persona en esa instalación. La sesión dura una hora por defecto (`ttlSeconds`). Otra sesión de la misma persona no puede abrir esos hilos.
 
 Las copias de la base incluyen sesiones y mensajes. Una restauración puede recuperar sesiones revocadas después de la copia. Mantén los ensayos aislados y usa solo datos ficticios.
+
+## Recorrer y editar una oficina
+
+Ejecuta `npm run office` y abre [el estudio local](http://127.0.0.1:4173/studio). Prueba los proyectos ficticios `portal` y `web`. El servidor de ejemplo conserva cada plano y sus cambios en memoria hasta que lo pares. El [recorrido original](http://127.0.0.1:4173/) sigue disponible.
+
+- Elige **Equipo** y selecciona un agente para ver su actividad. Los botones inferiores enfocan las salas del plano. Sin WebGL se muestra directamente la lista. Si el dispositivo pide movimiento reducido, la cámara cambia al instante y la animación empieza en pausa.
+- En **Proyecto**, el manager puede cambiar el nombre y el tema de la oficina, elegir un puesto y ajustar nombre, aspecto y género opcional. Prueba **Vista previa**, **Descartar cambios** o **Guardar cambios**. Los ajustes de **Diseño** son preferencias de este navegador.
+- En **Importar nombres desde TXT**, elige un archivo UTF-8 de hasta 64 KiB, con un nombre por línea y un máximo de 500 nombres distintos de 18 caracteres. Revisa la lista normalizada y usa **Repartir nombres** para el equipo o **Puesto al azar** para el agente elegido. El modo combinado incluye los nombres de ejemplo. En modo exclusivo, amplía el archivo si faltan nombres. Solo los nombres asignados se envían al guardar.
+
+En un servidor HTTPS que sirva [los recursos del estudio](examples/studio-assets.mjs) junto al adaptador de producto, abre `/studio` con el código de acceso de prueba o reutiliza la sesión actual. También puedes abrir `/studio#project=portal` con una sesión vigente. La vista consulta `GET /projects/{projectId}/office/access` para mostrar la edición. El servidor comprueba de nuevo los permisos al guardar. El campo opcional `gender` de cada puesto admite `woman`, `man`, `nonbinary` o `null` para quitarlo.
+
+Elige un encargo compartido en **Proyecto** para seguir sus eventos. Al cambiar de proyecto o perder acceso se descartan el equipo, las tareas y los borradores locales. Para reconectar, vuelve a abrir la oficina. Se recupera el plano guardado y se inicia una nueva suscripción.
 
 ## Probar las oficinas por proyecto
 
@@ -115,6 +139,25 @@ Si el límite autorizado para el primer pendiente ha cambiado, `claim` devuelve 
 
 Al reiniciar, `list(sessionId, projectId)` permite consultar los intentos propios o los del proyecto para su gestor. Vuelve a llamar a `claim` para recoger pendientes. La cola conserva sus intentos por separado del motor en memoria. El servidor sigue siendo responsable de las transiciones del plan, de validar evidencias y de persistir sus eventos. Un nuevo intento exige una nueva versión en cola y una nueva reserva.
 
+## Delegar en suboficinas
+
+Con las dependencias instaladas, PostgreSQL 16 y OpenSSL 3 en el PATH, ejecuta `npm run office:floors`. Abre la dirección HTTPS local que aparece en la consola en dos perfiles de navegador independientes. Usa los datos ficticios de **Portal** para probar el trabajo en equipo y **Atlas** para probar el caso individual. Al parar la demo se elimina la base de pruebas.
+
+La consola imprime dos enlaces. Abre primero el tablero como Inés y después la escena de Portal en otra pestaña del mismo perfil. En **Equipo** selecciona el puesto de RRHH. La escena muestra un encargo ficticio en curso con seis puestos. Deja abierta la escena mientras asignas un objetivo nuevo a Diseño en el tablero para ver la visita del sub-CEO. Las tarjetas del tablero y el encargo de ejemplo son independientes. Al cambiar de perfil en el tablero, vuelve a abrir la escena para iniciar la nueva sesión.
+
+Elige una planta y pulsa un personaje o su nombre para ver sus encargos. **Ver todas** recupera el tablero de esa planta. La lista funciona también por teclado y sin WebGL. Puedes acercar la cámara, enfocar una sala o pausar la animación mientras el tablero sigue actualizándose.
+
+Cada planta muestra los estados de sus tareas autorizadas. La demo distribuye los encargos entre personajes de forma ilustrativa y estable por identificador. El CEO o sub-CEO ve el conjunto de su planta y Auditoría muestra los encargos en revisión. La tarjeta identifica a la persona responsable. Las acciones se validan en el servidor con los permisos de la sesión.
+
+1. Entra como Inés en Portal. En **Asignar objetivo** escribe «Diseño del buscador», elige **TODO** y pulsa **Sugerir destino**. Revisa la planta propuesta antes de asignar. El CEO compara el texto compartido con el nombre o la especialidad de las suboficinas disponibles. Si no encuentra una coincidencia única de palabras completas, elige el destino manualmente.
+2. En la otra sesión, Leo puede empezar el TODO en Diseño. Inés puede añadir tareas, TODOs y directrices sin alterar su trabajo. Solo las personas con acceso a Diseño ven esas tarjetas.
+3. Para modificar el objetivo en curso o devolverlo a pendientes, Inés usa **Proponer cambio**. Leo revisa la propuesta y pulsa **Dar conformidad**. Solo entonces Inés puede **Confirmar cambio**. Cualquiera de los dos puede rechazarlo. Si el trabajo avanza o cambia el permiso del operador, la propuesta queda invalidada.
+4. Para un refuerzo temporal, pulsa **Proveedor o subcontrata**, indica la especialidad, las horas y el acceso inicial. Revisa la propuesta y autoriza el alta. El plazo empieza con la autorización. Al vencer se conservan el historial y las entregas en curso. Los pendientes sin empezar pueden trasladarse a otra planta.
+
+El operador es quien lleva la tarea. Si la empezó el manager en una planta personal ajena, la conformidad corresponde a la persona asignada al abrirla. Conceder acceso a otra persona no transfiere la titularidad. En una planta propia de un proyecto individual, el manager debe confirmar expresamente cada cambio. Dar de baja a otra persona no permite sustituir su trabajo.
+
+El [tablero](src/floors.ts) utiliza `migrateFloors(pool)` después de la migración de identidad y el recurso HTTPS `/projects/{projectId}/floors`. Las órdenes de decisión usan la referencia de la propuesta guardada. Para cambios de trabajo también se comprueban planta, tarea y versión. Ejecuta `node --test tests/floors.test.mjs` para repetir los escenarios. El reparto es una simulación local con reglas deterministas. No se envían conversaciones ni se contratan servicios externos.
+
 ## Un encargo de ejemplo
 
 El CEO recibe el encargo de mejorar el alta de clientes. La responsable de UX lo divide entre diseño y QA. Una auditora independiente revisará el resultado. La simulación se detiene al asignar el trabajo.
@@ -130,6 +173,72 @@ El CEO recibe el encargo de mejorar el alta de clientes. La responsable de UX lo
 El plan asigna **8.500 de 10.000 tokens**. El límite de 5.000 de UX ya incluye el trabajo de sus dos especialistas. Son cifras de planificación, sin gasto real.
 
 El [proyecto ficticio](examples/project.json) define miembros, permisos y modelos disponibles. El [plan de ejemplo](examples/plan.json) incluye el objetivo, el criterio de aceptación y el esfuerzo de cada puesto. Para cada encargo se elige la tarifa más baja que respeta el esfuerzo y la restricción local. El plan completo se rechaza si una tarea excede su autoridad o carece de modelo compatible.
+
+## Ensayo privado por HTTPS
+
+Puedes probar el servidor en un PC o servidor Linux o macOS con Node.js 22.18 o posterior, PostgreSQL 16 y OpenSSL 3. Ejecuta `npm ci --ignore-scripts` desde el clon con una cuenta sin privilegios. El único ejecutor simula el alta móvil. La web no ofrece administración, acceso a la bóveda ni conexión a modelos.
+
+### Preparar una máquina de prueba
+
+Usa una terminal nueva sin variables `PG*` heredadas. Mantén las rutas fuera del clon. El ejemplo crea un clúster exclusivo. Solo acepta conexiones por un socket Unix en un directorio privado. Quien pueda acceder al socket puede identificarse como cualquier rol del clúster, por lo que debes reservar esa cuenta del sistema para el ensayo. La aplicación usa un rol de base sin privilegios de administración.
+
+```sh
+umask 077
+export PATH="$(pg_config --bindir):$PATH"
+export TRIAL="$(mktemp -d "$HOME/office-trial.XXXXXXXX")"
+export PGHOST="$(mktemp -d /tmp/office-socket.XXXXXXXX)"
+export PGPORT=5432 PGUSER=office_app PGDATABASE=office_trial
+initdb -D "$TRIAL/data" -U cluster_owner -E UTF8 --no-locale --auth-host=reject --auth-local=trust
+pg_ctl -D "$TRIAL/data" -o "-h '' -k $PGHOST" -l "$TRIAL/postgres.log" -w start
+createuser -U cluster_owner --no-superuser --no-createdb --no-createrole office_app
+createdb -U cluster_owner -O office_app office_trial
+node examples/host.mjs init
+```
+
+Guarda las rutas de `TRIAL` y `PGHOST` para volver a usar la instalación. Tanto `init` como `serve` comprueban las migraciones. El alta inicial crea el espacio `ensayo`, a Inés (`ines`, manager) y Leo (`leo`, miembro), los proyectos `portal` y `web` y cuotas simuladas de 100 tokens por instalación, proyecto y persona. Repetir el arranque conserva el gasto y las bajas.
+
+Reserva una base dedicada. Si se interrumpe el primer arranque y queda un esquema parcial, conserva la base para su revisión. Crea otra con `createdb -U cluster_owner -O office_app office_retry`, ejecuta `export PGDATABASE=office_retry` y repite `node examples/host.mjs init`. Una base con tablas ajenas o una instalación incompleta se rechaza.
+
+El ensayo está dimensionado para dos personas. El arranque reserva una conexión para coordinar las migraciones y requiere al menos otra para aplicarlas. El proceso usa hasta diez conexiones a la vez. Espera como máximo tres segundos por conexión y diez por consulta. Si se agotan las conexiones o vence el plazo de verificación del rol, puede denegar una operación aunque el permiso sea válido.
+
+### Entrar desde dos perfiles del navegador
+
+El siguiente certificado autofirmado solo sirve para la prueba local. Para abrir la web, usa un certificado de confianza para el navegador con la IP elegida en el campo SAN. Puedes sustituir ambos archivos por los de tu autoridad privada. Comprueba el certificado sin desactivar la validación TLS.
+
+```sh
+export OFFICE_TLS_KEY="$TRIAL/tls.key" OFFICE_TLS_CERT="$TRIAL/tls.crt"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+  -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 \
+  -keyout "$OFFICE_TLS_KEY" -out "$OFFICE_TLS_CERT"
+node examples/host.mjs code ines "$TRIAL/ines.code"
+node examples/host.mjs code leo "$TRIAL/leo.code"
+node examples/host.mjs serve
+```
+
+El proceso anuncia `https://127.0.0.1:8443`. En otra terminal comprueba `curl --fail --cacert "$OFFICE_TLS_CERT" https://127.0.0.1:8443/health` con la ruta del certificado. Para escuchar en una red privada configura expresamente `OFFICE_HOST` con una IPv4 concreta de `10.0.0.0/8`, `172.16.0.0/12` o `192.168.0.0/16` y limita el acceso en el cortafuegos. El certificado debe cubrir esa IP. `OFFICE_PORT` admite otro puerto, incluido `0` para elegir uno libre. No publiques ni reenvíes el puerto.
+
+Entrega a cada participante el contenido de su archivo por un canal privado. Abre la dirección anunciada en dos perfiles de navegador independientes y pega un código en cada uno. Los códigos duran cinco minutos y se consumen al entrar. Emitir otro para la misma persona sustituye al anterior. Usa un nombre de archivo nuevo y retira el anterior tras usarlo. Los archivos de código y claves privadas deben tener permisos `0600`.
+
+Abre los planos de Portal y Web y vuelve a la entrada para cerrar sesión. En la entrada, **Abrir el editor** lleva a `/studio`. Si también ejecutas `office:floors` en la misma IP, usa otro perfil de navegador para el servidor privado. Los puertos comparten la cookie de sesión y al iniciar sesión en una demo se sustituye la de la otra. La cookie dura una hora. Reiniciar el servicio permite reanudar una sesión vigente. Consulta [las operaciones de proyecto](#probar-las-oficinas-por-proyecto) para compartir un encargo. Para repetir todo el recorrido con dos clientes HTTPS, incluida la recuperación, ejecuta `node --test tests/private-host.test.mjs` en un clúster temporal independiente.
+
+### Parar, copiar y restaurar
+
+Detén el proceso web con Ctrl+C o SIGTERM. Mantén PostgreSQL activo mientras haces la copia. Genera una clave binaria aleatoria de 32 bytes una sola vez y custódiala por separado. El ejemplo usa otro directorio privado. Guarda la clave fuera del equipo junto con su referencia y separada de las copias. Perderla impide restaurar los datos.
+
+```sh
+export OFFICE_BACKUP_KEY="$(mktemp -d "$HOME/office-key.XXXXXXXX")/archive.key"
+openssl rand -out "$OFFICE_BACKUP_KEY" 32
+node examples/host.mjs backup "$TRIAL/office.enc" &&
+createdb -U cluster_owner -O office_app office_restored &&
+PGDATABASE=office_restored node examples/host.mjs restore "$TRIAL/office.enc" &&
+export PGDATABASE=office_restored &&
+node examples/host.mjs code ines "$TRIAL/ines-restored.code" &&
+node examples/host.mjs serve
+```
+
+La copia incluye el esquema `office` y sus datos. Usa AES-256-GCM y procesa en memoria hasta 32 MiB de SQL de `pg_dump`. No sobrescribe archivos. Restaura únicamente copias propias de un clúster de confianza, pues [PostgreSQL ejecuta el SQL de la copia](https://www.postgresql.org/docs/16/app-pgdump.html). El comando verifica la autenticidad antes de pasar el contenido a `psql`. En una [única transacción](https://www.postgresql.org/docs/16/app-psql.html) exige destino vacío, importa y revoca todas las sesiones, códigos y desafíos. Los hilos de las sesiones revocadas se conservan y no se abren con la sesión nueva.
+
+Confirma que el código nuevo abre el plano guardado y que la cookie anterior ya no funciona. Ante un fallo, deja cerrado el servicio y conserva la base original. Para volver a ella usa la revisión anterior y `PGDATABASE=office_trial`. Para detener el clúster tras cerrar la web ejecuta `pg_ctl -D "$TRIAL/data" -m fast -w stop`. En el siguiente arranque repite solo `pg_ctl ... start` y `serve` con las mismas variables y un certificado vigente. Si el directorio temporal del socket desapareció, crea otro privado y actualiza `PGHOST`.
 
 ## Probar la bóveda de claves API
 

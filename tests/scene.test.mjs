@@ -290,6 +290,19 @@ test("una cámara quieta reutiliza el fondo y al dejar de seguir se conserva el 
   canvas.onpointerdown(down);
   canvas.onpointerup(down);
   assert.equal(selected, staff[0]);
+  selected = null;
+  canvas.getBoundingClientRect = () => ({
+    left: 356,
+    top: -82,
+    width: 195,
+    height: 422,
+  });
+  const click = { clientX: 452, clientY: 105, pointerId: 1 };
+  canvas.onpointermove(click);
+  assert.equal(canvas.style.cursor, "pointer");
+  canvas.onpointerdown(click);
+  canvas.onpointerup(click);
+  assert.equal(selected, staff[0]);
   canvas.onpointerdown(down);
   canvas.onpointermove({ ...down, clientX: 164 });
   canvas.onpointerup(down);

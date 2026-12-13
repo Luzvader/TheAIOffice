@@ -1,3 +1,4 @@
+import { furnish } from "./project-model.mjs";
 import { Group } from "../../node_modules/three/build/three.module.js";
 import { group, ball, box, cylinder, hoop, shadow, mug } from "./shapes.mjs";
 import { design, layout } from "./layout.mjs";
@@ -883,10 +884,26 @@ function connection(world, motion, mode, upper) {
 
 export function buildOffice(style = design(), mode = null, upper = false) {
   const world = new Group();
-  walls(world, style);
-  boardrooms(world);
-  stations(world, style);
-  cafe(world, style);
+  if (style.project)
+    furnish(world, style, {
+      chair,
+      rug,
+      screen,
+      plant,
+      windowBay,
+      artwork,
+      cabinet,
+      lamp,
+      shelf,
+      notes,
+      cafe,
+    });
+  else {
+    walls(world, style);
+    boardrooms(world);
+    stations(world, style);
+    cafe(world, style);
+  }
   const hidden = [];
   world.traverse((node) => {
     if (Object.hasOwn(style, node.name) && style[node.name] === false)
@@ -894,6 +911,7 @@ export function buildOffice(style = design(), mode = null, upper = false) {
   });
   for (const node of hidden) node.removeFromParent();
   const motion = new Group();
+  if (style.project) return { world, motion, animate() {} };
   const slide = mode ? connection(world, motion, mode, upper) : () => {};
   const transfers = [...handoffs, { from: 1, to: 9, at: 0 }].map((task) =>
     assignment(motion, task),

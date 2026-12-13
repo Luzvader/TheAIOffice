@@ -1,0 +1,198 @@
+#studio.in-project .wordmark {
+  max-width: 42vw;
+  line-height: 1.13;
+}
+#project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#studio.locked > :not(#project-gate) {
+  visibility: hidden;
+}
+#project-gate {
+  font: inherit;
+  color: var(--brown);
+  background: var(--glow);
+  border: 1px solid #73412735;
+  border-radius: 26px;
+  box-shadow:
+    0 12px 48px #8e4e291c,
+    0 5px 0 #7b431e22;
+  width: min(394px, 93vw);
+  padding: clamp(18px, 5vw, 32px);
+  max-height: 94dvh;
+}
+#project-gate::backdrop {
+  background: transparent;
+}
+#project-gate h2 {
+  font-size: 26px;
+  letter-spacing: -0.04em;
+}
+#project-gate h2 svg {
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  margin-right: 7px;
+  vertical-align: middle;
+  fill: #ffbd75;
+  stroke: #824728;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+#project-gate label {
+  display: block;
+  font-weight: 700;
+  font-size: 15px;
+  margin-top: 14px;
+}
+#project-gate p {
+  font-size: 14px;
+  margin: 7px 0;
+}
+#project-gate #gate-feedback {
+  color: #8e3219;
+  font-weight: 600;
+}
+#project-panel input:not([type="checkbox"]),
+#project-gate input {
+  font: inherit;
+  width: 100%;
+  min-height: 44px;
+  margin: 4px 0 8px;
+  padding: 0 10px;
+  background: #fffdfa;
+  border: 1px solid #bca08a;
+  border-radius: 12px;
+}
+#studio #project-gate button {
+  width: 100%;
+  margin-top: 16px;
+  background: #225f52;
+  color: white;
+  min-height: 48px;
+}
+#studio.in-project #office-title,
+#studio.in-project #members span,
+#studio.in-project #following,
+#project-panel {
+  overflow-wrap: anywhere;
+}
+#project-panel :is(details, fieldset) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#project-panel details {
+  border-top: 1px solid #ecdac5;
+  margin: 8px 0;
+}
+#project-panel summary {
+  padding: 12px 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#project-panel #txt-names {
+  max-height: 6em;
+  overflow: auto;
+}
+#studio #project-panel input[type="file"] {
+  padding: 8px;
+}
+#studio #project-panel button:not(.primary) {
+  background: #f7e7d4;
+  font-size: 14px;
+}
+#studio #project-panel button:hover:not(.primary) {
+  background: #fad4ac;
+}
+#studio #project-panel .paired {
+  margin-top: 7px;
+}
+#studio #project-panel #cancel-edit {
+  width: 100%;
+  margin-top: 8px;
+}
+#studio #project-panel #editor-feedback {
+  font-weight: 700;
+  color: #205748;
+}
+#studio #project-panel #editor-feedback.error {
+  color: #963d19;
+}
+#studio.in-project #following {
+  max-width: min(95vw, 380px);
+}
+#studio.in-project #members small {
+  display: block;
+}
+#studio.in-project #evidence {
+  font-size: 14px;
+}
+#studio.in-project.no-gpu #following {
+  z-index: 4;
+  right: 2.5%;
+  left: auto;
+}
+#studio.in-project #office-title {
+  font-size: 17px;
+}
+#studio.in-project #members b {
+  flex: none;
+}
+#studio.in-project #rooms button {
+  min-width: 76px;
+}
+#studio.in-project.no-gpu #members button {
+  border-bottom: 1px solid #f4e3d0;
+}
+@media (max-width: 1000px) {
+  #studio.in-project #rooms button {
+    min-width: 62px;
+    font-size: 12px;
+    padding: 4px;
+  }
+}
+@media (max-width: 890px) {
+  #studio.in-project .controls {
+    padding-bottom: 85px;
+    bottom: 10px;
+  }
+  #studio.in-project #rooms {
+    bottom: 0;
+    width: min(100%, 590px);
+    justify-content: space-around;
+    gap: 0;
+  }
+  #studio.in-project #rooms button {
+    min-width: 0;
+    flex: 1;
+    padding: 3px 0;
+    font-size: clamp(9px, 2.4vw, 12px);
+  }
+}
+@media (max-width: 510px), (max-height: 550px) {
+  #studio.in-project #rooms button span {
+    display: none;
+  }
+  #studio.in-project #rooms button {
+    min-height: 44px;
+  }
+  #studio.in-project .controls {
+    padding-bottom: 66px;
+  }
+  #studio.in-project .wordmark {
+    max-width: 47vw;
+  }
+}
+@media (max-height: 550px) and (min-width: 580px) {
+  #studio.in-project .controls {
+    padding-bottom: 0;
+  }
+  #studio.in-project #rooms {
+    width: 48vw;
+  }
+}

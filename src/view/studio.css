@@ -643,13 +643,25 @@
   padding: 8px;
   font-size: 14px;
 }
+#studio.no-gpu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 76px 0 calc(58px + max(16px, env(safe-area-inset-bottom)));
+}
 #studio.no-gpu #team-menu {
   display: block;
-  position: relative;
-  margin: 0 auto;
-  right: auto;
+  position: static;
   width: min(510px, 95vw);
-  max-height: calc(100% - 165px);
+  max-height: none;
+}
+#studio.no-gpu :is(#floor-link, #following) {
+  position: static;
+  flex: none;
+}
+#studio.no-gpu :is(#advance, #journey) {
+  bottom: max(16px, env(safe-area-inset-bottom));
 }
 #studio.no-gpu :is(.controls, #view, #speeches, #close-team, #team-toggle) {
   display: none;
@@ -700,6 +712,12 @@
   }
 }
 @media (max-height: 550px) and (orientation: landscape) {
+  #studio.no-gpu {
+    padding-top: 56px;
+  }
+  #studio.no-gpu #following {
+    padding-block: 4px;
+  }
   #studio #journey,
   #studio #advance {
     bottom: 69px;

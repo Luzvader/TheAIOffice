@@ -46,6 +46,15 @@
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
 !/tests/postgres-vault.test.mjs
+!/tests/private-host.test.mjs
+!/src/host-profiles.ts
+!/src/host-database.ts
+!/src/private-host.ts
+!/src/host-backup.ts
+!/examples/host.mjs
+!/examples/welcome.html
+!/examples/welcome.css
+!/examples/welcome.mjs
 !/tests/publication.test.mjs
 
 !/src/tasks.ts
@@ -106,6 +115,19 @@ GEMINI.md
 # Vista local con datos ficticios.
 !/src/view/
 /src/view/*
+!/src/view/floor-scene.mjs
+!/src/view/floor-team.mjs
+!/tests/floor-scene.test.mjs
+!/tests/floors.test.mjs
+!/src/delegation.ts
+!/src/floors.ts
+!/src/floor-schema.ts
+!/src/view/floors.mjs
+!/examples/floors.mjs
+!/src/view/building.mjs
+!/src/view/floors.html
+!/src/view/floors.css
+
 !/src/view/index.html
 !/src/view/poc-cases.mjs
 !/tests/poc-stories.test.mjs
@@ -125,6 +147,12 @@ GEMINI.md
 !/src/view/tour.mjs
 
 !/tests/scene.test.mjs
+!/tests/audio.test.mjs
+!/src/view/audio.css
+!/src/view/audio-panel.mjs
+!/src/view/audio.mjs
+!/src/view/score.mjs
+!/src/view/sounds.mjs
 !/examples/office.mjs
 !/src/view/day.mjs
 !/src/view/shapes.mjs
@@ -139,4 +167,13 @@ GEMINI.md
 !/src/view/link.mjs
 !/src/view/settings.mjs
 !/src/view/visit.mjs
+!/src/view/editor.mjs
+!/src/view/project.mjs
+!/src/view/project-ui.mjs
+!/src/view/project-model.mjs
+!/src/view/project.css
+!/src/view/studio-link.mjs
+!/examples/studio-assets.mjs
 !/examples/office-run.mjs
+
+!/tests/project-studio.test.mjs
