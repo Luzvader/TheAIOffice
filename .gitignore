@@ -17,6 +17,8 @@
 /src/*
 !/src/office.ts
 !/src/vault.ts
+!/src/postgres-vault.ts
+!/src/vault-schema.ts
 
 !/examples/
 /examples/*
