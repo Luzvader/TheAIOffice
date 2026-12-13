@@ -68,6 +68,50 @@ test("el ala crece con las altas, conserva los grupos y deja libre la planta de 
   }
   assert.equal(wingLayout(hires(95, (i) => i)).seats.size, 95);
 });
+test("los especialistas del tercer líder se reúnen con él en el anexo aunque haya puestos libres", () => {
+  const roster = ["ceo", "leader", "leader", "leader", "specialist"].map(
+    (role, i) => ({
+      desk: i + 1,
+      role,
+      state: i === 4 ? "planned" : "running",
+      version: 1,
+    }),
+  );
+  const people = cast(roster);
+  const [, , second, third, specialist] = people;
+  assert.equal(third.id, 13);
+  assert.equal(specialist.group, third.group);
+  assert.equal(specialist.id, 14);
+  assert.equal(specialist.room, undefined);
+  const scene = activity();
+  scene.update(people, true);
+  for (const person of [third, specialist]) {
+    const pose = scene.pose(person.id);
+    assert.ok(pose.z > 7);
+    assert.equal(pose.action, "talk");
+    assert.equal(pose.carry, false);
+  }
+  assert.equal(scene.pose(second.id).action, "type");
+  assert.equal(scene.pose(7), undefined);
+  const more = cast(
+    [
+      ...roster,
+      { desk: 6, role: "hr", state: "running", version: 1 },
+      { desk: 7, role: "specialist", state: "queued", version: 1 },
+    ].toReversed(),
+  );
+  assert.ok(more[5].id < 9);
+  assert.equal(more[6].group, third.group);
+  scene.update(more.toReversed());
+  scene.step(0.1);
+  assert.equal(scene.pose(more[6].id).action, "talk");
+  assert.equal(scene.pose(second.id).action, "type");
+  scene.update(
+    cast(roster.map((p) => ({ ...p, state: "running", version: 2 }))),
+  );
+  for (const p of [third, specialist])
+    assert.equal(scene.pose(p.id).action, "type");
+});
 test("en las tareas sin nombre de equipo, cada nuevo líder agrupa especialistas y no puestos transversales", () => {
   const roster = [
     ...staff.map((p) => p.role),
@@ -111,8 +155,14 @@ test("el reparto mantiene cada puesto adicional entre versiones y reserva al vis
     scene.update(next);
     for (let i = 0; i < 1300; i++) scene.step(0.04);
     const layout = wingLayout(next);
-    for (const p of next.slice(8))
-      assert.deepEqual(scene.pose(p.id), wingPose(layout, p));
+    for (const p of next.slice(8)) {
+      const expected = wingPose(layout, p);
+      if (state === "planned" && ["specialist", "leader"].includes(p.role)) {
+        expected.action = "talk";
+        expected.emoji = p.role === "leader" ? "📋" : "👍";
+      }
+      assert.deepEqual(scene.pose(p.id), expected);
+    }
   }
   const extras = hires(4);
   scene.update([...staff, { id: 9 }, ...extras], true, true);
@@ -199,6 +249,13 @@ test("la cámara encuadra toda la ampliación, sigue al último miembro y recupe
   const extras = hires(92, (i) => i);
   const layout = wingLayout(extras);
   const people = [...staff, ...extras];
+  canvas.clientWidth = 568;
+  canvas.clientHeight = 320;
+  view.configure({ staff });
+  view.location(rooms[0]);
+  view.draw(1, 0, true);
+  const home = camera.position.clone();
+  const homeWidth = camera.right;
   view.configure({ staff: people, mode: "both", upper: true });
   for (const [w, h] of [
     [1440, 900],
@@ -234,11 +291,27 @@ test("la cámara encuadra toda la ampliación, sigue al último miembro y recupe
   assert.ok(camera.right < full);
   view.magnify(1.5);
   view.draw(1, 0, true);
+  const zoomed = camera.right;
+  const down = { pointerId: 1, clientX: 240, clientY: 140 };
+  canvas.onpointerdown(down);
+  canvas.onpointermove({ ...down, clientX: 195 });
+  canvas.onpointerup(down);
+  view.draw(1, 0, true);
+  assert.ok(Math.abs(camera.right - zoomed) < 1e-8);
+  assert.ok(Math.abs(point(last.x, 1.18, last.z).x) > 0.01);
   view.configure({ staff: [...staff, subCEO, ...hires(4)], mode: "both" });
+  view.location(rooms[0]);
   const visit = view.draw(14, 0, true);
+  for (const pose of visit) {
+    const p = point(pose.x, 1, pose.z);
+    assert.ok(Math.abs(p.x) < 1 && Math.abs(p.y) < 1);
+  }
   assert.equal(visit[8].place, "ceo");
   assert.notEqual(visit[8].x, visit[9].x);
   view.configure({ staff });
+  view.location(rooms[0]);
   view.draw(1, 0, true);
   assert.equal(bubbles.size, 8);
+  assert.ok(camera.position.distanceTo(home) < 1e-8);
+  assert.ok(Math.abs(camera.right - homeWidth) < 1e-8);
 });
