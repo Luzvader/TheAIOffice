@@ -367,6 +367,31 @@ test("un lote de RRHH necesita un solo puesto aunque incorpore varios recursos",
   assert.equal(simulate().reservedTokens, 8500);
 });
 
+for (const [message, invalid] of [
+  ["LOCAL_ONLY", { localOnly: false }],
+  ["PERMISSION", { permissions: ["read", "review"] }],
+  ["HIERARCHY", { parentId: "plan" }],
+  ["DUPLICATE", { id: "ux" }],
+]) {
+  test(`en una oficina llena el catálogo no cambia el error ${message}`, () => {
+    for (const requester of ["design", "leader"]) {
+      const f = fixture();
+      f.policy.agentLimit = 5;
+      Object.assign(f.design, invalid);
+      f[requester].requires = [{ capability: "layout", kind: "agent" }];
+
+      // La petición también puede preceder al puesto que invalida el plan.
+      const designer = f.staffing.catalog[0];
+      f.staffing.catalog = [];
+      assert.throws(f.simulate, { message });
+      f.staffing.catalog = [designer];
+      assert.throws(f.simulate, { message });
+      f.staffing.inventory.installed = [designer.id];
+      assert.throws(f.simulate, { message });
+    }
+  });
+}
+
 test("la falta de plaza para RRHH se detecta incluso antes del presupuesto inicial", () => {
   const { policy, staffing, design, simulate } = fixture();
   policy.agentLimit = 5;
