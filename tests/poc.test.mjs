@@ -234,7 +234,8 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
 
 // Exercise the page's actual controls, with a browser that has no WebGL.
 // Use the IDs of the shipped HTML rather than silently accepting missing controls.
-async function textGuide(t, reduced) {
+async function textGuide(t, reduced, available = true) {
+  const { openGuide } = await import("../src/view/poc.mjs");
   const html = await readFile(
     new URL("../src/view/poc.html", import.meta.url),
     "utf8",
@@ -287,7 +288,9 @@ async function textGuide(t, reduced) {
   const nodes = new Map(
     Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, element()]),
   );
-  const get = (id) => nodes.get(id);
+  const get = (id) =>
+    nodes.get(id) ??
+    nodes.get("story-page").children[2]?.children.find((n) => n.id === id);
   let frame,
     time = 1,
     keydown;
@@ -306,7 +309,9 @@ async function textGuide(t, reduced) {
     },
     fetch: async (path) => {
       assert.equal(path, "/story.json");
-      return Response.json(story());
+      return available
+        ? Response.json(story())
+        : new Response(null, { status: 503 });
     },
   };
   for (const [k, v] of Object.entries(env)) {
@@ -318,7 +323,8 @@ async function textGuide(t, reduced) {
         : Reflect.deleteProperty(globalThis, k),
     );
   }
-  await import("../src/view/poc.mjs?case=" + encodeURIComponent(t.name));
+  await openGuide();
+  if (!available) return { get };
   assert.equal(get("poc").hidden, false);
   assert.equal(get("fallback").hidden, false);
   frame(time);
@@ -577,4 +583,56 @@ test("el cierre distingue un intento fallido de la entrega y permite corregirlo"
     key("End");
     assert.equal(item("correction"), undefined);
   }
+});
+
+test("la guía explica cómo recuperarse si falta la ejecución del ejemplo", async (t) => {
+  const { get } = await textGuide(t, false, false);
+  assert.equal(get("poc").hidden, true);
+  assert.equal(get("loading").hidden, false);
+  assert.match(get("loading").textContent, /servidor local/);
+});
+
+test("sin WebGL el reparto, la visita y la entrega siguen a cada planta elegida", async (t) => {
+  const { get, click, jump, roster, key, advance } = await textGuide(t, true);
+  click("choose-consulting");
+  const controls = (name) =>
+    get("story-page").children[2].children.find((n) => n.className === name)
+      .children;
+  for (const [i, name] of [
+    "Desarrollo",
+    "Sistemas",
+    "SOC",
+    "Finanzas",
+  ].entries()) {
+    jump(2);
+    controls("departments")[i].onclick();
+    const visitor = "Sub-CEO de " + name;
+    assert.ok(roster().includes(visitor));
+    assert.equal(get("visit-state").textContent, "Entrega · " + name);
+    for (const [j, label] of ["Ida", "Entrega", "Vuelta"].entries()) {
+      controls("stops")[j].onclick();
+      assert.equal(get("visit-state").textContent, label + " · " + name);
+      assert.equal(roster().includes("Dirección"), j === 1);
+      assert.equal(roster().length, j === 1 ? 6 : 5);
+      assert.ok(roster().includes(visitor));
+    }
+    key("ArrowRight");
+    assert.equal(
+      controls("departments")[i].getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(get("room").textContent, name);
+    assert.ok(!roster().includes(visitor));
+  }
+  click("auto");
+  click("keys");
+  advance(17);
+  assert.equal(get("counter").textContent, "04 / 06");
+  click("close");
+  click("choose-funds");
+  advance(17);
+  assert.equal(get("counter").textContent, "04 / 06");
+  click("cancel-case");
+  advance(17);
+  assert.equal(get("counter").textContent, "05 / 06");
 });
