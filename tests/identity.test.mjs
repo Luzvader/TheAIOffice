@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { setTimeout as wait } from "node:timers/promises";
 import http from "node:http";
 import https from "node:https";
 import { createInterface } from "node:readline";
@@ -425,4 +426,71 @@ test("un estado corrupto de la base no se publica como parte de la escena", asyn
     "/projects/portal/runs/" + initial[0].correlationId + "/events",
     member,
   );
+});
+
+test("caducar durante una espera SQL cancela lecturas, escrituras y eventos", async (t) => {
+  const { serve, pool } = await setup(t);
+  const { login, call } = await serve(pool, { ttlSeconds: 1 });
+  const session = await login(bob);
+  const { body } = await call(201, threads, session, { text: "inicial" });
+  const path = threads + "/" + body.threadId;
+  const lock = await pool.connect();
+  let requests;
+  try {
+    await lock.query("BEGIN");
+    await lock.query(
+      "LOCK TABLE office.events, office.private_messages IN ACCESS EXCLUSIVE MODE",
+    );
+    requests = Promise.allSettled([
+      call(403, "/projects/portal/runs/" + randomUUID() + "/events", session),
+      call(403, path, session),
+      call(403, path + "/messages", session, { text: "tarde" }),
+    ]);
+    for (let attempt = 0; ; attempt++) {
+      const { rows } = await pool.query(`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname=current_database() AND wait_event_type='Lock'`);
+      if (rows[0].waiting === 3) break;
+      assert.ok(attempt < 70, "las tres operaciones deben estar bloqueadas");
+      await wait(10);
+    }
+    await wait(1050);
+  } finally {
+    await lock.query("ROLLBACK");
+    lock.release();
+  }
+  for (const result of await requests) {
+    if (result.status === "rejected") throw result.reason;
+  }
+  assert.deepEqual(
+    (await pool.query("SELECT body FROM office.private_messages")).rows,
+    [{ body: "inicial" }],
+  );
+});
+
+test("un proveedor bloqueado no retiene la sesión durante una revocación", async (t) => {
+  const { serve, pool, revokeSessions } = await setup(t);
+  const entered = Promise.withResolvers();
+  const role = Promise.withResolvers();
+  let pending = false;
+  const { login, call } = await serve(pool, {
+    async resolveRole() {
+      if (!pending) return "member";
+      entered.resolve();
+      return role.promise;
+    },
+  });
+  const session = await login(bob);
+  pending = true;
+  const request = call(403, threads, session);
+  await entered.promise;
+  const revoke = revokeSessions(pool, workspaceId, "bob");
+  const immediate = await Promise.race([
+    revoke.then(() => true),
+    wait(600).then(() => false),
+  ]);
+  role.resolve("member");
+  await revoke;
+  await request;
+  assert.equal(immediate, true);
 });
