@@ -373,3 +373,35 @@ test("ninguna sesión ajena lee ni confirma el trabajo y las claves se aíslan p
   assert.equal(await queue.balance(owner, project), 30);
   assert.equal(await other.queue.balance(owner, project), 40);
 });
+
+test("notificar una pérdida tras la caducidad deja bloqueada la adjudicación incluso si cambia el reloj", async (t) => {
+  const { queue, job, pool } = await setup(t);
+  await queue.enqueue(owner, project, (await job("a")).input);
+  const claim = await queue.claim(owner, project);
+  const { attemptId, leaseId } = claim;
+  await pool.query(
+    "UPDATE office.queue_attempts SET expires_at = clock_timestamp() - interval '1 second'",
+  );
+  await queue.lost(owner, project, { attemptId, leaseId });
+  await queue.lost(owner, project, { attemptId, leaseId });
+  // Simula un servidor restaurado cuyo reloj indica que aún queda plazo.
+  await pool.query(
+    "UPDATE office.queue_attempts SET expires_at = clock_timestamp() + interval '1 minute'",
+  );
+  const restarted = server(pool).queue;
+  await assert.rejects(
+    restarted.settle(owner, project, receipt(claim)),
+    /STATE/,
+  );
+  assert.equal((await restarted.list(owner, project))[0].state, "uncertain");
+  assert.deepEqual(await balances(pool), [40, 40, 40]);
+  await restarted.reconcile(manager, project, {
+    attemptId,
+    used: 45,
+    evidenceId: "revisado",
+  });
+  await assert.rejects(
+    restarted.lost(owner, project, { attemptId, leaseId }),
+    /STATE/,
+  );
+});
