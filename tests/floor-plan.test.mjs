@@ -36,6 +36,9 @@ test("cada oficina conserva la identidad de su equipo al personalizarla", () => 
     { agents: [{ desk: 1 }, { desk: 1 }] },
     { agents: [{ desk: 1, role: "ceo" }] },
     { name: "   " },
+    { name: "inválido\ufffe" },
+    { name: "\uffff" },
+    { agents: [{ desk: 1, name: "\ud800" }] },
     { theme: "none" },
   ])
     assert.throws(() => createOfficePlan("norte", "portal", seed, bad));

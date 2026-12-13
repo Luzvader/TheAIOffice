@@ -372,3 +372,76 @@ test("la baja de cualquiera de los participantes invalida la aprobación pendien
   await call(owner, tasks, { previewId, approved: true }, 403);
   await call(owner, task + "/object", { version: 1 }, 403);
 });
+
+test("la evidencia pertenece a los puestos de la oficina aunque cambie su diseño", async (t) => {
+  const { owner, reader, call, draft } = await setup(t);
+  const { previewId } = await draft();
+  const run = await call(owner, tasks, { previewId, approved: true });
+  const edited = await call(owner, office, {
+    name: "Estudio",
+    agents: [{ desk: 4, name: "Eva", look: 1 }],
+  });
+  const task = tasks + "/" + run.correlationId;
+  await call(reader, task + "/object", { version: 1 });
+  await call(reader, task + "/object", { version: 1 });
+  const report = await call(owner, task + "/correct", { version: 2 });
+  assert.equal(report.officeId, edited.id);
+  assert.deepEqual(
+    report.evidence.map((e) => e.agentId),
+    [...edited.agents.map((a) => a.id), edited.agents[3].id],
+  );
+  assert.deepEqual(report.evidence.slice(0, 5), run.evidence);
+});
+
+test("una vista previa caducada nunca consume saldo ni deja eventos", async (t) => {
+  const { owner, call, pool, queue, draft } = await setup(t);
+  const { previewId } = await draft();
+  await pool.query(
+    "UPDATE office.briefs SET expires_at=clock_timestamp() WHERE preview_id=$1",
+    [previewId],
+  );
+  await call(owner, tasks, { previewId, approved: true }, 403);
+  assert.equal(await queue.balance("alma", "portal"), 100);
+  assert.equal((await pool.query("SELECT * FROM office.events")).rowCount, 0);
+});
+
+test("se rechazan cambios de evidencia e historial antes de aceptar", async (t) => {
+  const { owner, reader, call, pool, draft } = await setup(t);
+  const { previewId } = await draft();
+  const run = await call(owner, tasks, { previewId, approved: true });
+  const task = tasks + "/" + run.correlationId;
+  await call(reader, task + "/object", { version: 1 });
+  const report = await call(owner, task + "/correct", { version: 2 });
+  const { evidenceId, attemptId } = report.evidence.at(-1);
+  const updateReceipt = (id) =>
+    pool.query(
+      "UPDATE office.queue_attempts SET evidence_id=$1 WHERE attempt_id=$2",
+      [id, attemptId],
+    );
+  await updateReceipt(randomUUID());
+  await call(reader, task + "/accept", { version: 3 }, 403);
+  assert.equal(
+    (await pool.query("SELECT * FROM office.events WHERE action='accept'"))
+      .rowCount,
+    0,
+  );
+  await updateReceipt(evidenceId);
+  await pool.query(
+    "UPDATE office.events SET evidence_id=$1 WHERE attempt_id=$2 AND action='submit'",
+    [randomUUID(), attemptId],
+  );
+  await call(reader, task + "/accept", { version: 3 }, 403);
+  assert.equal((await call(owner, task)).state, "review");
+});
+
+test("una referencia a la transacción caduca al devolver la conexión", async (t) => {
+  const { currentTransaction, transaction } = await import(
+    "../src/migrations.ts"
+  );
+  const pool = cluster.database(t);
+  const context = await transaction(pool, async (db) => currentTransaction(db));
+  await assert.rejects(
+    transaction(context, async () => {}),
+    /TRANSACTION_REQUIRED/,
+  );
+});
