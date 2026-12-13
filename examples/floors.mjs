@@ -111,6 +111,8 @@ export async function startDemo(pool) {
     ["model.mjs", "text/javascript"],
     ["people.mjs", "text/javascript"],
     ["day.mjs", "text/javascript"],
+    ["layout.mjs", "text/javascript"],
+    ["visit.mjs", "text/javascript"],
     ["shapes.mjs", "text/javascript"],
   ]) {
     assets.set(file === "floors.html" ? "/" : "/" + file, {
