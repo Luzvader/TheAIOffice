@@ -14,7 +14,7 @@ import {
   officeOptions,
   renderOfficePlan,
 } from "./floor-plan.ts";
-import { advanceTeam, maxTokens } from "./team.ts";
+import { advanceTeam, maxTokens, readReports } from "./team.ts";
 
 export async function migrateProduct(pool: Pool) {
   await migrateIdentity(pool);
@@ -113,7 +113,6 @@ async function office(request: ProjectRequest) {
     request,
     post ? preferencesChange.parse(input) : undefined,
   );
-  if (post) await request.verifyRole();
   return route === "office.svg"
     ? { svg: renderOfficePlan(plan) }
     : { json: plan };
@@ -226,7 +225,10 @@ async function advance(
     );
     brief = rows[0];
     if (!brief) throw new Error("DENIED");
-    if (brief.version > 0) return brief.report;
+    if (brief.version > 0)
+      return (
+        await readReports(request, z.uuidv4().parse(brief.correlationId))
+      )[0];
     await requireParticipant(request, brief.reviewerId);
   } else {
     const { version } = transition.parse(input);
@@ -242,7 +244,10 @@ async function advance(
     const author = version === 2;
     if (userId !== (author ? brief.authorId : brief.reviewerId))
       throw new Error("DENIED");
-    if (brief.version === version + 1) return brief.report;
+    if (brief.version === version + 1)
+      return (
+        await readReports(request, z.uuidv4().parse(brief.correlationId))
+      )[0];
     if (brief.version !== version) throw new Error("DENIED");
     await requireParticipant(
       request,
@@ -263,7 +268,7 @@ async function advance(
 }
 
 async function projectRoute(request: ProjectRequest) {
-  const { route, post, workspaceId, projectId, db } = request;
+  const { route, post } = request;
   if (route === "office" || route === "office.svg") return office(request);
   if (route === "previews" && post) return { json: await prepare(request) };
   const match = /^tasks(?:\/([^/]+)(?:\/(object|correct|accept))?)?$/.exec(
@@ -276,18 +281,7 @@ async function projectRoute(request: ProjectRequest) {
     return { json: await advance(request, correlationId, match[2]) };
   }
   if (match[2]) throw new Error("DENIED");
-  const { rows } = await db.query(
-    `
-    SELECT report,revoked FROM office.briefs
-     WHERE workspace_id=$1 AND project_id=$2 AND version>0
-       AND ($3::uuid IS NULL OR correlation_id=$3)
-     ORDER BY shared_at DESC,correlation_id`,
-    [workspaceId, projectId, correlationId],
-  );
-  const tasks = rows.map(({ report, revoked }) =>
-    revoked ? { ...report, state: "revoked" } : report,
-  );
-  if (correlationId && !tasks.length) throw new Error("DENIED");
+  const tasks = await readReports(request, correlationId);
   return { json: correlationId ? tasks[0] : { tasks } };
 }
 
@@ -295,5 +289,11 @@ export function createProductHandler(
   pool: Pool,
   config: Parameters<typeof createIdentityHandler>[1],
 ) {
-  return createIdentityHandler(pool, config, projectRoute);
+  return createIdentityHandler(pool, config, async (request) => {
+    const result = await projectRoute(request);
+    // Las esperas de la base de datos pueden haber dejado obsoleto el rol
+    // inicial. Comprobarlo antes de confirmar o publicar cualquier resultado.
+    await request.verifyRole();
+    return result;
+  });
 }

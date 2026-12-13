@@ -4,7 +4,9 @@ import { createTaskRun, type TaskEvent } from "./tasks.ts";
 import { createPostgresOffice } from "./postgres.ts";
 import { createQueue } from "./queue.ts";
 import { currentTransaction } from "./migrations.ts";
-import type { createOfficePlan } from "./floor-plan.ts";
+import { z } from "zod";
+import { accessId } from "./access.ts";
+import { createOfficePlan } from "./floor-plan.ts";
 import type { ProjectRequest } from "./identity.ts";
 
 export const maxTokens = 60;
@@ -198,21 +200,132 @@ function simulate(
   };
 }
 
+const reportSchema = z.strictObject({
+  officeId: z.string().regex(/^office-[0-9a-f]{24}$/),
+  correlationId: z.uuidv4(),
+  authorId: accessId,
+  reviewerId: accessId,
+  summary: z.string().min(1).max(500),
+  version: z.int().min(1).max(4),
+  state: z.enum(["review", "changes", "accepted"]),
+  objection: z.string().max(500).optional(),
+  delivery: z.string().max(500).optional(),
+  used: z.int().min(0).max(maxTokens),
+  evidence: z
+    .array(
+      z.strictObject({
+        taskId: accessId,
+        agentId: z.string().regex(/^agent-[0-9a-f]{24}$/),
+        attemptId: z.string().max(128),
+        evidenceId: z.string().regex(/^[0-9a-f]{64}$/),
+        result: z.string().max(500),
+        used: z.int().min(0).max(perAttempt),
+      }),
+    )
+    .min(5)
+    .max(6),
+});
+
+function reconstruct(
+  { workspaceId, projectId }: ProjectRequest,
+  brief: Brief,
+  office: OfficePlan,
+) {
+  const snapshot = reportSchema.parse(brief.report);
+  const previous = simulate(
+    { workspaceId, projectId },
+    { ...brief, version: brief.version - 1 },
+    office,
+  );
+  if (!isDeepStrictEqual(snapshot, previous.report))
+    throw new Error("INVALID_REPORT");
+  return previous;
+}
+
+// Leer la ficha, la semilla y todos los justificantes en una misma instantánea.
+// Las lecturas usan el resumen publicado, que debe coincidir con las huellas de
+// los eventos y de la cola. Nunca proyectar directamente un JSON restaurado.
+export async function readReports(
+  request: ProjectRequest,
+  correlationId?: string,
+) {
+  const { workspaceId, projectId, db } = request;
+  const { rows } = await db.query<
+    Brief & {
+      seed: string;
+      revoked: boolean;
+      events: unknown;
+      receipts: unknown;
+    }
+  >(
+    `
+    SELECT b.author_id AS "authorId", b.reviewer_id AS "reviewerId",
+           b.correlation_id AS "correlationId", b.version, b.revoked, b.report,
+           b.report->>'summary' AS summary, o.seed,
+      (SELECT jsonb_agg(jsonb_build_array(
+         e.task_id,e.version,e.author_id,e.command_id,e.action,e.state,
+         e.attempt_id,e.evidence_id,t.desk,t.role
+       ) ORDER BY e.position)
+       FROM office.events e JOIN office.tasks t USING(workspace_id,project_id,correlation_id,task_id)
+       WHERE e.workspace_id=b.workspace_id AND e.project_id=b.project_id
+         AND e.correlation_id=b.correlation_id) AS events,
+      (SELECT jsonb_agg(jsonb_build_array(
+         q.attempt_id,q.task_id,q.evidence_id,q.used
+       ) ORDER BY q.attempt_id COLLATE "C")
+       FROM office.queue_attempts q
+       WHERE q.workspace_id=b.workspace_id AND q.project_id=b.project_id
+         AND q.correlation_id=b.correlation_id AND q.user_id=b.author_id
+         AND q.resolved_by=b.author_id AND q.state='settled' AND q.resolution='settle'
+         AND q.tokens=$4) AS receipts
+    FROM office.briefs b LEFT JOIN office.project_offices o USING(workspace_id,project_id)
+    WHERE b.workspace_id=$1 AND b.project_id=$2 AND b.version>0
+      AND ($3::uuid IS NULL OR b.correlation_id=$3)
+    ORDER BY b.shared_at DESC,b.correlation_id`,
+    [workspaceId, projectId, correlationId, perAttempt],
+  );
+  if (!rows.length) {
+    if (correlationId) throw new Error("DENIED");
+    return [];
+  }
+  const office = createOfficePlan(workspaceId, projectId, rows[0]!.seed);
+  return rows.map((brief) => {
+    const { events, report } = reconstruct(request, brief, office);
+    const history = events.map((e) => [
+      e.taskId,
+      e.version,
+      e.authorId,
+      e.commandId,
+      e.action,
+      e.state,
+      e.attemptId ?? null,
+      e.evidenceId ?? null,
+      e.desk,
+      e.role,
+    ]);
+    const receipts = report.evidence
+      .slice()
+      .sort(byAttempt)
+      .map((e) => [e.attemptId, e.taskId, e.evidenceId, e.used]);
+    if (
+      !isDeepStrictEqual(history, brief.events) ||
+      !isDeepStrictEqual(receipts, brief.receipts)
+    )
+      throw new Error("INVALID_EVIDENCE");
+    return brief.revoked ? { ...report, state: "revoked" } : report;
+  });
+}
+
+function byAttempt(a: { attemptId: string }, b: { attemptId: string }) {
+  return a.attemptId < b.attemptId ? -1 : 1;
+}
+
 export async function advanceTeam(
   request: ProjectRequest,
   brief: Brief,
   office: OfficePlan,
 ) {
   const { workspaceId, projectId, userId, role, db } = request;
-  if (brief.version > 0) {
-    const previous = simulate(
-      { workspaceId, projectId },
-      { ...brief, version: brief.version - 1 },
-      office,
-    );
-    if (!isDeepStrictEqual(brief.report, previous.report))
-      throw new Error("INVALID_REPORT");
-  }
+  if (brief.version > 0) reconstruct(request, brief, office);
   const { events, offset, report } = simulate(
     { workspaceId, projectId },
     brief,
@@ -286,7 +399,7 @@ export async function advanceTeam(
       evidenceId,
       used,
     }))
-    .sort((a, b) => (a.attemptId < b.attemptId ? -1 : 1));
+    .sort(byAttempt);
   if (!isDeepStrictEqual(rows, expected)) throw new Error("INVALID_EVIDENCE");
   return report;
 }
