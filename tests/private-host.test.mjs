@@ -273,6 +273,22 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   const ines = await host.login("ines");
   const leo = await host.login("leo");
   const project = "/projects/portal";
+  const floors = project + "/floors";
+  const task = {
+    action: "delegate",
+    floor: 1,
+    title: "Teclado",
+    id: randomUUID(),
+  };
+  await host.call(floors, ines, {
+    action: "open",
+    name: "Diseño",
+    member: "leo",
+  });
+  await host.call(floors, ines, task);
+  const initial = await host.call(floors, leo);
+  assert.equal(initial.floors[1].items[0].id, task.id);
+  assert.equal((await host.call("/projects/web/floors", leo)).floors.length, 1);
   const text = randomUUID();
   const { threadId } = await host.call(
     project + "/threads",
@@ -294,6 +310,7 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   const accepted = await host.call(route + "/accept", leo, { version: 3 });
   await host.stop();
   const restart = await serve(t, env);
+  assert.deepEqual(await restart.call(floors, leo), initial);
   assert.deepEqual(
     await restart.call(project + "/tasks", ines, approved),
     accepted,
@@ -348,7 +365,21 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   const restored = await serve(t, restore);
   await restored.call("/session", ines, undefined, 403);
   await restored.call("/login", {}, { code: pending }, 403);
+  await restored.call(floors, leo, undefined, 403);
   const fresh = await restored.login("ines");
+  const reader = await restored.login("leo");
+  assert.deepEqual(await restored.call(floors, reader), initial);
+  await restored.call(floors, reader, { action: "open", name: "Otro" }, 403);
+  await restored.call(floors, reader, {
+    action: "start",
+    floor: 1,
+    id: task.id,
+    version: 1,
+  });
+  assert.equal(
+    (await restored.call(floors, fresh)).floors[1].items[0].worker,
+    "leo",
+  );
   assert.deepEqual(await restored.call(route, fresh), accepted);
   await restored.call(project + "/threads/" + threadId, fresh, undefined, 403);
   assert.equal(
