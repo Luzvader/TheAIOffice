@@ -15,7 +15,7 @@ const labels = {
   accepted: "Aceptada",
 };
 const number = (n) => String(n).padStart(2, "0");
-async function start({ frames, budget }) {
+async function start({ frames, budget }, loadStage) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const help = $("help");
   const chooser = $("chooser");
@@ -75,19 +75,30 @@ async function start({ frames, budget }) {
     };
   }
 
+  // A renderer failure must not stop the clock or skip the roster update.
+  function withView(update) {
+    if (!view) return;
+    try {
+      update(view);
+    } catch {
+      fallback();
+    }
+  }
+
   // Rebuild geometry only if the set of actors or furniture changes.
   let built;
   function configure() {
     const key = [team.id, scene.mode, scene.upper, alternate].join("/");
     if (view && key !== built) {
-      view.configure({
+      const options = {
         staff: scene.staff,
         mode: scene.mode,
         upper: scene.upper,
         style: scene.style,
         sample: (person) => scene.sample(person),
         cards: () => scene.cards(),
-      });
+      };
+      withView((stage) => stage.configure(options));
       built = key;
     }
     $("people").replaceChildren(
@@ -128,14 +139,16 @@ async function start({ frames, budget }) {
         ? "Visita a Dirección"
         : (team.location ??
           (room.id === "all" ? "Planta principal" : room.label));
-    view?.location(room, follow);
+    withView((stage) => stage.location(room, follow));
     draw(0, true);
   }
 
   function draw(dt, instant = false) {
     if (!view || list || unmount) return;
-    view.invalidate();
-    view.draw(playback.elapsed, dt, instant);
+    withView((stage) => {
+      stage.invalidate();
+      stage.draw(playback.elapsed, dt, instant);
+    });
   }
 
   function showList(enabled) {
@@ -318,10 +331,11 @@ async function start({ frames, budget }) {
   for (const [id, action] of Object.entries(commands))
     if ($(id)) $(id).onclick = action;
   document.addEventListener("keydown", (event) => {
+    const preview = $("preview-host");
     if (
       help.open ||
       chooser.open ||
-      $("preview-host").contains(event.target) ||
+      (event.target !== preview && preview.contains(event.target)) ||
       event.defaultPrevented
     )
       return;
@@ -365,7 +379,7 @@ async function start({ frames, budget }) {
   ]) {
     $(key).onclick = () => {
       manual();
-      view?.magnify(ratio);
+      withView((stage) => stage.magnify(ratio));
       draw(0, true);
     };
   }
@@ -411,7 +425,7 @@ async function start({ frames, budget }) {
     if (!canvas.getContext("webgl2", { alpha: true, antialias: true }))
       fallback();
     else {
-      const { stage } = await import("./stage.mjs");
+      const { stage } = await loadStage();
       view = stage(
         canvas,
         $("bubbles"),
@@ -445,13 +459,13 @@ async function start({ frames, budget }) {
   requestAnimationFrame(animate);
 }
 
-export async function openGuide() {
+export async function openGuide(loadStage = () => import("./stage.mjs")) {
   try {
     const response = await fetch("/story.json");
     if (!response.ok) throw new Error();
-    await start(await response.json());
+    await start(await response.json(), loadStage);
   } catch {
-    $("poc").hidden = true;
+    for (const id of ["keys", "restart", "routes", "poc"]) $(id).hidden = true;
     $("loading").hidden = false;
     $("loading").textContent =
       "No se pudo abrir la guía. Comprueba el servidor local y recarga la página.";
