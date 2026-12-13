@@ -38,9 +38,12 @@ export function group(parent, x = 0, y = 0, z = 0, angle = 0, name = "") {
   return g;
 }
 function mesh(parent, geo, color, x, y, z, w, h, d) {
-  if (!materials.has(color))
+  if (typeof color === "number" && !materials.has(color))
     materials.set(color, new T.MeshLambertMaterial({ color }));
-  const m = new T.Mesh(geo, materials.get(color));
+  const m = new T.Mesh(
+    geo,
+    materials.get(color) ?? new T.MeshLambertMaterial({ color }),
+  );
   m.position.set(x, y, z);
   m.scale.set(w, h, d);
   m.castShadow = m.receiveShadow = true;
@@ -138,7 +141,13 @@ export function batch(root) {
     }
   }
   update();
-  return { result, update };
+  function dispose() {
+    for (const { instances } of batches) {
+      instances.dispose();
+      if (instances.material !== shadowMaterial) instances.material.dispose();
+    }
+  }
+  return { result, update, dispose };
 }
 
 export function mug(parent, x, y, z, color = 0xfff1cc) {

@@ -101,7 +101,7 @@ function portrait(head, id, skin, hair) {
   return eyes;
 }
 
-export function createPerson({ id, color }) {
+export function createPerson({ id: slot, look: id = slot, color }) {
   const root = new Group();
   const body = group(root);
   const skin = complexions[id - 1];
@@ -134,7 +134,7 @@ export function createPerson({ id, color }) {
   }
   const cup = mug(body, 0, 0, 0);
 
-  function pose({ x, z, action, angle, sit, carry }, t) {
+  function pose({ x, z, y = 0, inside, action, angle, sit, carry }, t) {
     const step = t * 11.6 + id;
     const breath = Math.sin(t * 2.7 + id);
     const stride = action === "walk" ? Math.sin(step) : 0;
@@ -142,7 +142,8 @@ export function createPerson({ id, color }) {
     const talk = action === "talk";
     const drinking = action === "sip";
     const sip = drinking ? Math.max(0, Math.sin(t * 1.72 + id)) : 0;
-    root.position.set(x, 0, z);
+    root.position.set(x, y, z);
+    root.scale.setScalar(inside ? 0.0001 : 1);
     root.rotation.y = angle;
     body.position.y =
       0.075 * Math.abs(stride) -

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <title>The AI Office</title>
     <link rel="icon" href="data:," />
@@ -65,6 +65,15 @@
           <rect x="5" y="4" width="5" height="16" rx="1.6" />
           <rect x="14" y="4" width="5" height="16" rx="1.6" />
         </g>
+        <g id="i-design">
+          <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8" />
+          <circle cx="9" cy="6" r="2" />
+          <circle cx="15" cy="12" r="2" />
+          <circle cx="11" cy="18" r="2" />
+        </g>
+        <g id="i-level">
+          <path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5" />
+        </g>
         <g id="i-play" fill="currentColor"><path d="m7 4 13 8-13 8Z" /></g>
         <g id="i-next"><path d="M6 4l10 8L6 20zM19 4v16" /></g>
         <g id="i-speed"><path d="m5 6 6 6-6 6m8-12 6 6-6 6" /></g>
@@ -97,8 +106,19 @@
           </svg>
           The AI Office
         </h1>
-        <span class="live" id="live">Simulación</span>
+        <button class="live" id="live" aria-label="Actividad de la oficina">
+          Simulación
+        </button>
         <div class="actions">
+          <button
+            class="hud"
+            id="office-toggle"
+            aria-label="Configurar oficina"
+            aria-expanded="false"
+            aria-controls="office-menu"
+          >
+            <svg><use href="#i-design" /></svg><span>Oficina</span>
+          </button>
           <button
             id="team-toggle"
             class="hud"
@@ -122,6 +142,133 @@
           </button>
         </div>
       </div>
+      <button class="hud" id="floor-link" hidden>
+        <svg><use href="#i-level" /></svg><span></span>
+      </button>
+      <div class="hud" id="journey" hidden>
+        <span role="status" id="journey-label"></span
+        ><button id="skip-visit" aria-label="Terminar visita">
+          <svg><use href="#i-next" /></svg>
+        </button>
+      </div>
+      <button class="hud" id="advance" hidden></button>
+      <button class="hud" id="link-lost" hidden>
+        Sin conexión · Reconectar
+      </button>
+      <section class="hud" id="office-menu" aria-label="Oficina" hidden>
+        <div class="menu-title">
+          <strong id="office-title">Oficina principal</strong
+          ><button id="close-office" aria-label="Cerrar ajustes">
+            <svg><use href="#i-close" /></svg>
+          </button>
+        </div>
+        <div id="sections" role="group" aria-label="Ajustes de oficina">
+          <button aria-controls="design-panel" aria-pressed="true">
+            Diseño
+          </button>
+          <button aria-controls="floor-panel" aria-pressed="false">
+            Plantas
+          </button>
+          <button aria-controls="run-panel" aria-pressed="false">
+            Actividad
+          </button>
+        </div>
+        <div id="design-panel">
+          <h2>Mesas por equipo</h2>
+          <div class="paired">
+            <label
+              >Equipo Sol<select id="sun-shape" data-design="sun"></select
+            ></label>
+            <label
+              >Equipo Luna<select id="moon-shape" data-design="moon"></select
+            ></label>
+          </div>
+          <h2>Colores</h2>
+          <div id="palette">
+            <label><input type="color" data-design="wood" />Mesas</label>
+            <label
+              ><input type="color" data-design="sunChair" />Sillas Sol</label
+            >
+            <label
+              ><input type="color" data-design="moonChair" />Sillas Luna</label
+            >
+            <label><input type="color" data-design="sofa" />Sofá</label>
+            <label><input type="color" data-design="wall" />Pared Luna</label>
+          </div>
+          <h2>Decoración</h2>
+          <div class="paired choices">
+            <label><input type="checkbox" data-design="plant" />Plantas</label>
+            <label><input type="checkbox" data-design="art" />Cuadro</label>
+            <label><input type="checkbox" data-design="rug" />Alfombras</label>
+            <label
+              ><input
+                type="checkbox"
+                data-design="bookshelf"
+              />Estanterías</label
+            >
+            <label><input type="checkbox" data-design="lamp" />Lámparas</label>
+            <label><input type="checkbox" data-design="bouquet" />Flores</label>
+          </div>
+          <div class="paired footer">
+            <button id="restore">Restablecer</button
+            ><button class="primary" id="save-design">Guardar diseño</button>
+          </div>
+          <p>Los ajustes de cada planta se guardan en este navegador.</p>
+        </div>
+        <div id="floor-panel" hidden>
+          <h2>Ir a una oficina</h2>
+          <div id="floors"></div>
+          <label
+            >Conexión entre plantas<select id="connection-type">
+              <option value="both">Escalera y ascensor</option>
+              <option value="stairs">Escalera</option>
+              <option value="lift">Ascensor</option>
+            </select></label
+          >
+          <div id="create-panel">
+            <h2>Nueva suboficina</h2>
+            <div class="paired">
+              <label>Equipo Sol<select id="new-sun"></select></label
+              ><label>Equipo Luna<select id="new-moon"></select></label>
+            </div>
+            <button id="add-floor" class="primary">Crear suboficina</button>
+          </div>
+          <div id="invitation" hidden>
+            <h2>Delegación de ejemplo</h2>
+            <label>Destino del encargo<select id="destination"></select></label>
+            <button id="delegate" class="primary">Convocar al SubCEO</button>
+          </div>
+          <p id="floor-message" role="status"></p>
+        </div>
+        <div id="run-panel" hidden>
+          <h2 id="mode-name">Recorrido de ejemplo</h2>
+          <p id="mode-info"></p>
+          <button class="primary" id="local-run">
+            Probar el motor de tareas
+          </button>
+          <button id="tour">Volver al recorrido</button>
+          <button id="retry" hidden>Reconectar</button>
+          <div id="session-panel" hidden>
+            <h2>Sesión del proyecto</h2>
+            <label
+              >Proyecto<input
+                id="project-key"
+                maxlength="48"
+                autocomplete="off"
+            /></label>
+            <label
+              >Ejecución<input id="run-key" maxlength="36" autocomplete="off"
+            /></label>
+            <label
+              ><input type="checkbox" id="with-floors" />Seguir delegaciones
+              entre plantas</label
+            >
+            <button id="run-link" class="primary">Conectar actividad</button>
+          </div>
+          <p id="link-message" role="status"></p>
+        </div>
+        <p id="settings-status" role="status"></p>
+      </section>
       <section
         id="team-menu"
         class="hud"
@@ -135,6 +282,7 @@
           </button>
         </div>
         <div id="members"></div>
+        <p id="members-empty" role="status" hidden></p>
       </section>
       <section id="following" class="hud" hidden>
         <div>

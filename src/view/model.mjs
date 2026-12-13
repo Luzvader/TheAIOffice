@@ -1,6 +1,8 @@
 import { Group } from "../../node_modules/three/build/three.module.js";
 import { group, ball, box, cylinder, hoop, shadow, mug } from "./shapes.mjs";
-import { seats, dispenserX, handoffs, sample, staff } from "./day.mjs";
+import { design, layout } from "./layout.mjs";
+import { rise, stairX, liftX } from "./visit.mjs";
+import { dispenserX, handoffs, sample, staff } from "./day.mjs";
 
 const wood = 0xb36a40,
   oak = 0xe6a967,
@@ -120,6 +122,7 @@ function shelf(parent, x, z, w, angle = 0) {
 
 function lamp(parent, x, y, z, size = 1) {
   const g = group(parent, x, y, z);
+  g.name = "lamp";
   g.scale.setScalar(size);
   shadow(g, 0, 0, 1, 1);
   cylinder(g, dark, 0, 0.062, 0, 0.433, 0.11);
@@ -132,6 +135,7 @@ function lamp(parent, x, y, z, size = 1) {
 
 function rug(parent, x, z, w, d, color, border) {
   const g = group(parent, x, 0, z);
+  g.name = "rug";
   box(g, border, 0, 0.024, 0, w, 0.035, d, 1);
   box(g, color, 0, 0.044, 0, w - 0.166, 0.015, d - 0.166, 1);
   for (const s of sides) {
@@ -224,6 +228,7 @@ function windowBay(parent, x, z, width, angle = 0) {
 
 function artwork(parent, x, y, z, w, angle = 0) {
   const g = group(parent, x, y, z, angle);
+  g.name = "art";
   g.scale.setScalar(w / 2);
   box(g, dark, 0, 0, 0, 2, 1.395, 0.102, 1);
   box(g, ivory, 0, 0, 0.061, 1.877, 1.274, 0.025);
@@ -321,7 +326,7 @@ function emblem(parent, index, x) {
   }
 }
 
-function walls(world) {
+function walls(world, style) {
   box(world, dark, 0, -0.424, 0, 23.18, 0.613, 13.33, 3);
   box(world, wood, 0, -0.247, 0, 23.34, 0.426, 13.47, 3);
   box(world, oak, 0, -0.083, 0, 23.42, 0.141, 13.524, 3);
@@ -378,7 +383,7 @@ function walls(world) {
     const x = (i - 1) * 7.6;
     box(
       world,
-      [0xe49d73, 0xffdfaa, 0x95bfb5][i],
+      [0xe49d73, 0xffdfaa, style.wall][i],
       x,
       1.78,
       -6.43,
@@ -525,76 +530,50 @@ function notes(g, x, y, z, color) {
   box(pad, ivory, 0, 0.099, -0.121, 0.262, 0.011, 0.078);
 }
 
-function stations(world) {
-  for (const [id, [x, z]] of seats) {
-    const g = group(world, x - 0.964, 0, z + 0.182, 1.434);
-    shadow(g, 0, 0, 3.892, 2.573);
-    for (const s of sides)
-      for (const d of sides)
-        box(
-          g,
-          dark,
-          s * 1.028,
-          0.418,
-          d * 0.482,
-          0.098,
-          0.829,
-          0.127,
-          1,
-        ).rotation.z = s * 0.055;
-    box(g, oak, 0, 0.829, 0, 2.431, 0.142, 1.277, 1);
-    box(g, wood, 0, 0.724, 0, 2.341, 0.081, 1.151, 1);
-    box(g, ivory, -0.796, 0.413, 0.023, 0.553, 0.684, 1.074, 1);
-    for (let i = 0; i < 3; i++) {
+function stations(world, style) {
+  const { tables, seats } = layout(style);
+  for (const { x, z, w, d, team, shape, leader } of tables) {
+    const g = group(world, x, 0, z, 0, team);
+    const top = shape === "circle" ? cylinder : box;
+    shadow(g, 0, 0, w + 1.6, d + 1.4);
+    top(g, wood, 0, 0.733, 0, w - 0.1, 0.09, d - 0.1);
+    top(g, style.wood, 0, 0.83, 0, w, 0.144, d).name = team + "-top";
+    for (const a of sides)
+      for (const b of sides) {
+        const inset = shape === "circle" ? 0.28 : 0.39;
+        box(g, dark, w * a * inset, 0.37, d * b * inset, 0.14, 0.74, 0.14, 1);
+      }
+    for (const id of [leader, leader + 1, leader + 2]) {
+      const [sx, sz, angle] = seats.get(id);
+      const seat = group(world, sx, 0, sz, angle + pi);
+      chair(world, sx, sz, angle, style[team + "Chair"]);
       box(
-        g,
-        0xffe6bd,
-        -0.796,
-        0.221 + i * 0.203,
-        0.568,
-        0.517,
-        0.181,
-        0.045,
+        seat,
+        [0x548776, 0x628499, 0xc96a4a][id % 3],
+        0,
+        0.913,
+        -0.946,
+        1.42,
+        0.02,
+        0.854,
         1,
       );
-      box(g, dark, -0.796, 0.267 + i * 0.203, 0.598, 0.132, 0.032, 0.017);
+      screen(seat, 0, 0.93, -1.17, 0, id);
+      mug(seat, -0.83, 0.907, -0.87, books[id % 7]);
     }
-    const padColor = [0x67988b, 0x628499, 0xc96a4a][id % 3];
-    box(g, padColor, 0, 0.913, 0.089, 1.498, 0.021, 0.915, 1);
-    screen(g, 0.025, 0.933, -0.143, -0.193, id);
-    chair(world, x, z, -1.16, id < 5 ? 0x47786c : 0x526886);
-    mug(g, -0.856, 0.9, 0.279, books[id % 7]);
-    if (id % 2) plant(g, -0.95, 0.91, -0.298, 0.408, ivory);
-    else {
-      cylinder(g, blue, -0.912, 1.073, -0.273, 0.241, 0.321);
-      for (let i = 0; i < 4; i++)
-        cylinder(
-          g,
-          books[i],
-          -0.947 + i * 0.042,
-          1.276,
-          -0.263,
-          0.043,
-          0.346,
-        ).rotation.z = 0.22 - i * 0.15;
+    plant(g, -0.293, 0.905, 0.57, 0.53, ivory);
+    notes(g, 0.32, 0.903, 0.875, blue);
+    lamp(g, 0.11, 0.903, 0.295, 0.52);
+    if (style.bouquet) {
+      const vase = group(g, -0.25, 0.913, 1.05, 0, "bouquet");
+      cylinder(vase, blue, 0, 0.14, 0, 0.26, 0.29, 0.26, true);
+      for (let i = 0; i < 5; i++) {
+        const stem = group(vase, 0, 0.17, 0, i * 1.257);
+        cylinder(stem, 0x467543, 0.075, 0.22, 0, 0.024, 0.48).rotation.z =
+          -0.31;
+        ball(stem, i % 2 ? gold : 0xec7259, 0.15, 0.46, 0, 0.166);
+      }
     }
-    notes(g, 0.885, 0.905, 0.195, books[(id + 1) % 7]);
-    const light = group(g, 0.929, 0.911, -0.351);
-    cylinder(light, iron, 0, 0.023, 0, 0.277, 0.057);
-    cylinder(light, iron, 0, 0.312, 0, 0.037, 0.58);
-    cylinder(light, iron, -0.101, 0.656, 0, 0.038, 0.303).rotation.z = 0.851;
-    cylinder(
-      light,
-      padColor,
-      -0.226,
-      0.748,
-      0,
-      0.321,
-      0.216,
-      0.321,
-      true,
-    ).rotation.z = pi - 0.676;
-    ball(light, cream, -0.277, 0.662, 0, 0.171);
   }
   plant(world, -10.751, 0, 5.864, 1.157, orange);
   cabinet(world, -10.73, 3.643, 1.159, pi / 2);
@@ -704,17 +683,17 @@ function boardrooms(world) {
   }
 }
 
-function cafe(world) {
+function cafe(world, style) {
   rug(world, 7.854, 4.106, 6.195, 4.413, 0xe69768, 0xffd697);
   const couch = group(world, 6.074, 0, 2.25, 0, "sofa");
   shadow(couch, 0, 0, 4.301, 2.381, 0.067);
   box(couch, 0xa44b34, 0, 0.29, 0, 3.141, 0.387, 1.294, 2);
-  box(couch, 0xd76648, 0, 0.79, -0.528, 3.267, 1.142, 0.399, 2);
+  box(couch, style.sofa, 0, 0.79, -0.528, 3.267, 1.142, 0.399, 2);
   for (let i = -1; i <= 1; i++) {
-    box(couch, 0xef875e, i * 0.913, 0.488, 0.118, 0.913, 0.234, 0.964, 2);
+    box(couch, style.sofa, i * 0.913, 0.488, 0.118, 0.913, 0.234, 0.964, 2);
     box(
       couch,
-      0xe97c57,
+      style.sofa,
       i * 0.925,
       0.956,
       -0.324,
@@ -725,7 +704,7 @@ function cafe(world) {
     ).rotation.x = -0.142;
   }
   for (const s of sides) {
-    box(couch, 0xd76648, s * 1.495, 0.63, 0.043, 0.346, 0.701, 1.286, 2);
+    box(couch, style.sofa, s * 1.495, 0.63, 0.043, 0.346, 0.701, 1.286, 2);
     const pillow = box(
       couch,
       s > 0 ? gold : ivory,
@@ -776,8 +755,8 @@ function cafe(world) {
 
 // An illustrated job slip passes across the table during a briefing.
 function assignment(parent, { from, to, at }) {
-  const sender = sample(staff[from - 1], at);
-  const recipient = sample(staff[to - 1], at);
+  const start = sample(staff[from - 1], at);
+  const end = to === 9 ? start : sample(staff[to - 1], at);
   const card = group(parent, 0, 0, 0, 0, "task-" + to);
   box(card, staff[from - 1].color, 0, 0, 0, 0.512, 0.614, 0.069, 1);
   box(card, ivory, 0, -0.013, 0.044, 0.427, 0.515, 0.021);
@@ -786,8 +765,13 @@ function assignment(parent, { from, to, at }) {
     box(card, wood, 0.052, 0.082 - i * 0.11, 0.068, 0.207, 0.037, 0.018);
     box(card, 0x458363, -0.111, 0.082 - i * 0.11, 0.068, 0.066, 0.059, 0.018);
   }
-  return (time) => {
-    const progress = Math.min(1, Math.max(0, (time - at) / 1.4));
+  return (time, cards) => {
+    const active = cards?.find((c) => c.to === to);
+    const sender = active?.sender ?? start,
+      recipient = active?.recipient ?? end;
+    const progress = cards
+      ? (active?.progress ?? 0)
+      : Math.min(1, Math.max(0, (time - at) / 1.4));
     const arc = Math.sin(progress * pi);
     const k = 0.168 + 0.664 * progress;
     card.position.set(
@@ -800,14 +784,120 @@ function assignment(parent, { from, to, at }) {
   };
 }
 
-export function buildOffice() {
+function connection(world, motion, mode, upper) {
+  const right = mode === "both" ? 17.43 : 15.05;
+  const width = right - 11.5;
+  const center = 11.5 + width / 2;
+  box(world, wood, center, -0.36, -0.23, width, 0.63, 2.1, 3);
+  box(world, oak, center, -0.057, -0.23, width, 0.104, 2.1);
+  if (mode !== "lift") {
+    const stairs = group(world, stairX, upper ? -rise : 0, 0, 0, "stairs");
+    const steps = 14;
+    for (let i = 1; i <= steps; i++) {
+      const y = (i * rise) / steps;
+      const z = -0.42 - ((i - 0.5) * 3.68) / steps;
+      box(stairs, wood, 0, y - 0.139, z, 1.71, 0.23, 0.27);
+      box(stairs, oak, 0, y - 0.038, z, 1.82, 0.076, 0.29, 1);
+      if (i % 2 === 0)
+        for (const side of sides)
+          cylinder(stairs, dark, side * 0.857, y + 0.374, z, 0.066, 0.855);
+    }
+    for (const side of sides) {
+      box(
+        stairs,
+        dark,
+        side * 0.857,
+        rise / 2 + 0.92,
+        -2.26,
+        0.11,
+        0.12,
+        4.6,
+        1,
+      ).rotation.x = Math.atan(rise / 3.68);
+      box(
+        stairs,
+        dark,
+        side * 0.75,
+        rise / 2 - 0.23,
+        -2.26,
+        0.137,
+        0.2,
+        4.72,
+        1,
+      ).rotation.x = Math.atan(rise / 3.68);
+    }
+    box(stairs, wood, -0.6, rise - 0.11, -4.76, 3.2, 0.22, 1.33);
+    box(stairs, dark, -0.6, rise + 0.41, -5.37, 3.21, 0.83, 0.116);
+    if (upper) {
+      box(world, oak, 12.12, -0.1, -2.7, 1.32, 0.2, 3.06);
+      box(world, dark, 11.56, 0.36, -3.18, 0.084, 0.72, 4.26);
+    } else
+      for (const side of sides)
+        box(
+          stairs,
+          wood,
+          side * 0.73,
+          rise / 2 - 0.11,
+          -4.81,
+          0.16,
+          rise,
+          0.16,
+        );
+  }
+  if (mode === "stairs") return () => {};
+  const x = liftX(mode);
+  const lift = group(world, x, 0, -1.46, 0, "lift");
+  box(lift, wood, 0, -0.3, -1.29, 2.79, 0.61, 2.77);
+  box(lift, iron, 0, 1.558, -2.22, 2.79, 3.16, 0.22);
+  box(lift, 0x4c8276, 0, 1.6, -2.08, 2.48, 2.88, 0.18);
+  box(lift, wood, 0, 3.17, -1, 2.88, 0.2, 2.62, 1);
+  box(lift, ivory, 0, 2.9, 0, 2.79, 0.48, 0.32, 1);
+  box(lift, iron, 0, 2.91, 0.191, 0.97, 0.308, 0.04, 1);
+  const doors = sides.map((s) => {
+    box(lift, ivory, 1.17 * s, 1.37, -0.98, 0.49, 2.74, 2.33);
+    box(lift, wood, 1.17 * s, 1.36, 0.174, 0.47, 2.72, 0.13);
+    box(
+      lift,
+      s === 1 ? gold : ivory,
+      s * 0.128,
+      2.91,
+      0.228,
+      0.255,
+      0.073,
+      0.052,
+    ).rotation.z = s * 0.62;
+    const panel = group(motion, x + s * 0.47, 0, -1.46);
+    box(panel, 0x6a9490, 0, 1.33, 0, 0.928, 2.66, 0.111, 1);
+    box(panel, 0x91bbb0, 0, 1.62, 0.052, 0.824, 1.876, 0.04, 1);
+    box(panel, gold, -s * 0.386, 1.392, 0.083, 0.05, 2.433, 0.034);
+    return panel;
+  });
+  box(lift, iron, 1.165, 1.28, 0.262, 0.256, 0.532, 0.083, 1);
+  for (const s of sides)
+    ball(lift, s > 0 ? gold : ivory, 1.165, 1.28 + s * 0.114, 0.308, 0.107);
+  return (open) =>
+    doors.forEach(
+      (door, i) => (door.position.x = x + sides[i] * (0.47 + 0.93 * open)),
+    );
+}
+
+export function buildOffice(style = design(), mode = null, upper = false) {
   const world = new Group();
-  walls(world);
+  walls(world, style);
   boardrooms(world);
-  stations(world);
-  cafe(world);
+  stations(world, style);
+  cafe(world, style);
+  const hidden = [];
+  world.traverse((node) => {
+    if (Object.hasOwn(style, node.name) && style[node.name] === false)
+      hidden.push(node);
+  });
+  for (const node of hidden) node.removeFromParent();
   const motion = new Group();
-  const transfers = handoffs.map((task) => assignment(motion, task));
+  const slide = mode ? connection(world, motion, mode, upper) : () => {};
+  const transfers = [...handoffs, { from: 1, to: 9, at: 0 }].map((task) =>
+    assignment(motion, task),
+  );
   const steam = Array.from({ length: 5 }, () =>
     ball(motion, ivory, 0, 0, 0, 0.01),
   );
@@ -829,8 +919,10 @@ export function buildOffice() {
   box(minute, dark, 0, 0.154, 0, 0.04, 0.329, 0.031);
   box(clock, dark, 0.094, 0.046, 0.139, 0.244, 0.06, 0.029).rotation.z = 0.489;
 
-  function animate(t, brewing) {
-    for (const transfer of transfers) transfer(t);
+  function animate(t, brewing, cards, doors = 0) {
+    slide(doors);
+    for (const [i, transfer] of transfers.entries())
+      transfer(t, i === handoffs.length ? (cards ?? []) : cards);
     minute.rotation.z = -t * 0.111;
     serving.scale.setScalar(brewing ? 1 : 0.001);
     stream.scale.y = brewing ? 0.14 : 0.001;
