@@ -1,4 +1,5 @@
 import https from "node:https";
+import { once } from "node:events";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -261,11 +262,72 @@ test("plantilla concurrente conserva al ganador de la última plaza y rechaza el
   ]);
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   const winner = results[0].status === "fulfilled" ? "Web" : "QA";
-  await assert.rejects(assign(second, ["Base"]));
+  assert.equal(
+    results.find((r) => r.status === "rejected").reason.message,
+    "CONFLICT",
+  );
+  await assert.rejects(assign(second, ["Base"]), { message: "CONFLICT" });
   assert.deepEqual(roster((await board()).floors[0]), {
     agentLimit: 10,
     agentTeams: ["Base", winner],
   });
+});
+
+test("plantilla obsoleta no revela un conflicto tras perder el rol de gestor", async (t) => {
+  const { provider, manager } = await setup(t);
+  await manager(staffing(0, 12, ["Web"]));
+  let calls = 0;
+  provider.resolveRole = async () => (++calls === 1 ? "manager" : "member");
+  await deny(manager(staffing(0, 12, [])));
+});
+
+test("plantilla por HTTPS distingue un prefijo obsoleto de acceso o datos inválidos", async (t) => {
+  const { startDemo } = await import("../examples/floors.mjs");
+  const demo = await startDemo(cluster.database(t));
+  t.after(demo.close);
+  async function post(path, body, session) {
+    const req = https.request(demo.origin + path, {
+      method: "POST",
+      ca: demo.cert,
+      agent: false,
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        origin: demo.origin,
+        "content-type": "application/json",
+        "x-office-csrf": session?.csrf ?? "login",
+        ...(session && { cookie: session.cookie }),
+      },
+    });
+    const response = once(req, "response");
+    req.end(JSON.stringify(body));
+    const [res] = await response;
+    let text = "";
+    for await (const chunk of res) text += chunk;
+    assert.equal(res.headers["cache-control"], "no-store");
+    if (res.statusCode !== 200) assert.equal(text, "");
+    return { status: res.statusCode, headers: res.headers, text };
+  }
+
+  async function login(code) {
+    const res = await post("/login", { code });
+    assert.equal(res.status, 200);
+    const cookie = res.headers["set-cookie"][0].split(";")[0];
+    const session = { cookie, csrf: JSON.parse(res.text).csrf };
+    return async (cmd) =>
+      (await post("/projects/portal/floors", cmd, session)).status;
+  }
+
+  const manager = await login("ines");
+  const member = await login("leo");
+  assert.equal(await manager(staffing(1, 12, ["Web", "QA"])), 200);
+  const stale = staffing(1, 12, ["Web"]);
+  assert.equal(await member(stale), 403);
+  assert.equal(await manager({ ...stale, extra: true }), 403);
+  assert.equal(await manager(staffing(1, 12, ["\n"])), 403);
+  assert.equal(await manager(staffing(1, 8, ["Web"])), 403);
+  assert.equal(await manager(stale), 409);
+  assert.equal(await manager(staffing(1, 12, ["QA", "Web"])), 409);
+  assert.equal(await manager(staffing(1, 12, ["web", "qa", "Soporte"])), 200);
 });
 
 test("CEO routes matching tasks, TODOs and instructions without touching work in progress", async (t) => {
