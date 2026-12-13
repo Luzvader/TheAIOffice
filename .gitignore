@@ -33,6 +33,9 @@
 !/tests/identity.test.mjs
 !/tests/floor-plan.test.mjs
 !/tests/product.test.mjs
+!/src/floor-plan.ts
+!/src/product.ts
+!/src/team.ts
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
 !/tests/publication.test.mjs

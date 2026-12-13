@@ -1,7 +1,7 @@
-import type { Pool, PoolClient } from "pg";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { accessId, createIdentity, type AccessConfig } from "./access.ts";
-import { transaction } from "./migrations.ts";
+import { transaction, type Database } from "./migrations.ts";
 
 export { migrateQueue } from "./queue-schema.ts";
 
@@ -104,7 +104,7 @@ async function adjust(db: PoolClient, scope: Scope, delta: number) {
   }
 }
 
-export function createQueue(pool: Pool, config: Config) {
+export function createQueue(pool: Database, config: Config) {
   const identify = createIdentity(config);
   const { workspaceId, tokensFor } = config;
 
