@@ -86,10 +86,12 @@ const taskSchema = z.strictObject({
   limit: tokens,
 });
 
-const planSchema = z.strictObject({
+// Comprobar el ámbito y la longitud antes de recorrer los encargos.
+const planHeader = z.strictObject({
   ...scope,
-  tasks: z.array(taskSchema).min(1),
+  tasks: z.custom<unknown[]>(Array.isArray),
 });
+const planTasks = z.array(taskSchema).min(1);
 
 type Role = z.infer<typeof taskRole>;
 export type Task = Omit<z.infer<typeof taskSchema>, "role"> & { role: Role };
@@ -126,7 +128,7 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   const config = policySchema.safeParse(policy);
   if (!config.success) throw new Error("INVALID_POLICY");
   const project = config.data;
-  const parsed = planSchema.safeParse(proposal);
+  const parsed = planHeader.safeParse(proposal);
   if (!parsed.success) throw new Error("INVALID_PLAN");
   const plan = parsed.data;
   const inventory = project.staffing?.inventory;
@@ -140,6 +142,16 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   )
     throw new Error("FORBIDDEN");
   if (plan.tasks.length > project.agentLimit) throw new Error("AGENT_LIMIT");
+  const checked = planTasks.safeParse(plan.tasks);
+  if (!checked.success) throw new Error("INVALID_PLAN");
+  const tasks = checked.data;
+
+  // Si el plan llena la oficina, solo cabe reutilizar lo ya instalado.
+  const atLimit =
+    tasks.length === project.agentLimit
+      ? planHiring(tasks, project.staffing)
+      : undefined;
+  if (atLimit?.hires.length) throw new Error("AGENT_LIMIT");
 
   // Validar también la ruta antes de descontar saldo en las ampliaciones.
   const allocations = new Map<string, Allocation>();
@@ -174,7 +186,7 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
     allocations.set(task.id, { task, available: task.limit - task.tokens });
     return { ...task, model };
   };
-  const planned = plan.tasks.map(allocate);
+  const planned = tasks.map(allocate);
   function reserveHiring(count: number) {
     if (!count) return;
     // Cada lote añade un puesto de RRHH. Los recursos se asignan a puestos existentes.
@@ -188,7 +200,7 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
       ),
     );
   }
-  const { resources, hires } = planHiring(plan.tasks, project.staffing);
+  const { resources, hires } = atLimit ?? planHiring(tasks, project.staffing);
   const hr = reserveHiring(hires.length);
   if (hr) planned.splice(1, 0, hr);
   const assignments = planned.map((task) => ({
