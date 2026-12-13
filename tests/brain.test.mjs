@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createBrain } from "../src/view/brain.mjs";
 
 const phrase = () => crypto.randomUUID();
 const failure = (message) => ({ message });
@@ -20,15 +21,13 @@ function memory() {
 }
 
 async function setup(store = memory()) {
-  const { createBrain } = await import("../src/view/brain.mjs");
   const brain = createBrain(store);
   const password = phrase();
   const book = await brain.create("uno", password);
-  return { createBrain, store, brain, password, book };
+  return { store, brain, password, book };
 }
 
 test("el módulo se importa sin DOM y no sustituye un almacén inaccesible por memoria volátil", async () => {
-  const { createBrain } = await import("../src/view/brain.mjs");
   await assert.rejects(createBrain().exists("uno"), failure("STORAGE"));
   const broken = createBrain({
     async read() {
@@ -145,7 +144,7 @@ test("rechaza casos, textos y filtros inválidos, limita el total y permite edit
 });
 
 test("un respaldo autenticado solo se restaura con la frase y el nombre originales en un destino libre", async () => {
-  const { createBrain, store, book, password } = await setup();
+  const { store, book, password } = await setup();
   const before = JSON.parse(await book.backup());
   const note = await book.save("finance", phrase());
   const copy = await book.backup();
@@ -184,7 +183,7 @@ test("un respaldo autenticado solo se restaura con la frase y el nombre original
 });
 
 test("rechaza copias alteradas, ambiguas y sobredimensionadas sin persistirlas", async () => {
-  const { createBrain, book, password } = await setup();
+  const { book, password } = await setup();
   const fresh = createBrain(memory());
   const copy = await book.backup();
   const data = JSON.parse(copy);
@@ -294,4 +293,104 @@ test("un error de almacenamiento no publica cambios en la sesión ni expone deta
   await assert.rejects(book.save("web", phrase()), failure("STORAGE"));
   assert.deepEqual(await book.list("web"), []);
   assert.equal(await book.backup(), copy);
+});
+
+test("mide los límites en puntos de código y descarta pares UTF-16 incompletos", async () => {
+  const { brain, book } = await setup();
+  await assert.rejects(
+    brain.create("corto", "🌿".repeat(6)),
+    failure("INVALID"),
+  );
+  const value = "🌿".repeat(256);
+  const created = await brain.create("largo", value);
+  created.lock();
+  (await brain.unlock("largo", value)).lock();
+  const text = "🌿".repeat(6000);
+  const note = await book.save("dev", text);
+  assert.deepEqual(await book.list("dev", text), [note]);
+  await assert.rejects(book.save("dev", text + "a"), failure("INVALID"));
+  await assert.rejects(book.list("dev", "\udfff"), failure("INVALID"));
+});
+
+test("valida tipos antes de procesar campos arbitrariamente anidados de una copia", async () => {
+  const { book, password } = await setup();
+  const data = JSON.parse(await book.backup());
+  const nested = "[".repeat(20000) + "0" + "]".repeat(20000);
+  const bad = JSON.stringify({ ...data, iv: null }).replace(
+    '"iv":null',
+    '"iv":' + nested,
+  );
+  const target = createBrain(memory());
+  await assert.rejects(
+    target.restore("uno", password, bad),
+    failure("INVALID"),
+  );
+  assert.equal(await target.exists("uno"), false);
+});
+
+test("comprueba parámetros y contenido de una copia v1 aunque la autenticación sea correcta", async () => {
+  const { book, password } = await setup();
+  const sample = await book.save("dev", "cuaderno de prueba");
+  const data = JSON.parse(await book.backup());
+  const bytes = new TextEncoder();
+  const material = await crypto.subtle.importKey(
+    "raw",
+    bytes.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      salt: Buffer.from(data.salt, "base64"),
+      iterations: 600000,
+      hash: "SHA-256",
+    },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const params = {
+    name: "AES-GCM",
+    iv: Buffer.from(data.iv, "base64"),
+    additionalData: bytes.encode(
+      JSON.stringify(["office-book", 1, data.owner, data.salt]),
+    ),
+  };
+  const plain = await crypto.subtle.decrypt(
+    params,
+    key,
+    Buffer.from(data.ciphertext, "base64"),
+  );
+  const note = { caseId: "dev", ...sample };
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(plain)), [note]);
+  const fresh = createBrain(memory());
+  for (const payload of [
+    "{",
+    "null",
+    JSON.stringify([note, note]),
+    JSON.stringify([{ ...note, caseId: "otro" }]),
+    JSON.stringify([{ ...note, updatedAt: -1 }]),
+    JSON.stringify([{ ...note, text: " " }]),
+    JSON.stringify([{ ...note, extra: 1 }]),
+  ]) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipher = await crypto.subtle.encrypt(
+      { ...params, iv },
+      key,
+      bytes.encode(payload),
+    );
+    const invalid = JSON.stringify({
+      ...data,
+      iv: Buffer.from(iv).toString("base64"),
+      ciphertext: Buffer.from(cipher).toString("base64"),
+    });
+    await assert.rejects(
+      fresh.restore("uno", password, invalid),
+      failure("INVALID"),
+    );
+  }
+  assert.equal(await fresh.exists("uno"), false);
 });
