@@ -78,6 +78,9 @@ const command = z.union([
     floor,
     agentLimit,
     agentTeams,
+    expected: z
+      .strictObject({ agentLimit: z.int(), agents: z.int() })
+      .optional(),
   }),
   providerCommand,
   changeCommand,
@@ -348,6 +351,13 @@ async function projectFloors(
         capacity(baseStaff, action);
         return "CONFLICT" as const;
       }
+      const { expected } = action;
+      if (
+        expected &&
+        (expected.agentLimit !== level.agentLimit ||
+          expected.agents !== baseStaff + level.agentTeams.length)
+      )
+        return "CONFLICT" as const;
       const updated = await db.query(
         `UPDATE office.floors SET agent_limit=$4, agent_teams=$5
          WHERE ${project} AND floor=$3 AND (expires_at IS NULL OR expires_at>clock_timestamp())`,
