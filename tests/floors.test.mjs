@@ -324,3 +324,23 @@ test("the local building serves its board and never exposes files outside the de
   assert.equal((await get("/package.json")).status, 403);
   assert.equal((await get("/projects/portal/floors")).status, 403);
 });
+test("a manager downgrade during a request rolls back the new floor", async (t) => {
+  const { provider, manager, board } = await setup(t);
+  const original = provider.resolveRole;
+  let calls = 0;
+  provider.resolveRole = async () => (++calls === 1 ? "manager" : "member");
+  await deny(manager(open("Unexpected")));
+  provider.resolveRole = original;
+  assert.equal((await board()).floors.length, 1);
+});
+
+test("permissions start with the people already assigned to this floor", async () => {
+  const { membersFor } = await import("../src/view/floors.mjs");
+  const board = {
+    members: ["eva", "leo"],
+    grants: [{ floor: 1, member: "leo", rights: [] }],
+  };
+  assert.deepEqual(membersFor(board, 1), ["leo", "eva"]);
+  assert.deepEqual(membersFor(board, 0), ["eva", "leo"]);
+  assert.deepEqual(board.members, ["eva", "leo"]);
+});
