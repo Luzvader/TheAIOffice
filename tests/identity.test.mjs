@@ -521,6 +521,24 @@ test("HTTPS filters floors, rejects forged commands and shares only the approved
   const path = "/projects/portal/floors";
   const send = (status, who, data) => call(status, path, who, data);
   const everyone = await send(200, b);
+  assert.equal(everyone.headers["x-office-csrf"], b.csrf);
+  const updated = await login(alice);
+  const page = await send(200, updated);
+  assert.equal(page.headers["x-office-csrf"], updated.csrf);
+  assert.notEqual(
+    page.headers["x-office-csrf"],
+    everyone.headers["x-office-csrf"],
+  );
+  assert.equal(
+    (
+      await send(
+        403,
+        { ...updated, csrf: b.csrf },
+        { action: "open", name: "Stale" },
+      )
+    ).headers["x-office-csrf"],
+    undefined,
+  );
   assert.deepEqual(
     everyone.body.floors.map((f) => f.number),
     [0],
