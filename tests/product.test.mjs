@@ -9,6 +9,10 @@ import { createPostgresOffice, migrate } from "../src/postgres.ts";
 import { createQueue } from "../src/queue.ts";
 import { revokeSessions } from "../src/identity.ts";
 
+import { createTaskRun } from "../src/tasks.ts";
+import policy from "../examples/project.json" with { type: "json" };
+import proposal from "../examples/plan.json" with { type: "json" };
+
 let cluster, pem;
 before(() => {
   pem = execFileSync("openssl", [
@@ -444,4 +448,110 @@ test("una referencia a la transacción caduca al devolver la conexión", async (
     transaction(context, async () => {}),
     /TRANSACTION_REQUIRED/,
   );
+});
+
+test("encargo junto a un trabajo anterior aún en espera", async (t) => {
+  const { call, owner, draft, queue, repo } = await setup(t);
+  const scope = { workspaceId: "norte", projectId: "portal" };
+  const actor = await repo.requireProject("alma", "portal");
+  const task = createTaskRun({
+    policy: { ...policy, ...scope, members: ["alma", "teo"] },
+    proposal: { ...proposal, ...scope },
+    sessionId: "alma",
+    resolveSession: () => actor,
+  });
+  const action = (act, n) =>
+    task.dispatch("alma", {
+      schemaVersion: 1,
+      commandId: act,
+      taskId: "plan",
+      action: act,
+      expectedVersion: n,
+    });
+  action("plan", 1);
+  const [{ correlationId, taskId, version }] = action("queue", 2);
+  await repo.appendEvents("alma", "portal", task.history("alma"));
+  await queue.enqueue("alma", "portal", {
+    correlationId,
+    taskId,
+    version,
+    attemptId: "anterior",
+  });
+  const { previewId } = await draft();
+  assert.equal(await queue.balance("alma", "portal"), 90);
+  const report = await call(owner, tasks, { previewId, approved: true });
+  assert.equal(report.state, "review");
+  assert.equal(
+    (await queue.list("alma", "portal")).find((a) => a.attemptId === "anterior")
+      .state,
+    "pending",
+  );
+});
+
+test("el cambio de rol durante una espera impide que un antiguo manager modifique la oficina", async (t) => {
+  const { call, owner, reader, pool, roles } = await setup(t);
+  const original = await call(reader, office);
+  const blocker = await pool.connect();
+  let pending;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("SELECT * FROM office.project_offices FOR UPDATE");
+    pending = call(owner, office, { name: "Nueva oficina" }, 403);
+    for (let i = 0; ; i++) {
+      const rows = await pool.query(
+        "SELECT pid FROM pg_stat_activity WHERE wait_event_type='Lock' AND datname=current_database() AND query like '%office.project_offices%'",
+      );
+      if (rows.rowCount) break;
+      assert(i < 200);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    roles.set("alma", "member");
+    await call(owner, office, { name: "Otra oficina" }, 403);
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+  await pending;
+  assert.deepEqual(await call(reader, office), original);
+});
+
+test("cambiar el tema conserva la personalización del equipo y de la oficina", async (t) => {
+  const { call, owner, reader } = await setup(t);
+  await call(owner, office, {
+    name: "Estudio",
+    agents: [{ desk: 3, name: "María" }],
+  });
+  await call(owner, office, { theme: "iris" });
+  const result = await call(reader, office);
+  assert.equal(result.name, "Estudio");
+  assert.equal(result.agents[2].name, "María");
+  const changed = await call(owner, office, {
+    agents: [
+      { desk: 3, look: 1 },
+      { desk: 1, name: "Lucía" },
+    ],
+  });
+  assert.equal(changed.agents[2].name, "María");
+  assert.equal(changed.agents[2].look, 1);
+  assert.equal(changed.theme, "iris");
+  assert.deepEqual(await call(owner, office, {}), changed);
+  const original = await call(owner, office, { reset: true });
+  assert.equal(original.name, "Oficina portal");
+  assert.equal(original.id, changed.id);
+  assert.deepEqual(original.rooms, changed.rooms);
+});
+
+test("la versión compartida mantiene coherencia si cambia el resumen de la base al restaurar", async (t) => {
+  const { call, owner, reader, draft, pool } = await setup(t);
+  const { previewId } = await draft();
+  const report = await call(owner, tasks, { previewId, approved: true });
+  const task = tasks + "/" + report.correlationId;
+  await call(reader, task + "/object", { version: 1 });
+  await call(owner, task + "/correct", { version: 2 });
+  await pool.query(
+    "UPDATE office.briefs SET summary='Otro encargo' WHERE preview_id=$1",
+    [previewId],
+  );
+  await call(reader, task + "/accept", { version: 3 }, 403);
+  assert.equal((await call(owner, task)).state, "review");
 });
