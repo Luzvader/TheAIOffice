@@ -143,11 +143,11 @@ Detén el proceso web con Ctrl+C o SIGTERM. Mantén PostgreSQL activo mientras h
 ```sh
 export OFFICE_BACKUP_KEY="$(mktemp -d "$HOME/office-key.XXXXXXXX")/archive.key"
 openssl rand -out "$OFFICE_BACKUP_KEY" 32
-node examples/host.mjs backup "$TRIAL/office.enc"
-createdb -U cluster_owner -O office_app office_restored
-PGDATABASE=office_restored node examples/host.mjs restore "$TRIAL/office.enc"
-export PGDATABASE=office_restored
-node examples/host.mjs code ines "$TRIAL/ines-restored.code"
+node examples/host.mjs backup "$TRIAL/office.enc" &&
+createdb -U cluster_owner -O office_app office_restored &&
+PGDATABASE=office_restored node examples/host.mjs restore "$TRIAL/office.enc" &&
+export PGDATABASE=office_restored &&
+node examples/host.mjs code ines "$TRIAL/ines-restored.code" &&
 node examples/host.mjs serve
 ```
 
