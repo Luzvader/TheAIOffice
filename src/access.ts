@@ -8,7 +8,7 @@ const principal = z.object({
   role: z.enum(["admin", "manager", "member"]),
 });
 
-type AccessConfig = {
+export type AccessConfig = {
   workspaceId: string;
   resolveSession: (sessionId: string) => unknown;
   isActiveUser: (workspaceId: string, userId: string) => boolean;
@@ -24,16 +24,16 @@ function sessionHash(sessionId: string) {
   return createHash("sha256").update(sessionId).digest("hex");
 }
 
+export { id as accessId };
+
 // Una instancia por instalación. Ambos adaptadores pertenecen al servidor.
 // Las decisiones son para la operación actual y deben repetirse en cada solicitud.
-export function createAccess({
+export function createIdentity({
   workspaceId,
   resolveSession,
   isActiveUser,
 }: AccessConfig) {
-  const projects = new Map<string, Project>();
-
-  function identify(sessionId: string) {
+  return function identify(sessionId: string) {
     if (typeof sessionId !== "string" || !sessionId.trim())
       throw new Error("DENIED");
     const result = principal.safeParse(resolveSession(sessionId));
@@ -44,7 +44,13 @@ export function createAccess({
     )
       throw new Error("DENIED");
     return result.data;
-  }
+  };
+}
+
+export function createAccess(config: AccessConfig) {
+  const { workspaceId, isActiveUser } = config;
+  const identify = createIdentity(config);
+  const projects = new Map<string, Project>();
 
   function requireAdmin(sessionId: string) {
     const actor = identify(sessionId);

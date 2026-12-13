@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     name: QA (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # PostgreSQL 16
     timeout-minutes: 10
     strategy:
       fail-fast: false

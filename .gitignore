@@ -35,6 +35,11 @@
 !/src/tasks.ts
 !/tests/tasks.test.mjs
 
+!/src/postgres.ts
+!/src/migrations.ts
+!/tests/postgres-cluster.mjs
+!/tests/postgres.test.mjs
+
 # Mantener privados incluso al ampliar carpetas permitidas.
 .env*
 *.key

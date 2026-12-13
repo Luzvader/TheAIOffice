@@ -1,0 +1,257 @@
+import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
+import { accessId, createIdentity, type AccessConfig } from "./access.ts";
+import { taskCommand, type TaskEvent } from "./tasks.ts";
+import { transaction } from "./migrations.ts";
+
+export { migrate } from "./migrations.ts";
+
+const ref = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const correlation = z.uuidv4();
+const event = z.strictObject({
+  schemaVersion: z.literal(1),
+  workspaceId: accessId,
+  projectId: accessId,
+  authorId: accessId,
+  taskId: accessId,
+  correlationId: correlation,
+  commandId: ref,
+  version: z.int32().positive(),
+  desk: z.int().min(1).max(100),
+  role: z.enum([
+    "ceo",
+    "leader",
+    "infrastructure",
+    "ciso",
+    "specialist",
+    "auditor",
+  ]),
+  state: z.enum([
+    "draft",
+    "planned",
+    "blocked",
+    "queued",
+    "running",
+    "review",
+    "uncertain",
+    "accepted",
+    "failed",
+    "cancelled",
+    "cancelling",
+  ]),
+  action: z.union([
+    z.literal("created"),
+    z.literal("late-result"),
+    ...taskCommand.options.map((command) => command.shape.action),
+  ]),
+  attemptId: ref.optional(),
+  evidenceId: ref.optional(),
+}) satisfies z.ZodType<TaskEvent>;
+
+async function activate(
+  db: PoolClient,
+  workspaceId: string,
+  projectId: string,
+  userId: string,
+) {
+  await db.query(
+    "INSERT INTO office.users (workspace_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [workspaceId, userId],
+  );
+  await db.query(
+    `INSERT INTO office.members (workspace_id, project_id, user_id)
+    VALUES ($1, $2, $3) ON CONFLICT (workspace_id, project_id, user_id)
+    DO UPDATE SET active = true`,
+    [workspaceId, projectId, userId],
+  );
+}
+
+async function append(db: PoolClient, e: TaskEvent) {
+  const task = [
+    e.workspaceId,
+    e.projectId,
+    e.correlationId,
+    e.taskId,
+    e.version,
+  ];
+  if (
+    (e.version === 1) !== (e.action === "created") ||
+    (e.action === "created" &&
+      (e.state !== "draft" || e.commandId !== e.correlationId))
+  )
+    throw new Error("INVALID_EVENT");
+  const result = await db.query(
+    e.version === 1
+      ? `INSERT INTO office.tasks (workspace_id, project_id, correlation_id, task_id, version, desk, role)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`
+      : `UPDATE office.tasks SET version = $5
+         WHERE workspace_id = $1 AND project_id = $2 AND correlation_id = $3 AND task_id = $4
+           AND version = $5 - 1 AND desk = $6 AND role = $7`,
+    [...task, e.desk, e.role],
+  );
+  if (result.rowCount !== 1) throw new Error("VERSION_CONFLICT");
+  await db.query(
+    `INSERT INTO office.events (
+    workspace_id, project_id, correlation_id, task_id, version, author_id,
+    command_id, action, state, attempt_id, evidence_id
+  ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [
+      ...task,
+      e.authorId,
+      e.commandId,
+      e.action,
+      e.state,
+      e.attemptId,
+      e.evidenceId,
+    ],
+  );
+}
+
+export function createPostgresOffice(pool: Pool, config: AccessConfig) {
+  const identify = createIdentity(config);
+  const { workspaceId, isActiveUser } = config;
+
+  async function createProject(sessionId: string, projectId: string) {
+    await transaction(pool, async (db) => {
+      const actor = identify(sessionId);
+      if (actor.role !== "manager" || !accessId.safeParse(projectId).success)
+        throw new Error("DENIED");
+      const result = await db.query(
+        `INSERT INTO office.projects (workspace_id, project_id, manager_id)
+        VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+        [workspaceId, projectId, actor.userId],
+      );
+      if (!result.rowCount) throw new Error("DENIED");
+      await activate(db, workspaceId, projectId, actor.userId);
+    });
+  }
+
+  // El bloqueo compartido mantiene la afiliación hasta cerrar la operación.
+  function inProject<T>(
+    sessionId: string,
+    projectId: string,
+    work: (db: PoolClient, userId: string) => Promise<T>,
+    managerOnly = false,
+  ) {
+    return transaction(pool, async (db) => {
+      const actor = identify(sessionId);
+      if (!accessId.safeParse(projectId).success) throw new Error("DENIED");
+      const { rows } = await db.query(
+        `SELECT p.manager_id FROM office.members m
+        JOIN office.projects p USING (workspace_id, project_id)
+        WHERE workspace_id = $1 AND project_id = $2 AND m.user_id = $3 AND m.active
+        FOR SHARE OF m`,
+        [workspaceId, projectId, actor.userId],
+      );
+      if (
+        !rows.length ||
+        (managerOnly &&
+          (actor.role !== "manager" || actor.userId !== rows[0].manager_id))
+      )
+        throw new Error("DENIED");
+      return work(db, actor.userId);
+    });
+  }
+
+  function requireProject(sessionId: string, projectId: string) {
+    return inProject(sessionId, projectId, async (_, userId) => ({
+      workspaceId,
+      projectId,
+      userId,
+    }));
+  }
+
+  function addMember(sessionId: string, projectId: string, userId: string) {
+    return inProject(
+      sessionId,
+      projectId,
+      async (db, manager) => {
+        if (
+          !accessId.safeParse(userId).success ||
+          isActiveUser(workspaceId, userId) !== true
+        )
+          throw new Error("DENIED");
+        if (manager !== userId)
+          await activate(db, workspaceId, projectId, userId);
+      },
+      true,
+    );
+  }
+
+  function removeMember(sessionId: string, projectId: string, userId: string) {
+    return inProject(
+      sessionId,
+      projectId,
+      async (db, manager) => {
+        if (!accessId.safeParse(userId).success || manager === userId)
+          throw new Error("DENIED");
+        const result = await db.query(
+          `UPDATE office.members SET active = false
+        WHERE workspace_id = $1 AND project_id = $2 AND user_id = $3 AND active`,
+          [workspaceId, projectId, userId],
+        );
+        if (!result.rowCount) throw new Error("DENIED");
+      },
+      true,
+    );
+  }
+
+  // Solo lotes del motor de tareas del servidor. Nunca aceptar eventos del cliente.
+  function appendEvents(
+    sessionId: string,
+    projectId: string,
+    events: readonly TaskEvent[],
+  ) {
+    return inProject(sessionId, projectId, async (db, userId) => {
+      const batch = z.array(event).min(1).safeParse(events);
+      if (!batch.success) throw new Error("INVALID_EVENT");
+      const run = batch.data[0]?.correlationId;
+      for (const e of batch.data) {
+        if (
+          e.workspaceId !== workspaceId ||
+          e.projectId !== projectId ||
+          e.authorId !== userId ||
+          e.correlationId !== run
+        )
+          throw new Error("DENIED");
+        await append(db, e);
+      }
+    });
+  }
+
+  function history(
+    sessionId: string,
+    projectId: string,
+    correlationId: string,
+  ) {
+    return inProject(sessionId, projectId, async (db) => {
+      if (!correlation.safeParse(correlationId).success)
+        throw new Error("INVALID_CORRELATION");
+      const { rows } = await db.query<{ event: TaskEvent }>(
+        `
+        SELECT jsonb_strip_nulls(jsonb_build_object(
+          'schemaVersion', 1, 'workspaceId', workspace_id, 'projectId', project_id,
+          'correlationId', correlation_id, 'taskId', task_id, 'desk', t.desk,
+          'role', t.role, 'state', e.state, 'version', e.version, 'action', e.action,
+          'authorId', e.author_id, 'commandId', e.command_id,
+          'attemptId', e.attempt_id, 'evidenceId', e.evidence_id
+        )) AS event
+        FROM office.events e
+        JOIN office.tasks t USING (workspace_id, project_id, correlation_id, task_id)
+        WHERE workspace_id = $1 AND project_id = $2 AND correlation_id = $3
+        ORDER BY e.position`,
+        [workspaceId, projectId, correlationId],
+      );
+      return rows.map((row) => row.event);
+    });
+  }
+
+  return {
+    createProject,
+    requireProject,
+    addMember,
+    removeMember,
+    appendEvents,
+    history,
+  };
+}
