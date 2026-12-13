@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { accessId } from "./access.ts";
-// El generador se distribuye con las vistas y tsc no lo copia a dist.
 import {
   officeLayout,
   type Room as SiteRoom,
   type Seat,
   type Site,
-} from "../src/view/site.mjs";
+} from "./view/site.mjs";
 import {
   agentLimit,
   agentTeams,
