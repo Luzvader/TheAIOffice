@@ -1,0 +1,335 @@
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { startCluster } from "./postgres-cluster.mjs";
+import { createPostgresOffice, migrate } from "../src/postgres.ts";
+import plan from "../examples/plan.json" with { type: "json" };
+import project from "../examples/project.json" with { type: "json" };
+
+let cluster;
+before(() => {
+  cluster = startCluster();
+});
+after(() => cluster?.stop());
+
+function office(pool, workspaceId = "estudio") {
+  return createPostgresOffice(pool, {
+    workspaceId,
+    resolveSession: (userId) => ({
+      workspaceId,
+      userId,
+      role: userId === "leo" ? "member" : "manager",
+    }),
+    isActiveUser: (_, id) => ["ines", "leo", "eli"].includes(id),
+  });
+}
+
+function profile(id, kind, capability) {
+  return {
+    id,
+    kind,
+    capabilities: [capability],
+    permissions: ["read"],
+    action: kind === "agent" ? "create" : "install",
+    location: "local",
+    trial: "passed",
+  };
+}
+const catalog = [
+  profile("designer", "agent", "layout"),
+  profile("contrast", "skill", "check"),
+  profile("reader", "plugin", "preview"),
+];
+const needs = catalog.map(({ capabilities, kind }) => ({
+  capability: capabilities[0],
+  kind,
+}));
+
+function job(projectId, workspaceId = "estudio") {
+  const scope = { workspaceId, projectId };
+  const policy = {
+    ...structuredClone(project),
+    ...scope,
+    members: ["ines", "leo", "eli"],
+    staffing: {
+      tokensPerHire: 150,
+      catalog: structuredClone(catalog),
+      inventory: { ...scope, installed: [] },
+    },
+  };
+  const proposal = { ...structuredClone(plan), ...scope };
+  proposal.tasks[1].requires = needs;
+  return { policy, proposal };
+}
+
+async function setup(t) {
+  const pool = cluster.database(t);
+  await Promise.all([migrate(pool), migrate(pool)]);
+  const repo = office(pool);
+  await repo.createProject("ines", "one");
+  await repo.addMember("ines", "one", "leo");
+  return { pool, repo };
+}
+
+function commands(run) {
+  let seq = 0;
+  return async (taskId, action, fields = {}, user = "ines") => {
+    const history = await run.history(user);
+    return run.dispatch(user, {
+      schemaVersion: 1,
+      commandId: "cmd-" + ++seq,
+      taskId,
+      action,
+      expectedVersion: history.findLast((e) => e.taskId === taskId).version,
+      ...fields,
+    });
+  };
+}
+
+async function review(send, taskId = "hr") {
+  await send(taskId, "plan");
+  await send(taskId, "queue");
+  const attemptId = "work-" + taskId;
+  await send(taskId, "start", { attemptId });
+  await send(taskId, "submit", { attemptId, evidenceId: "trial" });
+}
+
+async function hire(repo) {
+  const run = await repo.startRun("ines", "one", job("one"));
+  const send = commands(run);
+  await send("plan", "plan");
+  await review(send);
+  await send("hr", "accept", {}, "leo");
+  return run;
+}
+
+test("un proyecto nuevo hereda agente, skill y plugin después de restaurar, sin copiar el equipo", async (t) => {
+  const { pool, repo } = await setup(t);
+  const a = await hire(repo);
+  const history = await a.history("ines");
+  assert.deepEqual(
+    await repo.history("ines", "one", history[0].correlationId),
+    history,
+  );
+  assert.doesNotMatch(JSON.stringify(history), /designer|contrast|reader/);
+  const restored = cluster.database(t, pool);
+  await migrate(restored);
+  const next = office(restored);
+  await next.createProject("eli", "two");
+  await assert.rejects(
+    next.history("eli", "one", history[0].correlationId),
+    /DENIED/,
+  );
+  const options = job("two");
+  options.policy.members = ["eli"];
+  options.policy.staffing = { tokensPerHire: 150 };
+  const b = await next.startRun("eli", "two", options);
+  const staffing = await b.staffing("eli");
+  assert.deepEqual(staffing.hires, []);
+  assert.equal(staffing.reservedTokens, 8500);
+  assert.equal(staffing.assignments.length, 5);
+  assert.deepEqual(staffing.assignments[1].resources, [
+    "designer",
+    "contrast",
+    "reader",
+  ]);
+  assert.deepEqual(await b.inventory("eli"), {
+    workspaceId: "estudio",
+    projectId: "two",
+    installed: ["contrast", "designer", "reader"],
+  });
+  assert.notEqual(
+    (await b.history("eli"))[0].correlationId,
+    history[0].correlationId,
+  );
+  assert.equal(
+    (
+      await restored.query(
+        "SELECT count(*)::int AS n FROM office.hired_resources",
+      )
+    ).rows[0].n,
+    3,
+  );
+  assert.deepEqual(options.policy.staffing, { tokensPerHire: 150 });
+});
+
+test("se aplica la política del destino y la misma referencia con una revisión distinta requiere validación", async (t) => {
+  const { repo } = await setup(t);
+  await hire(repo);
+  await repo.createProject("eli", "two");
+  const second = job("two");
+  const options = second.policy.staffing;
+  options.catalog[0].revision = "v2";
+  const updated = await repo.startRun("eli", "two", second);
+  assert.deepEqual(
+    (await updated.staffing("eli")).hires.map((h) => h.resourceId),
+    ["designer"],
+  );
+  assert.deepEqual(options.inventory.installed, []);
+  options.catalog[0].trial = "failed";
+  await assert.rejects(repo.startRun("eli", "two", second), /NO_CAPABILITY/);
+  options.catalog[0].trial = "passed";
+  options.catalog[0].location = "cloud";
+  await assert.rejects(repo.startRun("eli", "two", second), /NO_CAPABILITY/);
+  options.catalog[0].location = "local";
+  options.catalog[0].permissions = ["review"];
+  await assert.rejects(repo.startRun("eli", "two", second), /NO_CAPABILITY/);
+  options.catalog = [];
+  await assert.rejects(repo.startRun("eli", "two", second), /NO_CAPABILITY/);
+});
+
+test("los proyectos de otra instalación y los usuarios sin acceso no adquieren el inventario", async (t) => {
+  const { pool, repo } = await setup(t);
+  await hire(repo);
+  const other = office(pool, "other");
+  await other.createProject("ines", "one");
+  const isolated = await other.startRun("ines", "one", job("one", "other"));
+  assert.equal((await isolated.staffing("ines")).hires.length, 3);
+  await assert.rejects(other.startRun("ines", "one", job("one")), /FORBIDDEN/);
+  await assert.rejects(repo.startRun("eli", "one", job("one")), /DENIED/);
+  await repo.createProject("eli", "two");
+  await assert.rejects(repo.startRun("eli", "two", job("one")), /FORBIDDEN/);
+  const cross = job("two");
+  cross.policy.staffing.inventory.projectId = "one";
+  await assert.rejects(repo.startRun("eli", "two", cross), /FORBIDDEN/);
+});
+
+test("se guardan solo altas revisadas con demanda activa, sin importar recursos locales ni cancelados", async (t) => {
+  const { pool, repo } = await setup(t);
+  const options = job("one");
+  options.policy.staffing.inventory.installed = ["designer"];
+  options.proposal.tasks[1].requires = needs.slice(0, 2);
+  options.proposal.tasks[2].requires = [needs[2]];
+  const run = await repo.startRun("ines", "one", options);
+  const send = commands(run);
+  await send("plan", "plan");
+  await send("design", "cancel");
+  await review(send);
+  await assert.rejects(send("hr", "accept"), /SELF_REVIEW/);
+  await repo.removeMember("ines", "one", "leo");
+  await assert.rejects(run.history("leo"), /DENIED/);
+  const accept = {
+    schemaVersion: 1,
+    commandId: "approve",
+    action: "accept",
+    taskId: "hr",
+    expectedVersion: 5,
+  };
+  await assert.rejects(run.dispatch("leo", accept), /DENIED/);
+  await repo.createProject("eli", "two");
+  const before = await repo.startRun("eli", "two", job("two"));
+  assert.equal((await before.staffing("eli")).hires.length, 3);
+  await repo.addMember("ines", "one", "leo");
+  const [a, b] = await Promise.all([
+    run.dispatch("leo", accept),
+    run.dispatch("leo", accept),
+  ]);
+  assert.deepEqual(a, b);
+  const next = await office(pool).startRun("eli", "two", job("two"));
+  assert.deepEqual((await next.inventory("eli")).installed, ["contrast"]);
+  assert.deepEqual(
+    (await next.staffing("eli")).hires.map((h) => h.resourceId),
+    ["designer", "reader"],
+  );
+  assert.equal(
+    (await run.history("ines")).filter((e) => e.action === "accept").length,
+    1,
+  );
+});
+
+test("se guarda también el refuerzo pedido en curso y la petición futura no reserva otra alta", async (t) => {
+  const { pool, repo } = await setup(t);
+  const options = job("one");
+  delete options.proposal.tasks[1].requires;
+  const run = await repo.startRun("ines", "one", options);
+  async function ask(run, user) {
+    const send = commands(run);
+    await send("plan", "plan", {}, user);
+    await send("plan", "queue", {}, user);
+    await send("plan", "start", { attemptId: "active" }, user);
+    await send(
+      "plan",
+      "request-hire",
+      { attemptId: "active", requires: [needs[2]] },
+      user,
+    );
+    return send;
+  }
+  const send = await ask(run, "ines");
+  await review(send);
+  await send("hr", "accept", {}, "leo");
+  await repo.createProject("eli", "two");
+  const second = job("two");
+  delete second.proposal.tasks[1].requires;
+  const next = await office(pool).startRun("eli", "two", second);
+  await ask(next, "eli");
+  const staffing = await next.staffing("eli");
+  assert.deepEqual(staffing.assignments[0].resources, ["reader"]);
+  assert.deepEqual(staffing.hires, []);
+  assert.equal(staffing.reservedTokens, 8500);
+});
+
+test("dos ejecuciones concurrentes guardan una sola copia de cada perfil", async (t) => {
+  const { pool, repo } = await setup(t);
+  const runs = await Promise.all([
+    repo.startRun("ines", "one", job("one")),
+    repo.startRun("ines", "one", job("one")),
+  ]);
+  await Promise.all(
+    runs.map(async (run) => {
+      const send = commands(run);
+      await send("plan", "plan");
+      await review(send);
+      await send("hr", "accept", {}, "leo");
+    }),
+  );
+  const rows = (await pool.query("SELECT * FROM office.hired_resources")).rows;
+  assert.equal(rows.length, 3);
+  assert.doesNotMatch(
+    JSON.stringify(rows),
+    /\b(ines|leo|one)\b|goal|acceptance|task_id|correlation_id|evidence_id/,
+  );
+});
+
+test("un fallo de almacenamiento revierte el evento y el inventario incluso si se insertó otro perfil", async (t) => {
+  const { pool, repo } = await setup(t);
+  const run = await repo.startRun("ines", "one", job("one"));
+  const send = commands(run);
+  await send("plan", "plan");
+  await review(send);
+  const history = await run.history("ines");
+  await pool.query(
+    "ALTER TABLE office.hired_resources ADD CHECK (resource_id <> 'reader')",
+  );
+  await assert.rejects(send("hr", "accept", {}, "leo"), { code: "23514" });
+  assert.deepEqual(
+    await repo.history("ines", "one", history[0].correlationId),
+    history,
+  );
+  assert.equal(
+    (await pool.query("SELECT * FROM office.hired_resources")).rows.length,
+    0,
+  );
+  await assert.rejects(run.inventory("ines"), /RUN_INVALIDATED/);
+});
+
+test("una aceptación de RRHH inventada no se puede adjuntar al historial", async (t) => {
+  const { repo } = await setup(t);
+  const run = await repo.startRun("ines", "one", job("one"));
+  const send = commands(run);
+  await send("plan", "plan");
+  await review(send);
+  const last = (await run.history("ines")).at(-1);
+  const forged = {
+    ...last,
+    version: last.version + 1,
+    action: "accept",
+    state: "accepted",
+    authorId: "leo",
+    commandId: "forged",
+  };
+  delete forged.evidenceId;
+  await assert.rejects(
+    repo.appendEvents("leo", "one", [forged]),
+    /INVALID_EVENT/,
+  );
+});

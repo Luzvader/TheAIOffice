@@ -30,6 +30,7 @@
 /tests/*
 !/tests/office.test.mjs
 !/tests/hiring.test.mjs
+!/tests/hiring-store.test.mjs
 !/src/access.ts
 !/src/identity.ts
 !/src/sessions.ts
