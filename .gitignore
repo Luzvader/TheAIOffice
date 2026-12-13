@@ -206,3 +206,7 @@ GEMINI.md
 !/src/view/poc-run.mjs
 
 !/src/view/poc-run.css
+
+!/tests/capacity.test.mjs
+
+!/src/capacity.ts
