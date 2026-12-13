@@ -42,6 +42,21 @@ async function taskRun(repo, sessionId, projectId) {
 
 const denied = { message: "DENIED" };
 
+test("se conserva el rol de RRHH al recuperar los eventos de un proyecto", async (t) => {
+  const pool = cluster.database(t);
+  await migrate(pool);
+  const { repo } = setup(pool);
+  await repo.createProject("s1", "portal");
+  const run = await taskRun(repo, "s1", "portal");
+  const events = run.history("s1");
+  const hr = { ...events[1], taskId: "hr", role: "hr", desk: 6 };
+  await repo.appendEvents("s1", "portal", [...events, hr]);
+  assert.deepEqual(
+    (await repo.history("s1", "portal", hr.correlationId)).at(-1),
+    hr,
+  );
+});
+
 test("dos instalaciones limpias y migraciones concurrentes convergen sin repetir versiones", async (t) => {
   for (let i = 0; i < 2; i++) {
     const pool = cluster.database(t);

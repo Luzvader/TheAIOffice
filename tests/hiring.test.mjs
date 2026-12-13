@@ -1,0 +1,265 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { planWork } from "../src/office.ts";
+import { createTaskRun } from "../src/tasks.ts";
+import { mergeScene } from "../src/view/office.mjs";
+import project from "../examples/project.json" with { type: "json" };
+import plan from "../examples/plan.json" with { type: "json" };
+
+function candidate(id, kind, ...capabilities) {
+  return {
+    id,
+    kind,
+    capabilities,
+    action: kind === "agent" ? "create" : "install",
+    permissions: ["read"],
+    location: "local",
+    trial: "passed",
+  };
+}
+
+function fixture() {
+  const proposal = structuredClone(plan);
+  const [, leader, design, qa] = proposal.tasks;
+  const staffing = {
+    inventory: { workspaceId: "estudio", projectId: "portal", installed: [] },
+    tokensPerHire: 150,
+    catalog: [
+      candidate("designer", "agent", "layout"),
+      candidate("access", "skill", "contrast"),
+      candidate("reader", "plugin", "preview"),
+    ],
+  };
+  const policy = { ...structuredClone(project), staffing };
+  return {
+    policy,
+    proposal,
+    staffing,
+    leader,
+    design,
+    qa,
+    simulate: () => planWork(policy, "ines", proposal),
+    run: () =>
+      createTaskRun({
+        policy,
+        proposal,
+        sessionId: "ines",
+        resolveSession: (userId) => ({
+          userId,
+          workspaceId: "estudio",
+          projectId: "portal",
+        }),
+      }),
+  };
+}
+
+test("el CEO usa primero lo instalado, aunque el catálogo ofrezca otra opción", () => {
+  const { leader, staffing, simulate } = fixture();
+  staffing.catalog.push(candidate("current", "plugin", "contrast", "preview"));
+  staffing.inventory.installed = ["current"];
+  leader.requires = [{ capability: "contrast" }, { capability: "preview" }];
+  const { hires, assignments, reservedTokens } = simulate();
+  assert.deepEqual(hires, []);
+  assert.deepEqual(assignments[1].resources, ["current"]);
+  assert.equal(assignments.length, 5);
+  assert.equal(reservedTokens, 8500);
+});
+
+test("el CEO crea un perfil y activa una skill y un plugin solo para los requisitos pendientes", () => {
+  const { leader, simulate, staffing } = fixture();
+  leader.requires = [
+    { capability: "layout", kind: "agent" },
+    { capability: "contrast", kind: "skill" },
+    { capability: "preview", kind: "plugin" },
+  ];
+  const { hires, assignments, reservedTokens, scene } = simulate();
+  assert.deepEqual(
+    hires.map((h) => [h.requestedBy, h.taskId, h.action, h.kind, h.resourceId]),
+    [
+      ["plan", "ux", "create", "agent", "designer"],
+      ["plan", "ux", "install", "skill", "access"],
+      ["plan", "ux", "install", "plugin", "reader"],
+    ],
+  );
+  const hr = assignments[1];
+  assert.equal(hr.role, "hr");
+  assert.equal(hr.parentId, "plan");
+  assert.equal(hr.localOnly, true);
+  assert.deepEqual(hr.permissions, []);
+  assert.equal(hr.tokens, 450);
+  assert.equal(reservedTokens, 8950);
+  assert.deepEqual(assignments[2].resources, ["designer", "access", "reader"]);
+  assert.deepEqual(scene[1], { desk: 2, role: "hr", state: "planned" });
+  assert.deepEqual(staffing.inventory.installed, []);
+});
+
+test("dos líderes escalan al CEO y comparten el refuerzo sin cambiar la cadena de mando", () => {
+  const { leader, design, proposal, staffing, simulate } = fixture();
+  staffing.inventory.installed = ["access"];
+  design.requires = [{ capability: "contrast" }, { capability: "preview" }];
+  leader.limit -= 1500;
+  proposal.tasks.splice(
+    3,
+    1,
+    { ...leader, id: "dev", tokens: 200, limit: 1500 },
+    { ...design, id: "build", parentId: "dev", tokens: 1300, limit: 1300 },
+  );
+  const { assignments, hires } = simulate();
+  assert.equal(hires.length, 1);
+  assert.equal(hires[0].requestedBy, "ux");
+  assert.equal(hires[0].taskId, "design");
+  assert.equal(hires[0].resourceId, "reader");
+  assert.equal(assignments.find((t) => t.role === "hr").parentId, "plan");
+  for (const [id, parentId] of [
+    ["design", "ux"],
+    ["build", "dev"],
+  ]) {
+    const task = assignments.find((t) => t.id === id);
+    assert.deepEqual(task.resources, ["access", "reader"]);
+    assert.equal(task.parentId, parentId);
+  }
+});
+
+test("un líder puede solicitar una incorporación sin controlar el catálogo ni suplantar otro equipo", () => {
+  const { design, proposal, simulate } = fixture();
+  design.requires = [{ capability: "layout", requestedBy: "dev" }];
+  assert.throws(simulate, /INVALID_PLAN/);
+  design.requires = [{ capability: "layout" }];
+  design.resources = ["designer"];
+  assert.throws(simulate, /INVALID_PLAN/);
+  delete design.resources;
+  proposal.tasks.push({ ...design, id: "team-hr", role: "hr" });
+  assert.throws(simulate, /INVALID_PLAN|HIERARCHY/);
+});
+
+test("sin catálogo no se inventan capacidades y el CEO no se contrata a sí mismo", () => {
+  const { policy, proposal, design, simulate } = fixture();
+  design.requires = [{ capability: "layout" }];
+  delete policy.staffing;
+  assert.throws(simulate, /NO_CAPABILITY/);
+  proposal.tasks[0].requires = design.requires;
+  assert.throws(simulate, /INVALID_PLAN|HIERARCHY/);
+});
+
+test("no hay alta parcial si falta una capacidad o falla la prueba", () => {
+  const { design, simulate, staffing } = fixture();
+  design.requires = [{ capability: "layout" }, { capability: "preview" }];
+  staffing.catalog[2].trial = "failed";
+  assert.throws(simulate, /NO_CAPABILITY/);
+  assert.deepEqual(staffing.inventory.installed, []);
+  staffing.catalog.push(candidate("other", "plugin", "preview"));
+  assert.equal(simulate().hires[1].resourceId, "other");
+});
+
+test("las restricciones de tipo, ubicación y permisos también se aplican a lo instalado", () => {
+  const { design, simulate, staffing } = fixture();
+  design.requires = [{ capability: "preview", kind: "plugin" }];
+  staffing.catalog.push(candidate("wrong", "skill", "preview"));
+  staffing.inventory.installed = ["reader", "wrong"];
+  staffing.catalog[2].location = "cloud";
+  assert.throws(simulate, /NO_CAPABILITY/);
+  staffing.catalog[2].location = "local";
+  staffing.catalog[2].permissions.push("review");
+  assert.throws(simulate, /NO_CAPABILITY/);
+});
+
+test("el inventario no se reutiliza fuera de su proyecto o instalación ni con IDs ambiguos", () => {
+  const { design, staffing, simulate } = fixture();
+  design.requires = [{ capability: "layout" }];
+  for (const key of ["workspaceId", "projectId"]) {
+    staffing.inventory[key] = "otro";
+    assert.throws(simulate, /FORBIDDEN/);
+    staffing.inventory[key] = project[key];
+  }
+  staffing.catalog.push(staffing.catalog[0]);
+  assert.throws(simulate, /INVALID_POLICY/);
+});
+
+test("RRHH necesita saldo del CEO, un puesto libre y un modelo local compatible", () => {
+  const { design, policy, staffing, proposal, simulate } = fixture();
+  design.requires = [{ capability: "layout" }];
+  staffing.tokensPerHire = 501;
+  assert.throws(simulate, /BUDGET/);
+  staffing.tokensPerHire = 500;
+  proposal.tasks[3].id = "hr";
+  const { assignments } = simulate();
+  assert.equal(new Set(assignments.map((t) => t.id)).size, 6);
+  proposal.tasks[3].effort = "medium";
+  policy.models[0].efforts = ["medium"];
+  assert.throws(simulate, /NO_MODEL/);
+  policy.models[0].efforts.push("low");
+  proposal.tasks[0].limit += 95;
+  for (let i = 0; i < 95; i++) {
+    proposal.tasks.push({
+      ...proposal.tasks[4],
+      id: "audit-" + i,
+      tokens: 1,
+      limit: 1,
+    });
+  }
+  assert.throws(simulate, /INVALID_PLAN/);
+});
+
+function commands(run) {
+  let seq = 0;
+  return (taskId, action, fields = {}, user = "ines") =>
+    run.dispatch(user, {
+      schemaVersion: 1,
+      commandId: "cmd-" + ++seq,
+      action,
+      taskId,
+      expectedVersion: run.history(user).findLast((e) => e.taskId === taskId)
+        .version,
+      ...fields,
+    });
+}
+
+test("el refuerzo vuelve al líder solo tras revisión y se reutiliza en el siguiente plan", () => {
+  const f = fixture();
+  f.design.requires = [{ capability: "layout" }];
+  f.qa.requires = f.design.requires;
+  const run = f.run();
+  const send = commands(run);
+  const scene = mergeScene(run.scene("leo"));
+  assert.deepEqual(scene[1], {
+    desk: 2,
+    role: "hr",
+    state: "draft",
+    version: 1,
+  });
+  assert.doesNotMatch(JSON.stringify(run.history("leo")), /layout|designer/);
+  send("plan", "plan");
+  send("ux", "plan");
+  send("audit", "plan");
+  send("audit", "queue");
+  for (const id of ["design", "qa"]) {
+    send(id, "plan");
+    assert.throws(() => send(id, "queue"), /HIRING_PENDING/);
+  }
+  send("hr", "plan");
+  send("hr", "queue");
+  send("hr", "start", { attemptId: "screen" });
+  send("hr", "submit", { attemptId: "screen", evidenceId: "trial" });
+  assert.throws(() => send("hr", "accept"), /SELF_REVIEW/);
+  assert.deepEqual(run.inventory("ines").installed, []);
+  send("hr", "accept", {}, "leo");
+  for (const id of ["design", "qa"]) send(id, "queue");
+  assert.throws(() => run.inventory("leo"), /FORBIDDEN/);
+  f.staffing.inventory = run.inventory("ines");
+  assert.deepEqual(f.staffing.inventory.installed, ["designer"]);
+  assert.deepEqual(f.simulate().hires, []);
+  f.staffing.inventory.installed.length = 0;
+  assert.deepEqual(run.inventory("ines").installed, ["designer"]);
+});
+
+test("cancelar la incorporación no habilita al equipo ni a sus descendientes", () => {
+  const f = fixture();
+  f.leader.requires = [{ capability: "layout" }];
+  const run = f.run();
+  const send = commands(run);
+  for (const id of ["plan", "ux", "design"]) send(id, "plan");
+  send("hr", "cancel");
+  for (const id of ["ux", "design"])
+    assert.throws(() => send(id, "queue"), /HIRING_PENDING/);
+  assert.deepEqual(run.inventory("ines").installed, []);
+});

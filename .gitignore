@@ -27,6 +27,7 @@
 !/tests/
 /tests/*
 !/tests/office.test.mjs
+!/tests/hiring.test.mjs
 !/src/access.ts
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
