@@ -202,7 +202,7 @@ test("a specific revision needs the current worker and the project manager, once
   const restored = cluster.database(t, pool);
   const { migrateFloors } = await import("../src/floors.ts");
   await migrateFloors(restored);
-  const copy = createSessions(restored, "studio", provider);
+  const copy = createFloorSessions(restored, "studio", provider);
   assert.deepEqual(await copy.floors(tokens.ines, "portal"), await board());
   const race = await Promise.allSettled([manager(confirm), manager(confirm)]);
   assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
@@ -367,6 +367,76 @@ test("suboffice controls never offer a direct release or another operator's cons
     "submit",
     "rejectChange",
   ]);
+});
+
+test("removing colleagues does not let a manager take over their existing work", async (t) => {
+  const { current, manager, repo, board, send } = await working(t);
+  const initial = await current();
+  await deny(send("leo", { ...add("Privileged", 1), kind: "directive" }));
+  await manager(providerRequest());
+  const decision = decide((await board()).providers[0].id);
+  for (const id of ["leo", "sol", "eva"])
+    await repo.removeMember("ines", "portal", id);
+  await deny(manager(propose(initial)));
+  assert.deepEqual(await manager(route("New design")), { changed: false });
+  await repo.addMember("ines", "portal", "leo");
+  await deny(manager(decision));
+  assert.deepEqual(await current(), initial);
+});
+
+test("consent is scoped to one task and a conflicting revision rolls back atomically", async (t) => {
+  const { manager, board, current, send } = await working(t);
+  await manager(route("Design logo", "todo"));
+  const second = async () => list(await board(), 1)[1];
+  await send("leo", step(await second(), "start"));
+  await manager(propose(await current(), "DESIGN  LOGO"));
+  await manager(propose(await second()));
+  const first = await current();
+  const other = await second();
+  await deny(send("leo", { ...respond(first, "consent"), id: other.id }));
+  await send("leo", respond(first, "consent"));
+  await deny(manager(respond(other, "confirmChange")));
+  await assert.rejects(manager(respond(first, "confirmChange")), /CONFLICT/);
+  assert.deepEqual(await current(), {
+    ...first,
+    proposal: { ...first.proposal, consented: true },
+  });
+  await manager(respond(first, "rejectChange"));
+  assert.deepEqual(await second(), other);
+});
+
+test("expired providers cannot start pending work but can hand it back untouched", async (t) => {
+  const { manager, board, pool, send } = await setup(t);
+  await manager(providerRequest());
+  await manager(decide((await board()).providers[0].id));
+  await manager(route("Branding poster", "todo"));
+  await pool.query(
+    "UPDATE office.floors SET expires_at=clock_timestamp() WHERE floor=1",
+  );
+  const expired = await board("leo");
+  const [task] = list(expired, 1);
+  await deny(send("leo", step(task, "start")));
+  const { actionsFor } = await import("../src/view/floors.mjs");
+  assert.deepEqual(actionsFor(expired, ["work"], task), []);
+  await manager(step(task, "transfer", { target: 0 }));
+  assert.equal(list(await board())[0].id, task.id);
+});
+
+test("manager can preview an unambiguous destination before authorizing a route", async (t) => {
+  const { manager, send, board } = await setup(t);
+  await manager(open("Design", "leo"));
+  const preview = { action: "suggestDestination", title: "Design a logo" };
+  await deny(send("leo", preview));
+  assert.deepEqual(await manager(preview), { floor: 1 });
+  assert.deepEqual(list(await board(), 1), []);
+  await manager({ ...open("Art", "sol"), specialty: "Design" });
+  assert.deepEqual(await manager(preview), { floor: null });
+  const cmd = { ...route(preview.title), target: 1 };
+  await manager(grant(1, "leo", null));
+  await assert.rejects(manager(cmd), /CONFLICT/);
+  assert.deepEqual(list(await board(), 2), []);
+  await manager({ ...cmd, target: 2 });
+  assert.equal(list(await board(), 2)[0].title, preview.title);
 });
 
 test("two sessions see the same shared tasks, never private messages or implicit write access", async (t) => {
