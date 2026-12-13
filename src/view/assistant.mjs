@@ -1,0 +1,743 @@
+const cases = new Map([
+  [
+    "dev",
+    [
+      "Desarrollo",
+      "Planifica la mejora de un formulario de alta móvil. Si falta el correo, conserva el nombre y muestra un aviso. Incluye dos pruebas de aceptación.",
+    ],
+  ],
+  [
+    "sysadmin",
+    [
+      "Sistemas",
+      "Organiza un ensayo de recuperación de un inventario ficticio de 120 registros. La copia es de las 08:55 y la parada comienza a las 09:00. Define qué comprobar antes de reabrir.",
+    ],
+  ],
+  [
+    "soc",
+    [
+      "SOC",
+      "Redacta el parte de un ejercicio defensivo con 12 eventos ficticios. Ocho son habituales y tres corresponden a mantenimiento. Deja EV-12 pendiente de revisión humana.",
+    ],
+  ],
+  [
+    "finance",
+    [
+      "Firma de inversión",
+      "Prepara una conciliación ficticia con 12.000 € en acciones, 8.000 € en bonos y 4.000 € en efectivo. Compara con el cierre previo de 23.000 €, sin recomendaciones.",
+    ],
+  ],
+  [
+    "personal",
+    [
+      "Finanzas personales",
+      "Comprueba el presupuesto mensual ficticio de un hogar con 2.100 € de ingresos y gastos de 900 €, 440 € y 200 €. Explica la diferencia frente a los 1.600 € previstos.",
+    ],
+  ],
+  [
+    "web",
+    [
+      "Agencia web",
+      "Prepara el encargo de una portada para la panadería ficticia Miga de Alba. Destaca la masa madre y el pan recién hecho a las 08:00. Incluye una revisión para móvil.",
+    ],
+  ],
+  [
+    "consulting",
+    [
+      "Consultora TI",
+      "Reparte el piloto de un portal de incidencias entre Desarrollo, Sistemas, SOC y Finanzas. Define un resultado verificable por equipo y una revisión conjunta con un límite de 1.800 €.",
+    ],
+  ],
+]);
+// HTML maxlength counts UTF-16 units. The API and notebook count code points.
+function validText(value, max, min = 1) {
+  if (typeof value !== "string" || !value.isWellFormed()) return false;
+  const length = [...value].length;
+  return length >= min && length <= max;
+}
+const errors = {
+  INVALID: "Revisa los datos y la longitud de los textos.",
+  LOCKED: "Acceso bloqueado. Vuelve a abrir el cuaderno o la conexión.",
+  EXPIRED: "La autorización ha caducado. Vuelve a revisar el envío.",
+  BUSY: "Hay otra petición en curso. Espera a que termine.",
+  LIMIT:
+    "Se alcanzó un límite. Reduce el contenido antes de volver a intentarlo.",
+  AUTH: "Acceso denegado. Revisa el enlace privado de la terminal.",
+  RATE_LIMIT:
+    "Se alcanzó el límite de solicitudes. Espera antes de volver a probar.",
+  TIMEOUT: "Se agotó el tiempo de espera.",
+  UNAVAILABLE:
+    "No se pudo conectar. Comprueba el servicio y el enlace de la terminal.",
+  INVALID_RESPONSE: "La respuesta del servicio no tiene el formato esperado.",
+  CANCELLED: "Solicitud cancelada.",
+  BAD_PASSWORD: "No se pudo abrir. Comprueba el nombre, la frase y la copia.",
+  EXISTS: "Ese cuaderno ya existe. Ábrelo o restaura en otro perfil.",
+  NOT_FOUND: "No se encontró el cuaderno o la nota en este navegador.",
+  CONFLICT: "El cuaderno ha cambiado en otra pestaña. Vuelve a abrirlo.",
+  STORAGE:
+    "Almacenamiento local no disponible. Revisa los permisos de este navegador.",
+};
+const explain = (error, fallback) =>
+  Object.hasOwn(errors, error?.message)
+    ? errors[error.message]
+    : errors[fallback];
+const quota = " El envío podría haber consumido cuota.";
+const validProfile = (p) =>
+  p &&
+  ["nvidia", "ollama", "lm-studio", "agent"].includes(p.id) &&
+  ["label", "model", "origin"].every((k) => typeof p[k] === "string" && p[k]) &&
+  typeof p.remote === "boolean";
+
+export async function mountAssistant({
+  root = document,
+  page = window,
+  request = fetch,
+  loadBrain = () => import("./brain.mjs"),
+} = {}) {
+  const hash = page.location.hash.slice(1);
+  let access = new URLSearchParams(hash).get("access");
+  if (!cases.has(hash) && hash)
+    page.history.replaceState(null, "", page.location.pathname);
+  const $ = (id) => root.getElementById(id);
+  const text = (id, value) => {
+    $(id).textContent = value;
+  };
+  const el = (tag, content) => {
+    const node = root.createElement(tag);
+    node.textContent = content;
+    return node;
+  };
+  const bind = (id, fn) => {
+    $(id).onclick = fn;
+  };
+  const close = (id) => {
+    if ($(id).open) $(id).close();
+  };
+  const form = (id, fn) => {
+    $(id).onsubmit = (e) => {
+      e.preventDefault();
+      return fn();
+    };
+  };
+  let current = cases.has(hash) ? hash : "dev";
+  let profile = null,
+    active = null,
+    approval = null,
+    disposed = false;
+  let book = null,
+    name = "",
+    generation = 0,
+    searchId = 0,
+    editId,
+    mode,
+    writing = false,
+    opening = false;
+  const selected = new Map();
+
+  async function api(endpoint, body, signal) {
+    const headers = {};
+    if (access) headers["X-Office-Session"] = access;
+    if (body) headers["Content-Type"] = "application/json";
+    const response = await request("/assistant/" + endpoint, {
+      method: body ? "POST" : "GET",
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+      cache: "no-store",
+      mode: "same-origin",
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+    const result = await response.json();
+    if (!response.ok || result?.error)
+      throw new Error(result?.error ?? "UNAVAILABLE");
+    return result;
+  }
+  const local = () => $("provider").value === "builtin";
+  function state() {
+    $("send").disabled = !!active || !!approval;
+    $("cancel").hidden = !active;
+    $("request-form").setAttribute("aria-busy", String(!!active));
+    text("action", local() ? "Generar plan" : "Revisar envío");
+    $("save-answer").hidden = !book || $("result").hidden;
+    text("count", [...$("prompt").value].length + " / 2000");
+    const count = selected.size;
+    text(
+      "selection",
+      count
+        ? count === 1
+          ? "1 nota adjunta"
+          : count + " notas adjuntas"
+        : "Sin notas adjuntas",
+    );
+    text("selected-count", count + " de 3 notas marcadas para este encargo.");
+    $("unselect").disabled = !count;
+  }
+  function clearResult() {
+    $("result").hidden = true;
+    text("answer", "");
+    text("usage", "");
+    $("partial").hidden = true;
+  }
+  function dismissApproval() {
+    approval = null;
+    close("approval");
+    $("messages").replaceChildren();
+    text("destination", "");
+    text("cost", "");
+  }
+  function interrupt(message = "") {
+    const uncertain = active?.external;
+    active?.controller.abort();
+    active = null;
+    dismissApproval();
+    text("notice", message + (uncertain ? quota : ""));
+    state();
+  }
+  function changed() {
+    interrupt(
+      active || approval
+        ? "La solicitud anterior se canceló al modificar el encargo."
+        : "",
+    );
+    clearResult();
+    state();
+  }
+  function destination() {
+    if (local())
+      text(
+        "connection",
+        "Reglas en este equipo. Funciona sin clave y sin conexión a un modelo.",
+      );
+    else if (profile)
+      text(
+        "connection",
+        (profile.remote ? "Envío externo" : "Servicio local") +
+          " · " +
+          profile.origin +
+          " · " +
+          profile.model,
+      );
+    text(
+      "policy",
+      local()
+        ? "Solo se incluyen el encargo y las notas marcadas."
+        : "Podrás revisar todo el contenido antes de enviarlo.",
+    );
+    changed();
+  }
+  function draft() {
+    return {
+      caseId: current,
+      role: $("role").value,
+      provider: $("provider").value,
+      prompt: $("prompt").value.trim(),
+      notes: [...selected.values()],
+    };
+  }
+  function review(payload, result) {
+    if (
+      typeof result?.ticket !== "string" ||
+      !result.ticket ||
+      !Array.isArray(result.messages) ||
+      !result.messages.length ||
+      !result.messages.every(
+        (m) => typeof m?.role === "string" && typeof m.content === "string",
+      )
+    )
+      throw new Error("INVALID_RESPONSE");
+    approval = { payload, ticket: result.ticket };
+    text(
+      "destination",
+      [profile.label, profile.model, profile.origin].join(" · "),
+    );
+    text(
+      "cost",
+      profile.remote
+        ? "El texto saldrá de tu equipo. Puede consumir cuota del proveedor."
+        : "El texto se enviará al servicio local seleccionado.",
+    );
+    const messages = $("messages");
+    messages.replaceChildren();
+    for (const message of result.messages)
+      messages.append(el("strong", message.role), el("pre", message.content));
+    $("approval").showModal();
+    $("approval-title").focus();
+    $("approval").scrollTop = 0;
+  }
+  async function run(confirmed) {
+    if (active || approval || disposed) return;
+    const payload = confirmed?.payload ?? draft();
+    if (!payload.prompt || !validText($("prompt").value, 2000)) {
+      text("notice", "Escribe un encargo de hasta 2000 caracteres.");
+      $("prompt").focus();
+      return;
+    }
+    if (!payload.notes.every((note) => validText(note, 6000))) {
+      text(
+        "notice",
+        "Revisa las notas adjuntas. El máximo por nota es de 6000 caracteres.",
+      );
+      return;
+    }
+    const provider = payload.provider !== "builtin";
+    if (provider && payload.provider !== profile?.id) {
+      text("notice", errors.AUTH);
+      return;
+    }
+    const preparing = provider && !confirmed;
+    const job = {
+      controller: new AbortController(),
+      external: provider && !preparing,
+    };
+    active = job;
+    clearResult();
+    state();
+    text(
+      "notice",
+      preparing
+        ? "Preparando la revisión…"
+        : provider
+          ? "Esperando respuesta…"
+          : "Preparando el plan local…",
+    );
+    try {
+      const output = await api(
+        preparing ? "prepare" : "run",
+        confirmed ? { ...payload, ticket: confirmed.ticket } : payload,
+        job.controller.signal,
+      );
+      if (active !== job) return;
+      text("notice", "");
+      if (preparing) {
+        review(payload, output);
+        return;
+      }
+      if (typeof output?.text !== "string" || !output.text.trim())
+        throw new Error("INVALID_RESPONSE");
+      text("answer", output.text);
+      const usage = output.usage;
+      const tokens =
+        Number.isSafeInteger(usage?.input) &&
+        Number.isSafeInteger(usage?.output)
+          ? usage.input + " tokens de entrada · " + usage.output + " de salida"
+          : "Consumo no disponible";
+      text("usage", [output.model, tokens].filter(Boolean).join(" · "));
+      $("partial").hidden = !output.truncated;
+      $("result").hidden = false;
+      $("result").focus();
+      $("result").scrollIntoView({ block: "nearest" });
+    } catch (error) {
+      if (active === job) {
+        dismissApproval();
+        text(
+          "notice",
+          explain(error, "UNAVAILABLE") + (job.external ? quota : ""),
+        );
+      }
+    } finally {
+      if (active === job) {
+        active = null;
+        state();
+      }
+    }
+  }
+  form("request-form", () => run());
+  bind("cancel", () =>
+    interrupt("Solicitud cancelada. Puedes volver a probar cuando quieras."),
+  );
+  bind("decline", () => interrupt("Envío cancelado."));
+  $("approval").oncancel = $("decline").onclick;
+  bind("confirm-send", () => {
+    const confirmed = approval;
+    if (!confirmed) return;
+    dismissApproval();
+    if (JSON.stringify(confirmed.payload) !== JSON.stringify(draft())) {
+      interrupt("El encargo cambió. Vuelve a revisarlo.");
+      return;
+    }
+    return run(confirmed);
+  });
+  $("prompt").oninput = changed;
+  $("role").onchange = changed;
+  $("provider").onchange = destination;
+  bind("example", () => {
+    $("prompt").value = cases.get(current)[1];
+    changed();
+    $("prompt").focus();
+  });
+  bind("help", () => $("connections").showModal());
+  bind("close-help", () => close("connections"));
+
+  function clearAccess() {
+    $("password").value = "";
+    $("file").value = "";
+    $("book-name").value = "";
+    text("access-status", "");
+    close("access");
+    opening = false;
+    $("access-submit").disabled = false;
+  }
+  function clearEditor() {
+    editId = undefined;
+    $("note").value = "";
+    text("edit-status", "");
+    close("edit");
+  }
+  function resetContext(lock) {
+    generation++;
+    searchId++;
+    if (lock) {
+      book?.lock();
+      book = null;
+      name = "";
+    }
+    writing = false;
+    $("save-note").disabled = false;
+    clearAccess();
+    clearEditor();
+    selected.clear();
+    $("notes").replaceChildren();
+    $("search").value = "";
+    $("prompt").value = "";
+    text("memory-status", "");
+    text("scope", "");
+    text("empty", "");
+    $("workspace").hidden = !book;
+    $("locked").hidden = !!book;
+    $("lock").hidden = !book;
+    changed();
+  }
+  function memoryError(error, id = "memory-status") {
+    if (error?.message === "LOCKED" || error?.message === "CONFLICT") {
+      resetContext(true);
+      id = "memory-status";
+    }
+    text(id, explain(error, "STORAGE"));
+  }
+  function chooseCase(id) {
+    current = cases.has(id) ? id : "dev";
+    $("case").value = current;
+    $("guide").href = "/#" + current;
+    page.history.replaceState(null, "", page.location.pathname + "#" + current);
+    resetContext(false);
+    if (book) return refresh();
+  }
+  $("case").onchange = () => chooseCase($("case").value);
+  bind("lock", () => {
+    resetContext(true);
+    text("memory-status", "Cuaderno bloqueado.");
+    $("open-book").focus();
+  });
+  function shut() {
+    disposed = true;
+    access = null;
+    profile = null;
+    config?.abort();
+    resetContext(true);
+  }
+  page.addEventListener("pagehide", shut);
+  page.addEventListener("pageshow", (event) => {
+    if (event.persisted) page.location.reload();
+  });
+  for (const [operation, label] of [
+    ["create", "Crear cuaderno"],
+    ["unlock", "Abrir cuaderno"],
+    ["restore", "Restaurar copia"],
+  ]) {
+    bind(operation === "unlock" ? "open-book" : operation + "-book", () => {
+      mode = operation;
+      text("access-title", label);
+      text("access-submit", label);
+      $("file-label").hidden = operation !== "restore";
+      $("file").required = operation === "restore";
+      $("access").showModal();
+      $("book-name").focus();
+    });
+  }
+  bind("close-access", () => {
+    generation++;
+    clearAccess();
+  });
+  $("access").oncancel = $("close-access").onclick;
+  form("access-form", async () => {
+    if (book || opening) return;
+    const stamp = ++generation;
+    const slug = $("book-name").value,
+      pass = $("password").value,
+      action = mode,
+      file = $("file").files[0];
+    $("password").value = "";
+    if (!/^[a-z][a-z0-9-]{0,47}$/.test(slug) || !validText(pass, 256, 12)) {
+      text("access-status", errors.INVALID);
+      return;
+    }
+    if (action === "restore" && (!file || file.size > 4 * 1024 * 1024)) {
+      text("access-status", "Selecciona una copia de hasta 4 MiB.");
+      return;
+    }
+    opening = true;
+    $("access-submit").disabled = true;
+    text("access-status", "Abriendo el cuaderno…");
+    try {
+      const { createBrain } = await loadBrain();
+      const brain = createBrain();
+      const data = action === "restore" ? await file.text() : null;
+      if (stamp !== generation) return;
+      if (action === "create" && (await brain.exists(slug)))
+        throw new Error("EXISTS");
+      if (stamp !== generation) return;
+      const opened =
+        action === "restore"
+          ? await brain.restore(slug, pass, data)
+          : await brain[action](slug, pass);
+      if (stamp !== generation) {
+        opened.lock();
+        return;
+      }
+      book = opened;
+      name = slug;
+      clearAccess();
+      $("locked").hidden = true;
+      $("workspace").hidden = false;
+      $("lock").hidden = false;
+      state();
+      $("new-note").focus();
+      await refresh();
+    } catch (error) {
+      if (stamp === generation) memoryError(error, "access-status");
+    } finally {
+      if (stamp === generation) {
+        opening = false;
+        $("access-submit").disabled = false;
+      }
+    }
+  });
+  function noteButton(label, action) {
+    const button = el("button", label);
+    button.onclick = action;
+    button.className = "subtle";
+    return button;
+  }
+  function noteRow(note) {
+    const row = el("li", "");
+    const label = el("label", "");
+    const mark = el("input", "");
+    mark.type = "checkbox";
+    mark.checked = selected.has(note.id);
+    mark.onchange = () => {
+      if (mark.checked && selected.size >= 3) {
+        mark.checked = false;
+        text(
+          "memory-status",
+          "Ya hay tres notas marcadas. Desmarca una antes de añadir otra.",
+        );
+        return;
+      }
+      if (mark.checked) selected.set(note.id, note.text);
+      else selected.delete(note.id);
+      text("memory-status", "");
+      changed();
+    };
+    label.append(mark, el("span", note.text));
+    const tools = el("div", "");
+    tools.className = "row";
+    tools.append(
+      el("small", new Date(note.updatedAt).toLocaleDateString("es-ES")),
+      noteButton("Editar", () => edit(note.text, note.id)),
+      noteButton("Borrar", () => {
+        if (page.confirm("¿Borrar esta nota del cuaderno?"))
+          return write((b) => b.remove(current, note.id), "Nota borrada.");
+      }),
+    );
+    row.append(label, tools);
+    return row;
+  }
+  async function refresh() {
+    if (!book) return;
+    const id = ++searchId;
+    text("scope", name + " · " + cases.get(current)[0]);
+    const query = $("search").value.trim();
+    $("notes").replaceChildren();
+    if (!validText($("search").value, 6000, 0)) {
+      text("empty", "Revisa la búsqueda. El máximo es de 6000 caracteres.");
+      return;
+    }
+    text("empty", "Buscando notas…");
+    try {
+      const notes = await book.list(current, query);
+      if (id !== searchId) return;
+      text(
+        "empty",
+        notes.length
+          ? ""
+          : query
+            ? "No hay coincidencias. Prueba con otra búsqueda."
+            : "Todavía no hay notas para este caso.",
+      );
+      $("notes").append(...notes.map(noteRow));
+    } catch (error) {
+      if (id === searchId) {
+        text("empty", "");
+        memoryError(error);
+      }
+    }
+  }
+  $("search").oninput = refresh;
+  bind("match", () => {
+    $("search").value = $("prompt").value.trim();
+    return refresh();
+  });
+  bind("unselect", () => {
+    selected.clear();
+    changed();
+    return refresh();
+  });
+  function edit(value = "", id) {
+    if (!book || writing) return;
+    editId = id;
+    $("note").value = value;
+    text("edit-title", id === undefined ? "Nueva nota" : "Editar nota");
+    text(
+      "edit-status",
+      !validText(value, 6000, 0)
+        ? "Revisa el texto antes de guardarlo. El máximo es de 6000 caracteres."
+        : "",
+    );
+    $("edit").showModal();
+    $("note").focus();
+  }
+  bind("new-note", () => edit());
+  bind("save-answer", () => edit($("answer").textContent));
+  bind("close-edit", clearEditor);
+  $("edit").oncancel = clearEditor;
+  async function write(operation, success) {
+    if (!book || writing) return;
+    writing = true;
+    $("save-note").disabled = true;
+    const stamp = generation;
+    try {
+      await operation(book);
+      if (stamp !== generation) return;
+      clearEditor();
+      $("search").value = "";
+      if (selected.size) {
+        selected.clear();
+        changed();
+      }
+      text("memory-status", success);
+      await refresh();
+    } catch (error) {
+      if (stamp === generation)
+        memoryError(error, $("edit").open ? "edit-status" : "memory-status");
+    } finally {
+      if (stamp === generation) {
+        writing = false;
+        $("save-note").disabled = false;
+      }
+    }
+  }
+  form("note-form", () => {
+    const value = $("note").value.trim();
+    if (!value || !validText($("note").value, 6000)) {
+      text("edit-status", errors.INVALID);
+      return;
+    }
+    return write((b) => b.save(current, value, editId), "Nota guardada.");
+  });
+  bind("clear", () => {
+    if (
+      book &&
+      page.confirm(
+        "¿Vaciar todas las notas de " +
+          cases.get(current)[0] +
+          "? Esta acción no se puede deshacer.",
+      )
+    )
+      return write(
+        (b) => b.clear(current),
+        "Se han vaciado las notas de este caso.",
+      );
+  });
+  bind("backup", async () => {
+    if (!book || writing) return;
+    const stamp = generation;
+    try {
+      const copy = await book.backup();
+      if (stamp !== generation) return;
+      const link = el("a", "");
+      link.download = name + ".json";
+      link.href = URL.createObjectURL(
+        new Blob([copy], { type: "application/json" }),
+      );
+      try {
+        link.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+      text("memory-status", "Copia cifrada de todo el cuaderno preparada.");
+    } catch (error) {
+      if (stamp === generation) memoryError(error);
+    }
+  });
+
+  let config;
+  async function connect() {
+    config?.abort();
+    const controller = new AbortController();
+    config = controller;
+    try {
+      const { connection } = await api("config", null, controller.signal);
+      if (disposed || config !== controller) return;
+      if (validProfile(connection)) {
+        profile = connection;
+        const option = el("option", profile.label + " · " + profile.model);
+        option.value = profile.id;
+        $("provider").append(option);
+        text(
+          "connection",
+          "Planificador por reglas. También puedes elegir " +
+            profile.label +
+            " en Destino.",
+        );
+      } else if (access)
+        text(
+          "connection",
+          "Enlace no válido. El planificador local sigue disponible. Revisa Conexiones.",
+        );
+    } catch {
+      if (!disposed && config === controller)
+        text(
+          "connection",
+          "No se pudo consultar la conexión. Comprueba el servidor local.",
+        );
+    }
+  }
+  bind("included", (event) => {
+    event.preventDefault();
+    $("memory").focus();
+    $("memory").scrollIntoView({ block: "start" });
+  });
+  page.addEventListener("hashchange", () => {
+    if (disposed) return;
+    const target = page.location.hash.slice(1);
+    const params = new URLSearchParams(target);
+    if (!params.has("access")) return chooseCase(target);
+    page.history.replaceState(null, "", page.location.pathname);
+    access = params.get("access");
+    profile = null;
+    resetContext(true);
+    const option = el("option", "Planificador local");
+    option.value = "builtin";
+    $("provider").replaceChildren(option);
+    $("provider").value = "builtin";
+    destination();
+    return connect();
+  });
+  chooseCase(current);
+  destination();
+  return connect();
+}
+
+if (typeof document !== "undefined") void mountAssistant();

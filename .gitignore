@@ -144,6 +144,10 @@ GEMINI.md
 !/tests/poc.test.mjs
 !/tests/poc-cases.test.mjs
 !/examples/poc.mjs
+!/src/view/assistant.html
+!/src/view/assistant.css
+!/src/view/assistant.mjs
+!/tests/assistant-view.test.mjs
 !/src/view/poc.html
 !/src/view/poc.css
 !/src/view/poc.mjs
