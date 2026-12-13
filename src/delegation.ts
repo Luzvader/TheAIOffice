@@ -1,65 +1,10 @@
 import type { PoolClient } from "pg";
-import { z } from "zod";
-import { accessId } from "./access.ts";
+import type { ChangeCommand, Office, ProviderCommand } from "./floors.ts";
 
 export const project = "workspace_id = $1 AND project_id = $2";
 export function requireAccess(ok: unknown): asserts ok {
   if (!ok) throw new Error("DENIED");
 }
-
-export const title = z.string().normalize("NFKC").trim().min(1).max(160);
-export const kind = z.enum(["task", "todo", "directive"]);
-export const profile = {
-  name: title.max(50),
-  member: accessId.optional(),
-  specialty: title.max(50).optional(),
-};
-const provider = z.strictObject({
-  action: z.literal("proposeProvider"),
-  ...profile,
-  specialty: title.max(50),
-  category: z.enum(["supplier", "subcontractor"]),
-  hours: z.int32().min(1).max(8760),
-});
-type Provider = z.infer<typeof provider>;
-export type Office = Omit<
-  Provider,
-  "action" | "specialty" | "category" | "hours"
-> &
-  Partial<Pick<Provider, "specialty" | "category" | "hours">>;
-
-export const providerCommand = z.union([
-  provider,
-  z.strictObject({
-    action: z.literal("decideProvider"),
-    proposal: z.uuidv4(),
-    approve: z.boolean(),
-  }),
-]);
-
-export const current = {
-  floor: z.int32().nonnegative(),
-  id: z.uuidv4(),
-  version: z.int32().positive(),
-};
-export const changeCommand = z.union([
-  z.strictObject({
-    ...current,
-    action: z.literal("proposeChange"),
-    change: z.literal("revise"),
-    title,
-  }),
-  z.strictObject({
-    ...current,
-    action: z.literal("proposeChange"),
-    change: z.literal("release"),
-  }),
-  z.strictObject({
-    ...current,
-    action: z.enum(["consent", "confirmChange", "rejectChange"]),
-    proposal: z.uuidv4(),
-  }),
-]);
 
 type Context = {
   db: PoolClient;
@@ -103,7 +48,7 @@ export function matchOffice(
 
 export async function providerDecision(
   { db, key, manager, user }: Context,
-  cmd: z.infer<typeof providerCommand>,
+  cmd: ProviderCommand,
 ) {
   requireAccess(manager);
   if (cmd.action === "proposeProvider") {
@@ -158,7 +103,7 @@ type PendingChange = {
 // el texto exacto. Ninguna decisión admite texto, permisos o identidad nuevos.
 export async function changeDecision(
   { db, key, manager, user }: Context,
-  cmd: z.infer<typeof changeCommand>,
+  cmd: ChangeCommand,
   item: RunningItem,
   assigned: string | null,
 ) {

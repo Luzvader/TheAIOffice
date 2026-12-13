@@ -3,31 +3,76 @@ import { z } from "zod";
 import { accessId } from "./access.ts";
 
 import {
-  changeCommand,
   changeDecision,
-  current,
-  kind,
   matchOffice,
-  profile,
   project,
-  providerCommand,
   providerDecision,
   requireAccess,
-  title,
-  type Office,
 } from "./delegation.ts";
 
 export { migrateFloors } from "./floor-schema.ts";
 
 const right = z.enum(["create", "work", "review"]);
 type Right = z.infer<typeof right>;
-const floor = current.floor;
+const floor = z.int32().nonnegative();
+const text = z.string().normalize("NFKC").trim().min(1).max(160);
 const ref = { floor, id: z.uuidv4() };
+const current = { ...ref, version: z.int32().positive() };
+const kind = z.enum(["task", "todo", "directive"]);
+const profile = {
+  name: text.max(50),
+  member: accessId.optional(),
+  specialty: text.max(50).optional(),
+};
+const provider = z.strictObject({
+  action: z.literal("proposeProvider"),
+  ...profile,
+  specialty: text.max(50),
+  category: z.enum(["supplier", "subcontractor"]),
+  hours: z.int32().min(1).max(8760),
+});
+type Provider = z.infer<typeof provider>;
+export type Office = Omit<
+  Provider,
+  "action" | "specialty" | "category" | "hours"
+> &
+  Partial<Pick<Provider, "specialty" | "category" | "hours">>;
+
+const providerCommand = z.union([
+  provider,
+  z.strictObject({
+    action: z.literal("decideProvider"),
+    proposal: z.uuidv4(),
+    approve: z.boolean(),
+  }),
+]);
+
+const changeCommand = z.union([
+  z.strictObject({
+    ...current,
+    action: z.literal("proposeChange"),
+    change: z.literal("revise"),
+    title: text,
+  }),
+  z.strictObject({
+    ...current,
+    action: z.literal("proposeChange"),
+    change: z.literal("release"),
+  }),
+  z.strictObject({
+    ...current,
+    action: z.enum(["consent", "confirmChange", "rejectChange"]),
+    proposal: z.uuidv4(),
+  }),
+]);
+
+export type ChangeCommand = z.infer<typeof changeCommand>;
+export type ProviderCommand = z.infer<typeof providerCommand>;
 const command = z.union([
   z.strictObject({ action: z.literal("open"), ...profile }),
   providerCommand,
   changeCommand,
-  z.strictObject({ action: z.literal("route"), id: ref.id, title, kind }),
+  z.strictObject({ action: z.literal("route"), id: ref.id, title: text, kind }),
   z.strictObject({
     action: z.literal("grant"),
     floor,
@@ -37,7 +82,7 @@ const command = z.union([
   z.strictObject({
     action: z.enum(["create", "delegate"]),
     ...ref,
-    title,
+    title: text,
     kind: kind.default("task"),
   }),
   z.strictObject({ action: z.literal("transfer"), ...current, target: floor }),
