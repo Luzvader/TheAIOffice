@@ -101,6 +101,11 @@ GEMINI.md
 !/src/view/office.mjs
 !/tests/view.test.mjs
 !/tests/poc.test.mjs
+!/examples/poc.mjs
+!/src/view/poc.html
+!/src/view/poc.css
+!/src/view/poc.mjs
+!/src/view/tour.mjs
 
 !/tests/scene.test.mjs
 !/examples/office.mjs

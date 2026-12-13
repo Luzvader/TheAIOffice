@@ -1,0 +1,137 @@
+import { cast, activity } from "./activity.mjs";
+import { day, rooms, staff } from "./day.mjs";
+import { design } from "./layout.mjs";
+import { subCEO, visit } from "./visit.mjs";
+
+export const chapters = [
+  { id: "brief", frame: 0, room: "all" },
+  { id: "plan", frame: 1, room: "ceo" },
+  { id: "team", frame: 2, room: "sun" },
+  { id: "hiring", frame: 2, room: "sun" },
+  { id: "floors", frame: 2, room: "ceo", seconds: 26 },
+  { id: "work", frame: 3, room: "desks" },
+  { id: "design", frame: 3, room: "all" },
+  { id: "review", frame: 4, room: "desks" },
+  { id: "finish", frame: 5, room: "break" },
+];
+
+export function player(reduced) {
+  const last = chapters.length - 1;
+  return {
+    index: 0,
+    elapsed: 0,
+    paused: reduced,
+    auto: false,
+    go(index) {
+      this.index = Math.min(last, Math.max(0, index));
+      this.elapsed = 0;
+      if (this.index === last) this.auto = false;
+    },
+    restart() {
+      this.go(0);
+      this.paused = reduced;
+      this.auto = false;
+    },
+    togglePause() {
+      this.paused = !this.paused;
+    },
+    toggleAuto() {
+      if (this.index === last) this.go(0);
+      this.auto = !this.auto;
+      if (this.auto) {
+        this.paused = false;
+        this.elapsed = 0;
+      }
+    },
+    motion(preference) {
+      reduced = preference;
+      if (reduced) {
+        this.paused = true;
+        this.auto = false;
+      }
+    },
+    tick(dt) {
+      if (this.paused) return;
+      this.elapsed += dt;
+      if (this.auto && this.elapsed >= (chapters[this.index].seconds ?? 16))
+        this.go(this.index + 1);
+    },
+  };
+}
+
+export function shortcut({ key, target, altKey, ctrlKey, metaKey, shiftKey }) {
+  if (altKey || ctrlKey || metaKey || shiftKey) return;
+  if (key === " " && target?.tagName === "BUTTON") return;
+  return new Map([
+    ["ArrowRight", "next"],
+    ["ArrowLeft", "back"],
+    [" ", "pause"],
+    ["Home", "restart"],
+    ["End", "last"],
+    ["Escape", "overview"],
+  ]).get(key);
+}
+
+// A chapter is self-contained, including when opened out of order or paused.
+export function shot(frames, chapter, elapsed, paused, alternate) {
+  const people = cast(frames[chapter.frame]).map((p) => ({
+    ...p,
+    name: staff[p.id - 1].name,
+    title: staff[p.id - 1].title,
+  }));
+  const style = design(
+    alternate
+      ? {
+          wood: "#d9ad84",
+          sofa: "#526dae",
+          wall: "#bea5d7",
+          sun: "circle",
+          moon: "square",
+          sunChair: "#75486c",
+          moonChair: "#e0953d",
+          bouquet: true,
+        }
+      : {},
+  );
+  const intro = chapter.id === "brief" && day(style);
+  const trip = chapter.id === "floors" && visit(1, "both");
+  const motion = activity(style);
+  motion.update(people, true, !!trip);
+  if (!paused && !trip) motion.update(people);
+  const start = paused && trip ? trip.meeting + 2.6 : 10;
+  let visitor = trip && trip.at(start);
+  const frame = {
+    people,
+    style,
+    room: rooms.find((r) => r.id === chapter.room),
+    mode: trip ? "both" : undefined,
+    get upper() {
+      return !!visitor?.floor;
+    },
+    get staff() {
+      return this.upper ? [subCEO] : trip ? [...people, subCEO] : people;
+    },
+    sample(person) {
+      if (person.id === subCEO.id) return visitor;
+      return intro ? intro(person, elapsed) : motion.pose(person.id);
+    },
+    cards() {
+      if (visitor?.card)
+        return [
+          {
+            to: 9,
+            sender: motion.pose(1),
+            recipient: visitor,
+            progress: visitor.card,
+          },
+        ];
+      return trip ? [] : motion.cards;
+    },
+    step(dt) {
+      elapsed += dt;
+      motion.step(dt);
+      if (trip) visitor = trip.at(start + elapsed * 1.8);
+    },
+  };
+  return frame;
+}
