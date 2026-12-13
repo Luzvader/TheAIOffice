@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId } from "./access.ts";
@@ -54,7 +55,11 @@ export async function revokeSessions(
 export type Provider = {
   // Valida y consume un código de un solo uso. Solo el proveedor acredita el MFA.
   exchange(code: string): Promise<unknown>;
-  resolveRole(workspaceId: string, userId: string): Promise<unknown>;
+  resolveRole(
+    workspaceId: string,
+    userId: string,
+    signal: AbortSignal,
+  ): Promise<unknown>;
 };
 
 const identity = z.strictObject({
@@ -79,7 +84,13 @@ export function createSessions(
   provider: Provider,
 ) {
   async function checkRole(userId: string, mfa: boolean) {
-    const current = role.parse(await provider.resolveRole(workspaceId, userId));
+    const signal = AbortSignal.timeout(2000);
+    const value = await Promise.race([
+      provider.resolveRole(workspaceId, userId, signal),
+      once(signal, "abort"),
+    ]);
+    signal.throwIfAborted();
+    const current = role.parse(value);
     if (current === "admin" && mfa !== true) throw new Error("DENIED");
   }
 
@@ -116,28 +127,35 @@ export function createSessions(
     if (!result.rowCount) throw new Error("DENIED");
   }
 
-  // Los bloqueos de lectura se mantienen hasta terminar cada operación, incluso
-  // durante la escritura de un evento. No se retienen entre sondeos.
-  function authorized<T>(
+  // Consultar al proveedor fuera de la transacción para no retener una conexión
+  // ni impedir una baja mientras se espera. La cookie se vuelve a verificar al
+  // tomar el bloqueo, incluida la identidad para la que se resolvió el rol.
+  async function authorized<T>(
     token: string,
     project: string | null,
-    work: (
-      db: PoolClient,
-      scope: string[],
-      revision: string | null,
-    ) => Promise<T>,
+    work: (db: PoolClient, scope: string[]) => Promise<T>,
+    publish?: (result: T, revision: string) => void,
   ) {
+    const digest = hash(token);
+    const key = [workspaceId, digest];
+    const {
+      rows: [session],
+    } = await pool.query(
+      `SELECT user_id, mfa FROM office.web_sessions WHERE ${valid}`,
+      key,
+    );
+    if (!session) throw new Error("DENIED");
+    const { user_id: user, mfa } = session;
+    await checkRole(user, mfa);
+
     return transaction(pool, async (db) => {
-      const digest = hash(token);
-      const {
-        rows: [session],
-      } = await db.query(
-        `SELECT user_id,mfa FROM office.web_sessions WHERE ${valid} FOR SHARE`,
-        [workspaceId, digest],
+      const locked = await db.query(
+        `SELECT 1 FROM office.web_sessions WHERE ${valid}
+         AND user_id = $3 AND mfa = $4 FOR SHARE`,
+        [...key, user, mfa],
       );
-      if (!session) throw new Error("DENIED");
-      const user = session.user_id;
-      let revision: string | null = null;
+      if (!locked.rowCount) throw new Error("DENIED");
+      let revision: string | undefined;
       if (project !== null) {
         const membership = await db.query(
           `SELECT xmin::text AS revision FROM office.members
@@ -147,17 +165,21 @@ export function createSessions(
         if (!membership.rowCount) throw new Error("DENIED");
         revision = membership.rows[0].revision;
       }
-      await checkRole(user, session.mfa);
-      // El bloqueo de afiliación o el proveedor pueden haber consumido el plazo.
+      const result = await work(db, [workspaceId, project ?? "", user, digest]);
+      // Una espera de SQL puede haber agotado el plazo. Antes de publicar o
+      // confirmar, descartar lecturas caducadas y revertir posibles escrituras.
       const current = await db.query(
         `SELECT 1 FROM office.web_sessions WHERE ${valid}`,
-        [workspaceId, digest],
+        key,
       );
       if (!current.rowCount) throw new Error("DENIED");
-      return work(db, [workspaceId, project ?? "", user, digest], revision);
+      if (publish) {
+        if (!revision) throw new Error("DENIED");
+        publish(result, revision);
+      }
+      return result;
     });
   }
-
   function check(token: string) {
     return authorized(token, null, async () => {});
   }
@@ -214,16 +236,20 @@ export function createSessions(
     run: string,
     send: (snapshot: string, revision: string) => void,
   ) {
-    return authorized(token, project, async (db, _scope, revision) => {
-      if (!revision) throw new Error("DENIED");
-      const { rows } = await db.query(
-        `SELECT desk, role, state, version
+    return authorized(
+      token,
+      project,
+      async (db) => {
+        const { rows } = await db.query(
+          `SELECT desk, role, state, version
          FROM office.tasks JOIN office.events USING (workspace_id,project_id,correlation_id,task_id,version)
          WHERE workspace_id = $1 AND project_id = $2 AND correlation_id = $3 ORDER BY desk`,
-        [workspaceId, project, run],
-      );
-      send(JSON.stringify(scene.parse(rows)), revision);
-    });
+          [workspaceId, project, run],
+        );
+        return JSON.stringify(scene.parse(rows));
+      },
+      send,
+    );
   }
 
   return { login, logout, check, list, read, write, publish };
