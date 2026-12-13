@@ -2,6 +2,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { startCluster } from "./postgres-cluster.mjs";
 import { createPostgresOffice, migrate } from "../src/postgres.ts";
+import { acceptedProfiles, createTaskRun } from "../src/tasks.ts";
 import plan from "../examples/plan.json" with { type: "json" };
 import project from "../examples/project.json" with { type: "json" };
 
@@ -310,6 +311,78 @@ test("un fallo de almacenamiento revierte el evento y el inventario incluso si s
     0,
   );
   await assert.rejects(run.inventory("ines"), /RUN_INVALIDATED/);
+});
+
+test("los recibos y el historial de la oficina no dan acceso al perfil interno", async (t) => {
+  const { repo } = await setup(t);
+  const run = await repo.startRun("ines", "one", job("one"));
+  const send = commands(run);
+  await send("plan", "plan");
+  await review(send);
+  const [receipt] = await send("hr", "accept", {}, "leo");
+  assert.equal(acceptedProfiles(receipt), undefined);
+  assert.equal(acceptedProfiles((await run.history("leo")).at(-1)), undefined);
+});
+
+test("el lote conserva la aprobación original aunque el llamante reutilice su lista", async (t) => {
+  const { repo } = await setup(t);
+  const run = createTaskRun({
+    ...job("one"),
+    sessionId: "ines",
+    resolveSession: (userId) => ({
+      userId,
+      workspaceId: "estudio",
+      projectId: "one",
+    }),
+  });
+  const send = commands(run);
+  await send("plan", "plan");
+  await review(send);
+  await repo.appendEvents("ines", "one", run.history("ines"));
+  const approval = await send("hr", "accept", {}, "leo");
+  const pending = repo.appendEvents("leo", "one", approval);
+  approval[0] = { ...approval[0] };
+  await pending;
+  await repo.createProject("eli", "two");
+  const next = await repo.startRun("eli", "two", job("two"));
+  assert.deepEqual((await next.staffing("eli")).hires, []);
+});
+
+test("una sesión que caduca al comprobar la afiliación no confirma el alta", async (t) => {
+  const { pool } = await setup(t);
+  let expired = false;
+  const repo = createPostgresOffice(pool, {
+    workspaceId: "estudio",
+    resolveSession(userId) {
+      if (userId === "leo") {
+        if (expired) return undefined;
+        queueMicrotask(() => {
+          expired = true;
+        });
+      }
+      return { userId, workspaceId: "estudio", role: "member" };
+    },
+    isActiveUser: () => true,
+  });
+  const run = await repo.startRun("ines", "one", job("one"));
+  const send = commands(run);
+  await send("plan", "plan");
+  await review(send);
+  await assert.rejects(
+    run.dispatch("leo", {
+      schemaVersion: 1,
+      commandId: "approve",
+      taskId: "hr",
+      action: "accept",
+      expectedVersion: 5,
+    }),
+    /DENIED/,
+  );
+  assert.deepEqual(
+    (await pool.query("SELECT * FROM office.hired_resources")).rows,
+    [],
+  );
+  assert.equal((await run.history("ines")).at(-1).state, "review");
 });
 
 test("una aceptación de RRHH inventada no se puede adjuntar al historial", async (t) => {
