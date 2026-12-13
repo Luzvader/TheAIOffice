@@ -372,3 +372,14 @@ test("cualquier cambio del permiso obliga a reabrir el proyecto sin conservar el
     await assert.rejects(link.save(plan));
   }
 });
+
+test("el color de paredes local también se aplica al plano de proyecto", async () => {
+  const { projectLayout } = await import("../src/view/project.mjs");
+  const project = projectLayout(make());
+  const { world } = buildOffice({ ...design({ wall: "#1122ef" }), project });
+  let walls = 0;
+  world.traverse((node) => {
+    if (node.material?.color.getHex() === 0x1122ef) walls++;
+  });
+  assert.ok(walls > 0);
+});

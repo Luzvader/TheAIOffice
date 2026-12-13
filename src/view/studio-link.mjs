@@ -16,11 +16,11 @@ const options = {
   credentials: "same-origin",
 };
 
-export async function login(code) {
+export async function login(code, signal) {
   const result = await fetch("/login", {
     ...options,
     ...post({ code }, "login"),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
   });
   if (!result.ok) deny();
 }
