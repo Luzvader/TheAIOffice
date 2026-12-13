@@ -1,0 +1,290 @@
+import { roomViews } from "./site.mjs";
+
+const meetingLabel = (n) =>
+  n + (n === 1 ? " sala de reuniones" : " salas de reuniones");
+const countLabel = (used, total) =>
+  used +
+  " de " +
+  total +
+  (total === 1 ? " puesto" : " puestos") +
+  " · " +
+  (total - used) +
+  (total - used === 1 ? " libre" : " libres");
+
+// Los nombres del usuario se quedan fuera del dibujo. Todos los números
+// proceden del mismo plano que recibe la cámara.
+function renderMap(doc, site, used, choose) {
+  function svg(tag, attrs = {}, children = []) {
+    const node = doc.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, val] of Object.entries(attrs))
+      node.setAttribute(key, String(val));
+    node.append(...children);
+    return node;
+  }
+  function rect(x, y, width, height, fill, rx = 0.15, more = {}) {
+    return svg("rect", {
+      x: x - width / 2,
+      y: y - height / 2,
+      width,
+      height,
+      fill,
+      rx,
+      ...more,
+    });
+  }
+  function circle(cx, cy, r, fill, attrs = {}) {
+    return svg("circle", { cx, cy, r, fill, ...attrs });
+  }
+  function label(x, y, size, caption, fill = "#234337") {
+    const text = svg("text", {
+      x,
+      y,
+      "font-size": size,
+      fill,
+      "text-anchor": "middle",
+      "font-weight": 750,
+    });
+    text.textContent = caption;
+    return text;
+  }
+  const pad = 0.22,
+    cy = (site.back + site.front) / 2;
+  const canvas = svg(
+    "svg",
+    {
+      viewBox: [
+        site.left - pad,
+        site.back - pad,
+        site.width + 2 * pad,
+        site.depth + 2 * pad,
+      ].join(" "),
+      "aria-hidden": "true",
+      focusable: "false",
+      "data-size":
+        site.width > 40 ? "large" : site.width > 30 ? "wide" : "small",
+    },
+    [
+      rect(0, cy, site.width, site.depth, "#f8ecd5", 0.26, {
+        stroke: "#466659",
+        "stroke-width": 0.16,
+      }),
+    ],
+  );
+  for (const z of site.aisles) {
+    canvas.append(
+      svg("path", {
+        d: "M " + (site.left + 0.65) + " " + z + " H " + site.lane,
+        stroke: "#a88b65",
+        "stroke-width": 0.07,
+        "stroke-dasharray": "0.18 0.26",
+      }),
+    );
+  }
+  if (site.aisles.length > 1)
+    canvas.append(
+      svg("path", {
+        d: "M " + site.lane + " 0 V " + site.aisles.at(-1),
+        stroke: "#a88b65",
+        "stroke-width": 0.07,
+        "stroke-dasharray": "0.18 0.26",
+      }),
+    );
+  const groups = new Map();
+  const colors = {
+    ceo: "#e5efdc",
+    desks: "#fffdf5",
+    meeting: "#fce4b8",
+    break: "#ddece9",
+  };
+  for (const r of site.rooms) {
+    const { x, z, w, d, kind } = r;
+    const floor = svg("g", { "data-zone": r.id });
+    const frame = rect(x, z, w - 0.18, d - 0.15, colors[kind], 0.2, {
+      stroke: "#547469",
+      "stroke-width": 0.095,
+    });
+    const opening = rect(x, r.door, 1.8, 0.42, "#f8ecd5", 0.01);
+    floor.append(frame, opening);
+    const desks = site.seats.filter((s) => s.roomId === r.id);
+    if (kind === "meeting") {
+      for (const side of [-1, 1]) {
+        floor.append(rect(x + side * 2, z + 0.36, 0.61, 0.84, "#b36738", 0.18));
+        for (const y of [-0.79, 1.51])
+          floor.append(
+            rect(x + side * 0.68, z + y, 0.77, 0.5, "#b36738", 0.17),
+          );
+      }
+      floor.append(
+        rect(x, z + 0.36, 3.3, 1.53, "#e6a56a", 0.75),
+        rect(x - 0.55, z + 0.36, 0.59, 0.72, "#fff9ec", 0.06),
+        circle(x + 0.48, z + 0.36, 0.26, "#458575"),
+      );
+      floor.append(label(x, z - 1.6, 0.68, r.label));
+    } else if (kind === "break") {
+      floor.append(
+        label(x, z - 1.55, 0.68, r.label),
+        rect(x - 0.96, z + 0.4, 1.5, 2.4, "#d47950", 0.45),
+        rect(x - 1.45, z + 0.4, 0.47, 2.18, "#af5334"),
+        circle(x + 0.54, z + 0.38, 0.84, "#e4b578"),
+        circle(x + 2, z - 0.42, 0.46, "#5a9370"),
+        circle(x + 2.26, z - 0.69, 0.28, "#83aa6b"),
+      );
+    } else {
+      const width =
+        kind === "ceo" ? 4.8 : Math.max(3, Math.ceil(desks.length / 2) * 2.12);
+      floor.append(
+        rect(x, z + 0.12, width, 1.54, "#f5d399", 0.18, {
+          stroke: "#bc9767",
+          "stroke-width": 0.06,
+        }),
+      );
+      floor.append(label(x, z + 0.34, 0.65, r.label));
+      for (const seat of desks) {
+        const busy = seat.desk <= used;
+        const y = seat.z;
+        floor.append(
+          circle(seat.x, y, 0.55, busy ? "#235e4c" : "#fff", {
+            stroke: busy ? "#235e4c" : "#527865",
+            "stroke-width": 0.075,
+            "data-seat": seat.desk,
+            "data-used": busy,
+          }),
+        );
+        floor.append(
+          label(
+            seat.x,
+            y + 0.18,
+            seat.desk === 100 ? 0.46 : 0.54,
+            String(seat.desk),
+            busy ? "white" : "#315347",
+          ),
+        );
+      }
+    }
+    floor.onclick = () => choose(r.id);
+    groups.set(r.id, floor);
+    canvas.append(floor);
+  }
+  return {
+    canvas,
+    highlight(id, host) {
+      for (const [key, room] of groups)
+        room.setAttribute("data-selected", String(key === id));
+      if (host.dataset.zoom !== "true") return;
+      const rect = groups.get(id)?.getBoundingClientRect?.();
+      if (!rect) return;
+      const area = host.getBoundingClientRect();
+      host.scrollTo({
+        left:
+          host.scrollLeft +
+          rect.left -
+          area.left +
+          (rect.width - host.clientWidth) / 2,
+        top:
+          host.scrollTop +
+          rect.top -
+          area.top +
+          (rect.height - host.clientHeight) / 2,
+        behavior: "instant",
+      });
+    },
+  };
+}
+
+export function officeMap(doc, { manual, in3D, focus, edit }) {
+  const $ = (id) => doc.getElementById(id);
+  const dialog = $("map-dialog");
+  const select = $("map-select");
+  let plan;
+  function open() {
+    manual();
+    const { site, name, used } = plan;
+    const rooms = roomViews(site);
+    const count = meetingLabel(site.meetings);
+    $("map-title").textContent = name;
+    $("map-summary").textContent = countLabel(used, site.limit) + " · " + count;
+    select.replaceChildren(
+      ...rooms.map((room) => {
+        const option = doc.createElement("option");
+        option.value = room.id;
+        option.textContent = room.id === "all" ? "Toda la planta" : room.label;
+        return option;
+      }),
+    );
+    const map = $("map-image");
+    const zoom = $("map-zoom");
+    function scale(detail) {
+      map.dataset.zoom = String(detail);
+      zoom.textContent = detail ? "Ajustar plano" : "Ampliar plano";
+      if (!detail) {
+        map.scrollTop = map.scrollLeft = 0;
+      }
+    }
+    function choose(id) {
+      const room = rooms.find((r) => r.id === id) ?? rooms[0];
+      select.value = room.id;
+      image.highlight(room.id, map);
+      const seats = site.seats.filter((s) => s.roomId === room.id);
+      const busy = seats.filter((s) => s.desk <= used).map((s) => s.desk);
+      const free = seats.filter((s) => s.desk > used).map((s) => s.desk);
+      $("map-detail").textContent = seats.length
+        ? [
+            room.label,
+            countLabel(busy.length, seats.length),
+            busy.length &&
+              (busy.length === 1 ? "Ocupado " : "Ocupados ") + busy.join(", "),
+            free.length &&
+              (free.length === 1 ? "Libre " : "Libres ") + free.join(", "),
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : room.id === "all"
+          ? "Elige un espacio en el plano o en la lista. Cada número identifica un puesto."
+          : room.kind === "meeting"
+            ? "Sala compartida para reuniones. Sus sillas no cuentan como puestos de trabajo."
+            : room.kind === "break"
+              ? "Zona de descanso y café."
+              : "Zona de trabajo sin puestos asignados.";
+    }
+    const image = renderMap(doc, site, used, choose);
+    map.replaceChildren(image.canvas);
+    scale(false);
+    zoom.onclick = () => {
+      scale(map.dataset.zoom !== "true");
+      image.highlight(select.value, map);
+    };
+    select.onchange = () => choose(select.value);
+    choose("all");
+    $("map-view").hidden = !in3D();
+    $("map-view").onclick = () => {
+      const target = rooms.find((r) => r.id === select.value) ?? rooms[0];
+      dialog.close();
+      focus(target);
+    };
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+  $("map-open").onclick = open;
+  $("map-close").onclick = () => dialog.close();
+  $("map-edit").onclick = () => {
+    dialog.close();
+    edit();
+  };
+  return {
+    get open() {
+      return dialog.open;
+    },
+    update(next) {
+      plan = next;
+      const n = plan.site.meetings;
+      $("map-count").textContent = n + (n === 1 ? " sala" : " salas");
+      $("map-open").setAttribute(
+        "aria-label",
+        "Plano · " + plan.name + " · " + meetingLabel(n),
+      );
+    },
+    fallback() {
+      $("map-view").hidden = true;
+    },
+  };
+}

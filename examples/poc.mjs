@@ -63,6 +63,8 @@ const files = new Map([
   ["/poc.css", new URL("../src/view/poc.css", import.meta.url)],
   ["/poc.mjs", new URL("../src/view/poc.mjs", import.meta.url)],
   ["/poc-staff.mjs", new URL("../src/view/poc-staff.mjs", import.meta.url)],
+  ["/poc-map.mjs", new URL("../src/view/poc-map.mjs", import.meta.url)],
+  ["/poc-map.css", new URL("../src/view/poc-map.css", import.meta.url)],
   ["/tour.mjs", new URL("../src/view/tour.mjs", import.meta.url)],
   ["/poc-cases.mjs", new URL("../src/view/poc-cases.mjs", import.meta.url)],
   ["/poc-lab.mjs", new URL("../src/view/poc-lab.mjs", import.meta.url)],

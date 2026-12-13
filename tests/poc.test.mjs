@@ -202,6 +202,9 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     "/poc-handoff.mjs",
     "/poc-run.mjs",
     "/poc-staff.mjs",
+    "/site.mjs",
+    "/poc-map.mjs",
+    "/poc-map.css",
     "/stage.mjs",
     "/expansion.mjs",
     "/staffing.mjs",
@@ -319,6 +322,7 @@ async function textGuide(
     document: {
       getElementById: get,
       createElement: element,
+      createElementNS: element,
       addEventListener(key, fn) {
         if (key === "keydown") keydown = fn;
       },
@@ -1367,4 +1371,216 @@ test("si se pierde la vista 3D, la lista deja de ofrecer botones sin destino", a
   advance(0.3);
   assert.equal(get("list").hidden, false);
   assert.equal(first().onclick, undefined);
+});
+
+function floorCamera() {
+  const scenes = [];
+  let room, person;
+  return {
+    scenes,
+    get room() {
+      return room;
+    },
+    get follow() {
+      return person;
+    },
+    view: {
+      configure(c) {
+        scenes.push(c);
+      },
+      location(value, target) {
+        room = value;
+        person = target;
+      },
+      draw() {},
+      invalidate() {},
+    },
+  };
+}
+test("subir el máximo redimensiona toda la planta vacía y cada alta solo ocupa puestos existentes", async (t) => {
+  const camera = floorCamera();
+  const { get, click, roster } = await textGuide(t, true, {
+    view: camera.view,
+    projects: true,
+  });
+  const latest = () => camera.scenes.at(-1);
+  const first = latest().site;
+  assert.equal(first.limit, 12);
+  assert.equal(first.meetings, 2);
+  assert.equal(first.seats.length, 12);
+  assert.equal(roster().length, 5);
+  assert.equal(get("scene").dataset.expanded, "true");
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "18";
+  await f.save.onclick();
+  const resize = latest().site;
+  assert.ok(resize.width > first.width && resize.depth > first.depth);
+  assert.equal(resize.meetings, 3);
+  assert.equal(resize.seats.length, 18);
+  assert.equal(roster().length, 5);
+  f.team.value = "Web";
+  f.size.value = "4";
+  await f.add.onclick();
+  f.team.value = "QA";
+  f.size.value = "3";
+  await f.add.onclick();
+  assert.deepEqual(latest().site, resize);
+  assert.equal(roster().length, 12);
+  for (const p of latest().staff.slice(5)) {
+    const pose = latest().sample(p);
+    const seat = resize.seats[p.desk - 1];
+    assert.deepEqual(
+      [pose.x, pose.z, pose.angle],
+      [seat.x, seat.z, seat.angle],
+    );
+  }
+  f.limit.value = "11";
+  await f.save.onclick();
+  assert.equal(latest().site.limit, 18);
+  f.limit.value = "12";
+  await f.save.onclick();
+  assert.deepEqual(latest().site, first);
+  assert.equal(roster().length, 12);
+  click("staff-done");
+  click("begin-project");
+  click("run-next");
+  assert.deepEqual(latest().site, first);
+});
+test("la consultora conserva cinco planos distintos y recupera su sede y la fase de trabajo", async (t) => {
+  const camera = floorCamera();
+  const { get, click } = await textGuide(t, true, {
+    view: camera.view,
+    projects: true,
+  });
+  const site = () => camera.scenes.at(-1).site;
+  click("choose-consulting");
+  const headquarters = site();
+  assert.equal(headquarters.limit, 12);
+  click("staff-open");
+  const picker = get("staff-floor");
+  const select = (n) => {
+    picker.value = String(n);
+    picker.onchange();
+  };
+  const sites = [];
+  for (let i = 0; i < 4; i++) {
+    select(i);
+    sites.push(site());
+  }
+  assert.equal(
+    new Set(
+      [headquarters, ...sites].map((s) => s.rooms.map((r) => r.id).join()),
+    ).size,
+    5,
+  );
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "24";
+  await f.save.onclick();
+  assert.equal(site().meetings, 4);
+  sites[3] = site();
+  select(0);
+  assert.deepEqual(site(), sites[0]);
+  click("staff-done");
+  click("staff-back");
+  assert.deepEqual(site(), headquarters);
+  click("begin-project");
+  click("run-next");
+  for (const expected of sites) {
+    click("run-next");
+    assert.deepEqual(site(), expected);
+  }
+  click("choose-web");
+  assert.notDeepEqual(site(), sites[0]);
+});
+test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible sin avanzar el proyecto", async (t) => {
+  const camera = floorCamera();
+  const { get, click, advance, key } = await textGuide(t, false, {
+    view: camera.view,
+    projects: true,
+  });
+  click("begin-project");
+  click("map-open");
+  assert.equal(get("map-dialog").open, true);
+  advance(20);
+  assert.equal(key("ArrowRight"), false);
+  assert.equal(get("run-index").textContent, "1 / 7");
+  assert.match(get("map-summary").textContent, /5 de 12.*7 libres.*2 salas/);
+  assert.equal(get("map-select").children.length, 7);
+  const svg = get("map-image").children[0];
+  assert.ok(svg.getAttribute("viewBox"));
+  const picker = get("map-select");
+  picker.value = "moon";
+  picker.onchange();
+  click("map-view");
+  assert.equal(get("map-dialog").open, false);
+  assert.equal(camera.room.id, "moon");
+  assert.equal(get("room").textContent, "Sala Luna");
+  assert.equal(camera.follow, undefined);
+  click("overview");
+  assert.equal(camera.room.id, "all");
+  click("map-open");
+  click("map-edit");
+  assert.equal(get("staff-dialog").open, true);
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "6";
+  await f.save.onclick();
+  click("staff-done");
+  click("map-open");
+  assert.match(
+    get("map-summary").textContent,
+    /5 de 6.*1 libre.*1 sala de reuniones/,
+  );
+  assert.equal(get("map-select").children.length, 5);
+  assert.ok(!get("map-select").children.some((o) => o.value === "moon"));
+  click("map-close");
+});
+test("el plano sigue disponible sin WebGL y la visita no figura como puesto adicional", async (t) => {
+  const { get, click, jump } = await textGuide(t, true);
+  jump(4);
+  click("meeting");
+  click("map-open");
+  assert.equal(get("map-view").hidden, true);
+  assert.match(get("map-summary").textContent, /5 de 12.*7 libres/);
+  click("map-close");
+  click("outbound");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /1 de 12.*11 libres/);
+  click("map-edit");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "1";
+  await f.save.onclick();
+  click("staff-done");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /1 de 1.*0 libres/);
+  click("map-close");
+  click("meeting");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /5 de 12.*7 libres/);
+});
+
+test("la ampliación del plano conserva la sala elegida y el texto permite localizar puestos sin 3D", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.limit.value = "100";
+  await f.save.onclick();
+  click("staff-done");
+  click("map-open");
+  const picker = get("map-select");
+  picker.value = "desks-17";
+  picker.onchange();
+  assert.match(get("map-detail").textContent, /Libres [0-9]+, [0-9]+/);
+  assert.equal(get("map-image").dataset.zoom, "false");
+  click("map-zoom");
+  assert.equal(get("map-image").dataset.zoom, "true");
+  assert.equal(picker.value, "desks-17");
+  click("map-zoom");
+  assert.equal(get("map-image").dataset.zoom, "false");
+  const svg = get("map-image").children[0];
+  const zone = svg.children.find((g) => g.getAttribute("data-zone") === "ceo");
+  zone.onclick();
+  assert.equal(picker.value, "ceo");
+  assert.match(get("map-detail").textContent, /Dirección.*1 de 1.*Ocupado.*1/);
+  click("map-close");
 });

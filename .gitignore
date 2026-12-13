@@ -225,3 +225,6 @@ GEMINI.md
 
 !/src/view/site.mjs
 !/src/view/site.d.mts
+
+!/src/view/poc-map.mjs
+!/src/view/poc-map.css

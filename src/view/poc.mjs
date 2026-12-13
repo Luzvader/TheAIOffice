@@ -7,7 +7,8 @@ import { cases } from "./poc-cases.mjs";
 import { renderExample, teamFor } from "./poc-lab.mjs";
 import { mountPreview } from "./poc-web.mjs";
 import { rooms } from "./day.mjs";
-import { wingLayout, wingPose } from "./expansion.mjs";
+import { roomViews, seatFor } from "./site.mjs";
+import { officeMap } from "./poc-map.mjs";
 import { demoStaffing, officeLevel } from "./poc-staff.mjs";
 import { subCEO } from "./visit.mjs";
 
@@ -139,6 +140,19 @@ async function start(data, loadStage, mode) {
     refresh: () => configure(true),
     visit: visitOffice,
   });
+  const map = officeMap(document, {
+    manual,
+    in3D: () => Boolean(view),
+    edit: () => $("staff-open").onclick(),
+    focus: (room) => {
+      if (!view || unmount) return;
+      if (list) showList(false);
+      if (room.id === "all") return overview();
+      $("room").textContent = room.label;
+      withView((stage) => stage.location(room));
+      draw(0, true);
+    },
+  });
   function visitOffice(floor) {
     const original = inspected ?? { team, scene };
     if (officeLevel(story, original.team, original.scene) === floor) {
@@ -159,7 +173,7 @@ async function start(data, loadStage, mode) {
     $("staff-open").focus({ preventScroll: true });
   };
   function followAgent(person) {
-    if (!view || unmount || staffing.open) return;
+    if (!view || unmount || staffing.open || map.open) return;
     manual();
     if (list) showList(false);
     $("room").textContent = person.name + " · " + person.title;
@@ -169,28 +183,49 @@ async function start(data, loadStage, mode) {
 
   // Rebuild geometry only if the set of actors or furniture changes.
   let built,
+    activeSite,
     members = [];
   function configure(all = false) {
     $("staff-back").hidden = !inspected;
-    const extras = staffing.select(story, team, scene, interactive);
-    $("scene").dataset.expanded = String(extras.length > 0);
+    const wasUpper = scene.upper;
+    let places = staffing.select(story, team, scene, interactive);
+    scene.locate(places.main, places.upper);
+    if (wasUpper !== scene.upper)
+      places = staffing.select(story, team, scene, interactive);
+    const { site, extras } = places;
+    activeSite = site;
+    map.update(places);
+    $("scene").dataset.expanded = String(site.limit > 5);
     members = [...scene.staff, ...extras];
     const key = JSON.stringify([
       team.id,
+      story.id,
+      officeLevel(story, team, scene),
+      site.limit,
       scene.mode,
       scene.upper,
       alternate,
       extras.map((p) => p.team),
     ]);
     if (view && key !== built) {
-      const wing = wingLayout(members);
       const options = {
+        site,
         staff: members,
         mode: scene.mode,
         upper: scene.upper,
         style: scene.style,
-        sample: (person) =>
-          person.id >= 10 ? wingPose(wing, person) : scene.sample(person),
+        sample: (person) => {
+          if (person.id < 10) return scene.sample(person);
+          const seat = seatFor(site, person);
+          return {
+            ...seat,
+            place: seat.roomId,
+            y: 0,
+            action: "sip",
+            sit: 1,
+            carry: true,
+          };
+        },
         cards: () => scene.cards(),
       };
       withView((stage) => stage.configure(options));
@@ -251,7 +286,9 @@ async function start(data, loadStage, mode) {
         : focus && focus.frame !== 5
           ? scene.people.find((p) => p.id === focus.actor)
           : undefined;
-    const room = all ? rooms[0] : scene.room;
+    const views = roomViews(activeSite);
+    const room =
+      (all ? null : views.find((r) => r.id === scene.room.id)) ?? views[0];
     $("room").textContent = scene.upper
       ? "Planta de " + team.floor
       : story.id === "consulting" && scene.mode
@@ -285,6 +322,7 @@ async function start(data, loadStage, mode) {
 
   function fallback() {
     view = null;
+    map.fallback();
     missing = true;
     renderRoster();
     $("team-view").hidden = true;
@@ -420,11 +458,13 @@ async function start(data, loadStage, mode) {
     $("preview-host").replaceChildren();
     $("preview-host").hidden = true;
     $("scene-heading").hidden = false;
+    $("map-open").hidden = false;
     $("toolbar").hidden = false;
     showList(list);
   }
   function openPreview(update) {
     $("scene-heading").hidden = true;
+    $("map-open").hidden = true;
     $("zoom").hidden = true;
     $("world").hidden = true;
     $("list").hidden = true;
@@ -504,6 +544,7 @@ async function start(data, loadStage, mode) {
       help.open ||
       chooser.open ||
       staffing.open ||
+      map.open ||
       $("run-record").open ||
       event.isComposing ||
       $("delivery-host").contains(event.target) ||
@@ -629,6 +670,7 @@ async function start(data, loadStage, mode) {
       !help.open &&
       !chooser.open &&
       !staffing.open &&
+      !map.open &&
       !$("run-record").open &&
       !playback.paused
     ) {

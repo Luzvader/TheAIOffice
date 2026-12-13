@@ -99,28 +99,67 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
         }
       : team.style,
   );
-  const intro = chapter.frame === 0 && day(style);
-  const trip = chapter.id === "floors" && visit(1, "both");
+  const travelling = chapter.id === "floors";
   const colleagues = team.floor && team.id !== "dev" ? people.slice(1) : [];
   const mainStaff =
-    trip && team.headquarters
+    travelling && team.headquarters
       ? people.map((p, i) => ({
           ...p,
           title: team.headquarters[i],
           color: staff[i].color ?? p.color,
         }))
       : people;
-  const motion = activity(style);
-  motion.update(people, true, !!trip);
-  if (!paused && !trip) motion.update(people);
-  const stops = trip && {
-    outbound: 10,
-    meeting: trip.meeting + 2.6,
-    return: trip.duration - 1,
-  };
-  let travelTime = trip && (paused ? stops.meeting : stops.outbound);
-  let visitor = trip && trip.at(travelTime);
+  let intro,
+    motion,
+    upstairs,
+    trip,
+    stops,
+    travelTime,
+    visitor,
+    floor,
+    destination,
+    stopName;
+  // Conservar la parada o la fase del trayecto cuando cambia el aforo.
+  function locate(main, upper) {
+    if (motion && floor === main && destination === upper) return;
+    floor = main;
+    destination = upper;
+    intro = chapter.frame === 0 && day(style, main);
+    function positions(site) {
+      const state = activity(style, site);
+      state.update(people, true, travelling);
+      if (!paused && !travelling) state.update(people);
+      return state;
+    }
+    motion = positions(main);
+    if (!travelling) return;
+    upstairs = colleagues.length && upper ? positions(upper) : motion;
+    const previous = trip;
+    trip = visit(1, "both", main && upper ? { main, upper } : undefined);
+    stops = {
+      outbound: 10,
+      meeting: trip.meeting + 2.6,
+      return: trip.duration - 1,
+    };
+    if (!previous || stopName)
+      travelTime = stops[stopName ?? (paused ? "meeting" : "outbound")];
+    else if (travelTime < previous.meeting)
+      travelTime *= trip.meeting / previous.meeting;
+    else if (travelTime <= previous.meeting + 5.6)
+      travelTime += trip.meeting - previous.meeting;
+    else {
+      const remaining =
+        (previous.duration - travelTime) /
+        (previous.duration - previous.meeting - 5.6);
+      travelTime =
+        trip.duration -
+        Math.max(0, remaining) * (trip.duration - trip.meeting - 5.6);
+    }
+    visitor = trip.at(travelTime);
+  }
+  locate();
   const frame = {
+    locate,
     people,
     style,
     // The camera follows the actual meeting or desk poses of this snapshot.
@@ -151,7 +190,9 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
     },
     sample(person) {
       if (person.id === subCEO.id) return visitor;
-      return intro ? intro(person, elapsed) : motion.pose(person.id);
+      return intro
+        ? intro(person, elapsed)
+        : (this.upper ? upstairs : motion).pose(person.id);
     },
     cards() {
       if (visitor?.card)
@@ -166,6 +207,7 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
       return trip ? [] : motion.cards;
     },
     stop(name) {
+      stopName = name;
       travelTime = stops[name];
       visitor = trip.at(travelTime);
     },
@@ -173,6 +215,8 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
       elapsed += dt;
       motion.step(dt);
       if (trip) {
+        stopName = undefined;
+        if (upstairs !== motion) upstairs.step(dt);
         travelTime += dt * 1.8;
         visitor = trip.at(travelTime);
       }

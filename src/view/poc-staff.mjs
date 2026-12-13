@@ -1,4 +1,5 @@
 import { capacity, extraStaff } from "./staffing.mjs";
+import { officeLayout } from "./site.mjs";
 import { mountStaffing } from "./staffing-ui.mjs";
 import { departments } from "./poc-lab.mjs";
 
@@ -45,12 +46,19 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
     message(roster.temporary);
     refresh();
   }
-  function select(story, team, scene, interactive) {
-    const floor = officeLevel(story, team, scene);
+  function office(story, floor) {
     const key = "TheAIOffice:demo:staff:1:" + story.id + ":" + floor;
     if (!rosters.has(key))
       rosters.set(key, load(key, story.id === "dev" && floor === 0 ? 1 : 5));
-    active = rosters.get(key);
+    const roster = rosters.get(key);
+    const limit = roster.settings.agentLimit;
+    if (roster.site?.limit !== limit)
+      roster.site = officeLayout("demo/office/" + story.id, limit, floor + 1);
+    return roster;
+  }
+  function select(story, team, scene, interactive) {
+    const floor = officeLevel(story, team, scene);
+    active = office(story, floor);
     active.floor = floor;
     active.changeable = interactive && story.id === "consulting";
     active.name =
@@ -67,7 +75,18 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
       "aria-label",
       "Ampliar oficina · " + count + " agentes · " + active.name,
     );
-    return people;
+    const main = scene.mode ? office(story, -1).site : active.site;
+    const upper = scene.mode
+      ? office(story, officeLevel(story, team, { upper: true })).site
+      : undefined;
+    return {
+      main,
+      upper,
+      site: active.site,
+      name: active.name,
+      used: base + people.length,
+      extras: people,
+    };
   }
   function mount() {
     unmount?.();
