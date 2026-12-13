@@ -443,3 +443,41 @@ test("el recurso del plano solo se habilita con la escena que lo ofrece", async 
   const res = await fetch("http://127.0.0.1:" + app.address().port + path);
   assert.equal(res.status, asset(path) ? 200 : 404);
 });
+test("Espacio abre los detalles nativos y la vista de equipo distingue la ida de la vuelta", async (t) => {
+  const { get, jump, click, key, advance } = await textGuide(t, true);
+  jump(4);
+  click("outbound");
+  assert.match(get("trip-status").textContent, /Ida/);
+  click("return");
+  assert.match(get("trip-status").textContent, /Vuelta/);
+  const { shortcut } = await guide();
+  assert.equal(
+    shortcut({ key: " ", target: { tagName: "SUMMARY" } }),
+    undefined,
+  );
+  key("ArrowLeft");
+  click("next");
+  assert.match(get("trip-status").textContent, /Entrega/);
+  key("End");
+  click("next");
+  assert.equal(get("brief").hidden, false);
+  click("auto");
+  advance(150);
+  assert.equal(get("finish").hidden, false);
+  assert.equal(get("auto").getAttribute("aria-checked"), "false");
+});
+
+test("se entrega la tarjeta durante la visita, nunca en el ascensor", async () => {
+  const { frames } = (await server()).story();
+  const { shot, chapters } = await guide();
+  const floor = chapters.find((c) => c.id === "floors");
+  const scene = shot(frames, floor, 0, false, false);
+  assert.deepEqual(scene.cards(), []);
+  scene.stop("meeting");
+  const [card] = scene.cards();
+  assert.equal(card.to, 9);
+  assert.equal(card.recipient.action, "talk");
+  assert.ok(card.progress > 0 && card.progress < 1);
+  scene.stop("return");
+  assert.deepEqual(scene.cards(), []);
+});
