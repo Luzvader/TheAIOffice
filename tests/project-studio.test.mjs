@@ -1620,6 +1620,41 @@ test("una sesión de eventos actualiza el puesto publicado aunque se represente 
   checkStudio(scene, officeLayout("web"), 3);
 });
 
+test("la tarjeta al SubCEO sale de la pose actual de Dirección en la planta visitada", async (t) => {
+  const scene = await openDay(
+    t,
+    undefined,
+    {},
+    {
+      reduced: true,
+      day: (_style, site) => (person) => {
+        const seat = seatFor(site, person);
+        // El origen debe seguir a la persona, incluso cuando se separa de la silla.
+        return {
+          x: seat.x + 0.25,
+          z: seat.z + 0.35,
+          place: seat.roomId,
+          action: "talk",
+        };
+      },
+    },
+  );
+  const { get } = scene;
+  get("add-floor").onclick();
+  get("destination").value = "1";
+  get("delegate").onclick();
+  assert.equal(scene.view.upper, false);
+  assert.notEqual(scene.view.site.seats[0].x, -7.6);
+  const poses = new Map(scene.staff.map((p) => [p.id, scene.pose(p)]));
+  const [card] = scene.view.cards();
+  assert.equal(card.to, 9);
+  assert.ok(card.progress > 0 && card.progress < 1);
+  assert.deepEqual(card.sender ?? poses.get(card.from), poses.get(1));
+  assert.deepEqual(card.recipient ?? poses.get(card.to), poses.get(9));
+  get("skip-visit").onclick();
+  assert.ok(!scene.view.cards()?.some((item) => item.to === 9));
+});
+
 test("una visita sin evento de dirección no introduce a un CEO ficticio en el listado", async (t) => {
   const scene = await openDay(t, undefined, {}, { reduced: true });
   const { get } = scene;
@@ -1634,6 +1669,11 @@ test("una visita sin evento de dirección no introduce a un CEO ficticio en el l
     ["hr", "ceo"],
   );
   assert.equal(scene.staff.at(-1).id, 9);
+  assert.ok(scene.pose(scene.staff.at(-1)).card > 0);
+  assert.equal(
+    scene.view.cards().some((card) => card.to === 9),
+    false,
+  );
   get("skip-visit").onclick();
   assert.equal(scene.staff.length, 1);
 });
