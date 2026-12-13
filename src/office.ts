@@ -219,5 +219,19 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
       hr: reserveHiring(selection.hires.length),
     };
   }
-  return { plan: initial, requestHire };
+  // Una alternativa aceptada puede cubrir una necesidad cuya primera alta se canceló.
+  function installedResources(
+    task: Task,
+    needs: z.infer<typeof requirements>,
+    installed: ReadonlySet<string>,
+  ) {
+    if (!needs.length) return [];
+    const selection = selectResources(
+      [{ task, requestedBy: task.id, needs }],
+      project.staffing,
+      installed,
+    );
+    if (!selection.hires.length) return selection.resources.get(task.id);
+  }
+  return { plan: initial, requestHire, installedResources };
 }

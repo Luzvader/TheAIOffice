@@ -71,7 +71,7 @@ type View = {
 };
 type Task = View & {
   assignment: Assignment;
-  required: Set<string>;
+  needs: z.infer<typeof requirements>;
   id: string;
   parentId: string | null;
   attempts: number;
@@ -137,7 +137,11 @@ export function createTaskRun({
     return actor.data.userId;
   }
   const creator = identify(sessionId);
-  const { plan, requestHire } = prepareWork(policy, creator, proposal);
+  const { plan, requestHire, installedResources } = prepareWork(
+    policy,
+    creator,
+    proposal,
+  );
   const initialHr = plan.assignments.find((a) => a.role === "hr");
   const hires = plan.hires.map((h) => ({ ...h, hiringId: initialHr!.id }));
   const installed = new Set(plan.inventory?.installed);
@@ -177,17 +181,15 @@ export function createTaskRun({
     );
   }
 
+  function initialNeeds(assignment: Assignment) {
+    return [...(assignment.requires ?? []), ...(assignment.teamRequest ?? [])];
+  }
+
   function addTask(assignment: Assignment) {
-    const { id, parentId, role, resources } = assignment;
-    // Los encargos originales heredan los requisitos previstos. Los refuerzos
-    // posteriores solo afectan al destinatario, nunca al propio puesto de RRHH.
-    const required = new Set(
-      parentId && role !== "hr" ? tasks.get(parentId)?.required : [],
-    );
-    for (const key of resources ?? []) required.add(key);
+    const { id, parentId, role } = assignment;
     const task: Task = {
       assignment,
-      required,
+      needs: initialNeeds(assignment),
       id,
       parentId,
       role,
@@ -204,8 +206,16 @@ export function createTaskRun({
   plan.assignments.forEach(addTask);
 
   function requireResources(task: Task) {
-    for (const key of task.required)
-      if (!installed.has(key)) throw new Error("HIRING_PENDING");
+    // Solo se heredan las necesidades iniciales del superior. Los refuerzos
+    // posteriores de un equipo no detienen los demás encargos ni a RRHH.
+    let current: Task | undefined = task;
+    while (current) {
+      const needs =
+        current === task ? task.needs : initialNeeds(current.assignment);
+      if (!installedResources(current.assignment, needs, installed))
+        throw new Error("HIRING_PENDING");
+      current = current.parentId ? tasks.get(current.parentId) : undefined;
+    }
   }
 
   function activateHiring(id: string) {
@@ -218,6 +228,16 @@ export function createTaskRun({
           t.assignment.resources?.includes(hire.resourceId),
       );
       if (needed) installed.add(hire.resourceId);
+    }
+    for (const t of tasks.values()) {
+      if (
+        closed(t) ||
+        t.state === "cancelling" ||
+        !t.assignment.resources?.some((key) => !installed.has(key))
+      )
+        continue;
+      const replacement = installedResources(t.assignment, t.needs, installed);
+      if (replacement) t.assignment.resources = replacement;
     }
   }
   const children = (task: Task) =>
@@ -319,6 +339,7 @@ export function createTaskRun({
           throw new Error("HIERARCHY");
         if (
           closed(target) ||
+          target.state === "queued" ||
           target.state === "cancelling" ||
           target.state === "uncertain" ||
           target.state === "review"
@@ -338,7 +359,14 @@ export function createTaskRun({
           installed,
           pending,
         );
-        for (const key of addition.resources) target.required.add(key);
+        for (const need of cmd.requires) {
+          if (
+            !target.needs.some(
+              (n) => n.kind === need.kind && n.capability === need.capability,
+            )
+          )
+            target.needs.push(need);
+        }
         target.assignment.resources = [
           ...new Set([
             ...(target.assignment.resources ?? []),
