@@ -1723,13 +1723,51 @@ test("dos salas de la misma banda se conectan directamente por su pasillo", asyn
 });
 
 function visualOnly(avatar) {
-  const visual = ["id", "desk", "look", "color", "group", "role"];
+  const visual = ["id", "desk", "look", "color", "group", "role", "room"];
+  if (Object.hasOwn(avatar, "room"))
+    assert.ok(avatar.room === "sun" || avatar.room === "moon");
   assert.ok(Number.isInteger(avatar.id));
   assert.deepEqual(
     Object.keys(avatar).filter((key) => !visual.includes(key)),
     [],
   );
 }
+
+test("las sillas conservan los grupos Sol y Luna sin exponer texto libre de sala", async (t) => {
+  const { staff } = await import("../src/view/day.mjs");
+  const original = staff[4];
+  try {
+    staff[4] = { ...original, room: "Sala de prueba" };
+    const scene = await openDay(
+      t,
+      undefined,
+      {},
+      {
+        day: () => () => ({ place: "desks", action: "stand" }),
+      },
+    );
+    scene.staff.forEach(visualOnly);
+    assert.deepEqual(
+      scene.staff.filter((p) => p.room === "sun").map((p) => p.id),
+      [2, 3, 4],
+    );
+    assert.deepEqual(
+      scene.staff.filter((p) => p.room === "moon").map((p) => p.id),
+      [6, 7, 8],
+    );
+    assert.equal(Object.hasOwn(scene.staff[0], "room"), false);
+    assert.equal(Object.hasOwn(scene.staff[4], "room"), false);
+    scene.pick(7);
+    visualOnly(scene.selected);
+    assert.equal(scene.selected.room, "moon");
+    scene.get("add-floor").onclick();
+    assert.equal(scene.staff[1].room, "sun");
+    assert.equal(scene.staff[5].room, "moon");
+    assert.equal(Object.hasOwn(scene.staff[4], "room"), false);
+  } finally {
+    staff[4] = original;
+  }
+});
 
 test("el motor recibe avatares visuales y la interfaz resuelve al equipo local por id", async (t) => {
   const scene = await openDay(t);
