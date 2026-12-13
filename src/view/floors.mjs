@@ -3,7 +3,8 @@ export function actionsFor(board, rights, item) {
   const own = item.worker === board.user;
   const work = rights.includes("work");
   if (item.state === "pending") {
-    if (work) actions.push("start");
+    const expired = board.floors.find((f) => f.number === item.floor)?.expired;
+    if (work && (!expired || item.note)) actions.push("start");
     if (
       board.manager &&
       !item.note &&

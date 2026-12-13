@@ -113,7 +113,8 @@ export async function changeDecision(
     `SELECT user_id FROM office.members WHERE ${project} AND active FOR SHARE`,
     key,
   );
-  const solo = active.rowCount === 1;
+  // Retirar al último compañero no convierte su tarea en trabajo propio.
+  const solo = active.rowCount === 1 && item.worker === user && !assigned;
   if (cmd.action === "proposeChange") {
     requireAccess(manager);
     const operator = solo

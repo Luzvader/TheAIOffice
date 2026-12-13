@@ -73,7 +73,14 @@ const command = z.union([
   z.strictObject({ action: z.literal("open"), ...profile }),
   providerCommand,
   changeCommand,
-  z.strictObject({ action: z.literal("route"), id: ref.id, title: text, kind }),
+  z.strictObject({ action: z.literal("suggestDestination"), title: text }),
+  z.strictObject({
+    action: z.literal("route"),
+    id: ref.id,
+    title: text,
+    kind,
+    target: floor.optional(),
+  }),
   z.strictObject({
     action: z.literal("grant"),
     floor,
@@ -292,7 +299,9 @@ async function projectFloors(
     if (office.member) await grant(number, office.member, ["create", "work"]);
   }
 
-  async function change(action: Exclude<Command, { action: "route" }>) {
+  async function change(
+    action: Exclude<Command, { action: "route" | "suggestDestination" }>,
+  ) {
     if (action.action === "open") return open(action);
     if (
       action.action === "proposeProvider" ||
@@ -393,6 +402,8 @@ async function projectFloors(
       item.worker = null;
       item.state = "pending";
     } else {
+      // Se pueden concluir entregas anteriores y sus correcciones tras caducar.
+      if (action.action === "start") requireAccess(!level.expired || item.note);
       advance(item, action, user, manager, rights);
       if (action.action === "transfer")
         await checkScope(item.title, [action.target], action.id);
@@ -419,12 +430,16 @@ async function projectFloors(
       ],
     );
   }
-  if (cmd?.action === "route") {
+  if (cmd?.action === "route" || cmd?.action === "suggestDestination") {
     requireAccess(manager);
     const destination = matchOffice(
       cmd.title,
       levels.filter((f) => f.available),
     );
+    if (cmd.action === "suggestDestination")
+      return { floor: destination ?? null };
+    if (cmd.target !== undefined && cmd.target !== destination)
+      throw new Error("CONFLICT");
     if (destination === undefined) return { changed: false };
     await change({ ...cmd, action: "delegate", floor: destination });
     return { changed: true, floor: destination };
