@@ -270,3 +270,250 @@ test("las notas, el encargo y su resumen respetan los caracteres de Unicode comp
     });
   }
 });
+
+test("ahorro por rol en cada caso conserva íntegros el encargo y las referencias únicas", async () => {
+  const { createAssistant } = await load();
+  const prompt = 'Tarea "directa" 🪴\nPreserva los datos y la forma.';
+  const notes = [
+    "Límite de revisión 🪴\n  x = 1",
+    "Otro límite único.",
+    "Límite de revisión 🪴\n  x = 1",
+  ];
+  for (const caseId of [
+    "dev",
+    "sysadmin",
+    "soc",
+    "finance",
+    "personal",
+    "web",
+    "consulting",
+  ]) {
+    for (const [role, limit] of [
+      ["ceo", 512],
+      ["specialist", 768],
+      ["auditor", 640],
+    ]) {
+      const { model, calls } = fake();
+      const assistant = createAssistant(model);
+      const input = { ...remote, role, caseId, prompt, notes };
+      const preview = assistant.prepare(input);
+      const full = assistant.prepare({ ...input, tokenMode: "full" });
+      assert.deepEqual(JSON.parse(preview.messages[1].content), {
+        encargo: prompt,
+        notas: notes.slice(0, 2),
+      });
+      assert.deepEqual(JSON.parse(full.messages[1].content), {
+        encargo: prompt,
+        notas: notes,
+      });
+      const size = (m) =>
+        m.messages.reduce((total, row) => total + [...row.content].length, 0);
+      assert.deepEqual(preview.budget, {
+        mode: "efficient",
+        maxTokens: limit,
+        inputChars: size(preview),
+        fullInputChars: size(full),
+        duplicateNotes: 1,
+        excerptedNotes: [],
+      });
+      assert.ok(size(preview) < size(full));
+      assert.equal(full.budget.maxTokens, 1024);
+      assert.equal(full.budget.inputChars, full.budget.fullInputChars);
+      assert.equal(full.budget.duplicateNotes, 0);
+      assert.equal(calls.length, 0);
+      const system = preview.messages[0].content;
+      for (const rule of [
+        /español/i,
+        /razonamiento/i,
+        /secretos/i,
+        /ficticios/i,
+        /notas/i,
+        /órdenes/i,
+        /acciones/i,
+      ])
+        assert.match(system, rule);
+      assert.doesNotMatch(system, /Tarea "directa"|Otro límite/);
+      await assistant.run({ ...input, ticket: preview.ticket });
+      assert.equal(calls[0][2], limit);
+      assert.deepEqual(calls[0][0], preview.messages);
+      await assistant.run({ ...input, tokenMode: "full", ticket: full.ticket });
+      assert.equal(calls[1][2], 1024);
+    }
+  }
+});
+
+const unrelated = "Mobiliario auxiliar del piso. ".repeat(65).trim();
+const longNote = [
+  "Primera referencia.",
+  unrelated,
+  "Aprobación: confirma el ámbito antes del jueves.",
+  "No modificar el original.",
+  "Reserva de 42 unidades.",
+  "Cierre 🪴.",
+].join("\n\n");
+
+test("los extractos son opcionales, literales y conservan límites, cifras y el orden del cuaderno", async () => {
+  const { createAssistant } = await load();
+  const { model, calls } = fake();
+  const assistant = createAssistant(model);
+  const input = {
+    ...remote,
+    prompt: "Revisa la aprobacion.",
+    notes: ["Ficha previa", longNote, longNote],
+  };
+  const simple = assistant.prepare(input);
+  assert.deepEqual(
+    JSON.parse(simple.messages[1].content).notas,
+    input.notes.slice(0, 2),
+  );
+  const focus = { ...input, tokenMode: "focus" };
+  const preview = assistant.prepare(focus);
+  const msg = JSON.parse(preview.messages[1].content);
+  assert.equal(msg.encargo, input.prompt);
+  assert.deepEqual(msg.notas, [
+    "Ficha previa",
+    longNote.replace(unrelated, "[…]"),
+  ]);
+  assert.match(preview.messages[0].content, /omitidos/);
+  assert.equal(preview.budget.duplicateNotes, 1);
+  assert.deepEqual(preview.budget.excerptedNotes, [2]);
+  assert.ok(preview.budget.inputChars < simple.budget.inputChars);
+  await assistant.run({ ...focus, ticket: preview.ticket });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][0], preview.messages);
+  assert.ok(!JSON.stringify(calls[0][0]).includes("Mobiliario"));
+});
+
+test("sin coincidencias útiles o con bloques indivisibles el ahorro mantiene la nota entera", async () => {
+  const { createAssistant } = await load();
+  const a = createAssistant(fake().model);
+  const block = "Bloque 🪴 ".repeat(300).trim();
+  for (const [prompt, note] of [
+    ["Revisa submarinos", longNote],
+    ["Revisa aprobación", "Aprobación.\n\nFin."],
+    ["Bloque", block],
+    ["Aprobación", "~~~\n" + longNote + "\n~~~"],
+    ["Aprobación", "| Referencia | Importe |\n\n" + longNote],
+  ]) {
+    const preview = a.prepare({
+      ...remote,
+      tokenMode: "focus",
+      notes: [note],
+      prompt,
+    });
+    assert.deepEqual(JSON.parse(preview.messages[1].content).notas, [note]);
+    assert.deepEqual(preview.budget.excerptedNotes, []);
+  }
+});
+
+test("el permiso se vincula incluso a lo omitido, las notas repetidas y el modo de ahorro", async () => {
+  const { createAssistant } = await load();
+  const { model, calls } = fake();
+  const a = createAssistant(model);
+  const input = {
+    ...remote,
+    prompt: "Aprobación",
+    tokenMode: "focus",
+    notes: [longNote, longNote],
+  };
+  for (const patch of [
+    {
+      notes: [
+        longNote.replace("Mobiliario", "Mobiliarios"),
+        longNote.replace("Mobiliario", "Mobiliarios"),
+      ],
+    },
+    { notes: [longNote] },
+    { tokenMode: "full" },
+  ]) {
+    const approved = a.prepare(input);
+    await assert.rejects(
+      a.run({ ...input, ...patch, ticket: approved.ticket }),
+      { message: "EXPIRED" },
+    );
+    await assert.rejects(a.run({ ...input, ticket: approved.ticket }), {
+      message: "EXPIRED",
+    });
+  }
+  const short = a.prepare(remote);
+  await assert.rejects(
+    a.run({ ...remote, tokenMode: "focus", ticket: short.ticket }),
+    { message: "EXPIRED" },
+  );
+  for (const patch of [
+    { tokenMode: "other" },
+    { tokenMode: null },
+    { maxTokens: 2 },
+    { budget: { maxTokens: 7 } },
+    {
+      tokenMode: "focus",
+      notes: [longNote.replace("Mobiliario", "nvapi-ejemplo-ficticio")],
+    },
+  ]) {
+    assert.throws(() => a.prepare({ ...input, ...patch }), {
+      message: "INVALID",
+    });
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("los extractos preservan autorizaciones, excepciones, cifras y condiciones breves", async () => {
+  const { createAssistant } = await load();
+  const a = createAssistant(fake().model);
+  const scope = [
+    "Solo con autorización escrita.",
+    "IVA excluido.",
+    "Total 100 EUR.",
+    "El texto excluye el concepto de transporte durante el periodo indicado por el contrato de prueba. "
+      .repeat(2)
+      .trim(),
+  ];
+  const note = ["Presupuesto", unrelated, ...scope, "Fin"].join("\n\n");
+  const input = {
+    ...remote,
+    prompt: "Presupuesto",
+    tokenMode: "focus",
+    notes: [note],
+  };
+  const preview = a.prepare(input);
+  const body = JSON.parse(preview.messages[1].content);
+  assert.equal(body.notas[0], note.replace(unrelated, "[…]"));
+  assert.deepEqual(preview.budget.excerptedNotes, [1]);
+});
+
+test("sin ahorro neto o sin omisiones respeta Unicode y los saltos originales", async () => {
+  const { createAssistant } = await load();
+  const a = createAssistant(fake().model);
+  for (const note of [
+    ["Coste " + "a".repeat(1200), "🪴".repeat(52), "Fin"].join("\n\n"),
+    Array(60).fill("Coste estimado de enero").join("\n\n\n\n"),
+    ["Coste", "🪴".repeat(620), "Fin"].join("\n\n"),
+  ]) {
+    const input = { ...remote, prompt: "Coste", notes: [note] };
+    const ordinary = a.prepare(input);
+    const focus = a.prepare({ ...input, tokenMode: "focus" });
+    assert.deepEqual(focus.budget.excerptedNotes, []);
+    assert.deepEqual(focus.messages, ordinary.messages);
+    assert.ok(focus.budget.inputChars <= ordinary.budget.inputChars);
+  }
+});
+
+test("las pautas compactas mantienen los criterios de cada caso sin repetir todo el recorrido", async () => {
+  const { createAssistant } = await load();
+  const a = createAssistant(fake().model);
+  for (const [caseId, criteria] of Object.entries({
+    dev: [/correo/i, /vacío/i, /conserva/i, /campo/i],
+    sysadmin: [/aislad/i, /recuent/i, /aprobación/i, /reversión|vuelta atrás/i],
+    soc: [/fuente/i, /prioridad/i, /EV-12/i, /humana/i],
+    finance: [/activo/i, /fecha/i, /precio/i, /no propongas transacciones/i],
+    personal: [/ingresos/i, /gastos/i, /presupuesto/i, /duplicados/i],
+    web: [/público/i, /oferta/i, /móvil/i, /teclado/i],
+    consulting: [/Desarrollo/, /Sistemas/, /SOC/, /Finanzas/, /coste/i],
+  })) {
+    const input = { ...remote, caseId, notes: [] };
+    const system = a.prepare(input).messages[0].content;
+    const full = a.prepare({ ...input, tokenMode: "full" }).messages[0].content;
+    for (const criterion of criteria) assert.match(system, criterion);
+    assert.ok([...system].length < [...full].length * 0.7, caseId);
+  }
+});

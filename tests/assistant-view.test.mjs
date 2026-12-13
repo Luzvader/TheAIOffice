@@ -22,6 +22,14 @@ const success = {
 };
 const ticket = {
   ticket: "example-ticket",
+  budget: {
+    mode: "efficient",
+    maxTokens: 320,
+    inputChars: 39,
+    fullInputChars: 72,
+    duplicateNotes: 0,
+    excerptedNotes: [],
+  },
   messages: [
     { role: "system", content: "Instrucción de prueba" },
     { role: "user", content: "Texto exacto <img>" },
@@ -1693,5 +1701,134 @@ test("rechaza sin sustituir el trabajo si el texto o el contexto han cambiado an
       /recibido|recibiendo/i,
     );
     assert.deepEqual(ui.calls, []);
+  }
+});
+
+test("ahorro visible para modelos, vista previa exacta y caché incluida en el consumo declarado", async () => {
+  const notes = [
+    "Referencia",
+    "Texto de ejemplo. ".repeat(90).trim(),
+    "Referencia",
+  ].map((text, id) => ({ text, id: String(id), updatedAt: 10 }));
+  const { get, change, calls, click, submit, unlock } = await setup({
+    book: { list: async () => notes },
+    connection: profile,
+    send: ({ url, body }) =>
+      url.endsWith("prepare")
+        ? {
+            ...ticket,
+            budget: {
+              mode: body.tokenMode,
+              maxTokens: 320,
+              inputChars: 39,
+              fullInputChars: 1950,
+              duplicateNotes: 1,
+              excerptedNotes: [2],
+            },
+          }
+        : { ...success, usage: { input: 120, output: 31, cachedInput: 80 } },
+  });
+  assert.equal(get("token-settings").hidden, true);
+  await unlock();
+  for (const row of get("notes").children) {
+    const control = row.children[0].children[0];
+    control.checked = true;
+    control.onchange();
+  }
+  await change("provider", "agent");
+  assert.equal(get("token-settings").hidden, false);
+  assert.equal(get("token-mode").value, "efficient");
+  await change("token-mode", "focus");
+  click("example");
+  await submit("request-form");
+  assert.equal(calls[1].body.tokenMode, "focus");
+  const info = get("budget").textContent;
+  for (const text of [
+    /39/,
+    /320/,
+    /caracteres/,
+    /duplicada/,
+    /extractos/i,
+    /2/,
+  ])
+    assert.match(info, text);
+  await click("confirm-send");
+  assert.equal(calls[2].body.tokenMode, "focus");
+  assert.equal(get("budget").textContent, "");
+  assert.match(get("usage").textContent, /120 tokens de entrada/);
+  assert.match(get("usage").textContent, /80 .*caché/i);
+  assert.match(get("usage").textContent, /31 de salida/);
+  await change("provider", "builtin");
+  assert.equal(get("token-settings").hidden, true);
+  await submit("request-form");
+  assert.equal(calls.at(-1).body.tokenMode, undefined);
+});
+
+test("cambiar ahorro descarta la revisión y exige otra autorización sin repetir el envío", async () => {
+  const { get, click, change, submit, calls } = await setup({
+    connection: profile,
+    send: ({ body }) => ({
+      ...ticket,
+      budget: {
+        ...ticket.budget,
+        mode: body.tokenMode,
+        ...(body.tokenMode === "full" && {
+          maxTokens: 400,
+          fullInputChars: 39,
+        }),
+      },
+    }),
+  });
+  await change("provider", "agent");
+  click("example");
+  await submit("request-form");
+  assert.equal(calls[1].body.tokenMode, "efficient");
+  await change("token-mode", "full");
+  assert.equal(get("approval").open, false);
+  assert.equal(get("messages").children.length, 0);
+  await click("confirm-send");
+  assert.equal(calls.length, 2);
+  await submit("request-form");
+  assert.equal(calls.at(-1).body.tokenMode, "full");
+  get("token-mode").value = "efficient";
+  await click("confirm-send");
+  assert.equal(calls.length, 3);
+  assert.match(get("notice").textContent, /cambió/);
+});
+
+test("una revisión sin presupuesto válido o de otro modo no habilita la confirmación", async () => {
+  for (const budget of [
+    undefined,
+    { ...ticket.budget, mode: "full" },
+    { ...ticket.budget, maxTokens: 401 },
+    { ...ticket.budget, inputChars: 1 },
+    { ...ticket.budget, excerptedNotes: "privada" },
+    { ...ticket.budget, excerptedNotes: [1] },
+    { ...ticket.budget, duplicateNotes: 1 },
+  ]) {
+    const { get, change, click, submit, calls } = await setup({
+      connection: profile,
+      send: () => ({ ...ticket, budget }),
+    });
+    await change("provider", "agent");
+    click("example");
+    await submit("request-form");
+    assert.ok(!get("approval").open);
+    await click("confirm-send");
+    assert.equal(calls.length, 2);
+    assert.match(get("notice").textContent, /formato/);
+  }
+});
+
+test("un perfil sin techo válido no permite preparar consultas", async () => {
+  for (const maxTokens of [undefined, 0, 2000, 1.5, "512"]) {
+    const { change, click, submit, calls, get } = await setup({
+      connection: { ...profile, maxTokens },
+    });
+    await change("provider", "agent");
+    click("example");
+    await submit("request-form");
+    assert.equal(calls.length, 1);
+    assert.ok(!get("approval").open);
   }
 });

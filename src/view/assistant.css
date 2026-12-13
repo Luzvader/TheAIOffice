@@ -247,6 +247,12 @@ button:disabled {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
 }
+#target-row:has(#token-settings[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#token-hint {
+  margin-top: 6px;
+}
 label,
 dt {
   display: block;
@@ -494,6 +500,14 @@ dt {
 #destination {
   font-weight: 600;
   color: var(--ink);
+}
+#budget:not(:empty) {
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--mint);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
 }
 pre,
 code {

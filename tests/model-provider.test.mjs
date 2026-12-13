@@ -387,3 +387,88 @@ test(
     }
   },
 );
+
+test("el presupuesto aprobado alcanza la API y los tres servicios locales con los mismos mensajes", async (t) => {
+  const { createModel } = await load();
+  const { createAssistant } = await import("../src/assistant.ts");
+  const calls = intercept(
+    t,
+    Array.from({ length: 12 }, () => ({})),
+  );
+  for (const id of ["nvidia", "ollama", "lm-studio", "agent"]) {
+    const model = createModel(
+      id === "nvidia" ? { id, key } : { id, model: "ejemplo" },
+    );
+    const service = createAssistant(model);
+    for (const mode of ["efficient", "focus", "full"]) {
+      const params = {
+        provider: id,
+        caseId: "soc",
+        role: "auditor",
+        prompt: "Revisa los eventos.",
+        notes: [
+          "EV-12",
+          "EV-12",
+          ["Eventos", "Otra referencia. ".repeat(100).trim(), "Fin"].join(
+            "\n\n",
+          ),
+        ],
+        tokenMode: mode,
+      };
+      const count = calls.length;
+      const preview = service.prepare(params);
+      assert.equal(calls.length, count);
+      const response = await service.run({ ...params, ticket: preview.ticket });
+      assert.deepEqual(response.usage, expected.usage);
+      assert.equal(calls.length, count + 1);
+      const { body, client, url } = calls.at(-1);
+      assert.equal(client, id === "nvidia" ? https : http);
+      assert.equal(url, model.info.origin + "/v1/chat/completions");
+      assert.deepEqual(body.messages, preview.messages);
+      assert.equal(body.max_tokens, mode === "full" ? 1024 : 640);
+      assert.equal(
+        body.messages[1].content.includes("Otra referencia"),
+        mode !== "focus",
+      );
+      assert.equal(body.max_tokens, preview.budget.maxTokens);
+      assert.equal(body.tokenMode, undefined);
+      assert.equal(body.budget, undefined);
+      assert.equal(body.cache_control, undefined);
+      assert.equal(model.info.maxTokens, 1024);
+    }
+  }
+});
+
+test("el adaptador rechaza límites de salida inválidos antes de conectar", async (t) => {
+  const { createModel } = await load();
+  const calls = intercept(t, [{}]);
+  const model = createModel({ id: "agent", model: "ejemplo" });
+  for (const cap of [0, -1, NaN, Infinity, 1.5, 1025, "512", null]) {
+    await assert.rejects(model.complete(conversation, undefined, cap), {
+      message: "INVALID",
+    });
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("los aciertos de caché comunicados son un subconjunto de la entrada, nunca ahorro supuesto", async (t) => {
+  const { createModel } = await load();
+  const counters = [0, 12, 20, -1, 1.2, 21, "10", null];
+  intercept(
+    t,
+    counters.map((cached_tokens) => ({
+      body: {
+        ...result,
+        usage: { ...result.usage, prompt_tokens_details: { cached_tokens } },
+      },
+    })),
+  );
+  const model = createModel({ id: "agent", model: "ejemplo" });
+  for (const [index, n] of counters.entries()) {
+    const response = await model.complete(conversation);
+    assert.deepEqual(
+      response.usage,
+      index < 3 ? { ...expected.usage, cachedInput: n } : expected.usage,
+    );
+  }
+});
