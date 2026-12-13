@@ -188,3 +188,29 @@ test("el prototipo declara idioma, acceso por teclado y recursos locales", () =>
     /innerHTML|localStorage|sessionStorage|fetch\(|WebSocket|XMLHttpRequest/,
   );
 });
+
+test("los cinco puestos esperan la aprobación de un resumen no vacío, separado de la nota", () => {
+  const { get, click, focused } = office();
+  for (let n = 1; n <= 5; n++)
+    assert.equal(get("status-" + n).textContent, "Borrador");
+  get("note").value = "Comentario ficticio";
+  click("send");
+  click("prepare");
+  assert.doesNotMatch(get("summary").value, /Comentario ficticio/);
+  get("summary").value = "    ";
+  click("approve");
+  assert.equal(focused(), "summary");
+  assert.equal(get("invalid").hidden, false);
+  assert.equal(get("approved").hidden, true);
+  get("summary").value = "  <b>Revisar alta</b>   ";
+  click("approve");
+  assert.equal(get("shared").textContent, "<b>Revisar alta</b>");
+  assert.equal(get("approved").hidden, false);
+  get("summary").value = "Modificación posterior";
+  click("request-proof");
+  click("deliver");
+  assert.equal(get("shared").textContent, "<b>Revisar alta</b>");
+  click("restart");
+  assert.equal(get("shared").textContent, "");
+  assert.equal(get("approved").hidden, true);
+});
