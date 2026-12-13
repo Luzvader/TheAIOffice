@@ -2,20 +2,32 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { accessId } from "./access.ts";
 
+import {
+  changeCommand,
+  changeDecision,
+  current,
+  kind,
+  matchOffice,
+  profile,
+  project,
+  providerCommand,
+  providerDecision,
+  requireAccess,
+  title,
+  type Office,
+} from "./delegation.ts";
+
 export { migrateFloors } from "./floor-schema.ts";
 
 const right = z.enum(["create", "work", "review"]);
 type Right = z.infer<typeof right>;
-const floor = z.int32().nonnegative();
-const text = z.string().trim().min(1).max(160).normalize("NFKC");
+const floor = current.floor;
 const ref = { floor, id: z.uuidv4() };
-const current = { ...ref, version: z.int32().positive() };
 const command = z.union([
-  z.strictObject({
-    action: z.literal("open"),
-    name: text.max(50),
-    member: accessId.optional(),
-  }),
+  z.strictObject({ action: z.literal("open"), ...profile }),
+  providerCommand,
+  changeCommand,
+  z.strictObject({ action: z.literal("route"), id: ref.id, title, kind }),
   z.strictObject({
     action: z.literal("grant"),
     floor,
@@ -25,7 +37,8 @@ const command = z.union([
   z.strictObject({
     action: z.enum(["create", "delegate"]),
     ...ref,
-    title: text,
+    title,
+    kind: kind.default("task"),
   }),
   z.strictObject({ action: z.literal("transfer"), ...current, target: floor }),
   z.strictObject({
@@ -45,6 +58,7 @@ type Item = {
   title: string;
   author: string;
   objective: boolean;
+  kind: z.infer<typeof kind>;
   worker: string | null;
   reviewer: string | null;
   note: string | null;
@@ -52,12 +66,6 @@ type Item = {
   version: number;
 };
 type Grant = { floor: number; member: string; rights: Right[] };
-const project = "workspace_id = $1 AND project_id = $2";
-
-function requireAccess(ok: unknown): asserts ok {
-  if (!ok) throw new Error("DENIED");
-}
-
 function advance(
   item: Pick<
     Item,
@@ -68,7 +76,6 @@ function advance(
   manager: boolean,
   rights: Right[],
 ) {
-  if (cmd.version !== item.version) throw new Error("CONFLICT");
   const working =
     item.state === "running" && item.worker === user && rights.includes("work");
   const reviewing =
@@ -93,7 +100,9 @@ function advance(
       item.state = "running";
       break;
     case "release":
-      requireAccess(item.state === "running" && (working || manager));
+      requireAccess(
+        !item.floor && item.state === "running" && (working || manager),
+      );
       item.worker = null;
       item.state = "pending";
       break;
@@ -148,9 +157,24 @@ export async function projectFloors(
     floor: number;
     name: string;
     rights: Right[] | null;
+    specialty: string | null;
+    operator: string | null;
+    category: string | null;
+    expiresAt: Date | null;
+    expired: boolean;
+    available: boolean;
   }>(
     `
-    SELECT f.floor, f.name, g.rights FROM office.floors f
+    SELECT f.floor, f.name, g.rights, f.specialty, f.operator_id AS operator,
+      f.category, f.expires_at AS "expiresAt",
+      COALESCE(f.expires_at <= clock_timestamp(),false) AS expired,
+      (f.operator_id IS NULL OR EXISTS (
+        SELECT 1 FROM office.floor_grants op
+        WHERE (op.workspace_id,op.project_id,op.floor,op.user_id)
+          = (f.workspace_id,f.project_id,f.floor,f.operator_id)
+          AND 'work'=ANY(op.rights)
+      )) AS available
+    FROM office.floors f
     LEFT JOIN office.floor_grants g ON (g.workspace_id,g.project_id,g.floor,g.user_id)
       = (f.workspace_id,f.project_id,f.floor,$3)
     WHERE f.workspace_id=$1 AND f.project_id=$2 AND ($4 OR f.floor=0 OR g.user_id IS NOT NULL)
@@ -161,7 +185,7 @@ export async function projectFloors(
     levels.map((f) => [f.floor, manager ? right.options : (f.rights ?? [])]),
   );
 
-  async function grant(number: number, member: string, rights: Right[] | null) {
+  async function checkMember(member: string) {
     requireAccess(manager && member !== user);
     const active = await db.query(
       `SELECT 1 FROM office.members WHERE ${project}
@@ -169,6 +193,8 @@ export async function projectFloors(
       [...key, member],
     );
     requireAccess(active.rowCount);
+  }
+  async function grant(number: number, member: string, rights: Right[] | null) {
     const args = [...key, number, member];
     if (rights === null) {
       await db.query(
@@ -197,26 +223,56 @@ export async function projectFloors(
     return normalized;
   }
 
-  async function change(action: Command) {
-    if (action.action === "open") {
-      requireAccess(manager);
-      const number = levels.length;
-      const created = await db.query(
-        `INSERT INTO office.floors VALUES ($1,$2,$3,$4)
-        ON CONFLICT DO NOTHING`,
-        [...key, number, action.name],
-      );
-      if (!created.rowCount) throw new Error("CONFLICT");
-      if (action.member) await grant(number, action.member, ["create", "work"]);
+  const context = { db, key, user, manager };
+  async function open(office: Office) {
+    requireAccess(manager);
+    if (office.member) await checkMember(office.member);
+    const number = levels.length;
+    const created = await db.query(
+      `INSERT INTO office.floors
+       (workspace_id,project_id,floor,name,specialty,operator_id,category,expires_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,clock_timestamp()+$8 * interval '1 hour')
+       ON CONFLICT DO NOTHING`,
+      [
+        ...key,
+        number,
+        office.name,
+        office.specialty,
+        office.member,
+        office.category,
+        office.hours,
+      ],
+    );
+    if (!created.rowCount) throw new Error("CONFLICT");
+    if (office.member) await grant(number, office.member, ["create", "work"]);
+  }
+
+  async function change(action: Exclude<Command, { action: "route" }>) {
+    if (action.action === "open") return open(action);
+    if (
+      action.action === "proposeProvider" ||
+      action.action === "decideProvider"
+    ) {
+      const office = await providerDecision(context, action);
+      if (office) await open(office);
       return;
     }
+    const level = levels.find((f) => f.floor === action.floor);
     const rights = visible.get(action.floor);
-    requireAccess(rights);
-    if (action.action === "grant")
+    requireAccess(level && rights);
+    if (action.action === "grant") {
+      requireAccess(!level.expired || action.rights === null);
+      await checkMember(action.member);
       return grant(action.floor, action.member, action.rights);
+    }
     if (!("version" in action)) {
       const objective = action.action === "delegate";
-      requireAccess(objective ? manager : rights.includes("create"));
+      requireAccess(
+        !level.expired &&
+          (objective
+            ? manager
+            : rights.includes("create") && action.kind !== "directive"),
+      );
       const scopeKey = await checkScope(
         action.title,
         [...visible.keys()],
@@ -224,8 +280,8 @@ export async function projectFloors(
       );
       const added = await db.query(
         `INSERT INTO office.floor_items
-        (workspace_id,project_id,floor,id,title,scope,objective,author)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+        (workspace_id,project_id,floor,id,title,scope,objective,author,kind)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
         [
           ...key,
           action.floor,
@@ -234,30 +290,74 @@ export async function projectFloors(
           scopeKey,
           objective,
           user,
+          action.kind,
         ],
       );
       if (!added.rowCount) {
         const same = await db.query(
           `SELECT 1 FROM office.floor_items WHERE ${project}
-          AND floor=$3 AND id=$4 AND title=$5 AND objective=$6 AND author=$7`,
-          [...key, action.floor, action.id, action.title, objective, user],
+          AND floor=$3 AND id=$4 AND title=$5 AND objective=$6 AND author=$7 AND kind=$8`,
+          [
+            ...key,
+            action.floor,
+            action.id,
+            action.title,
+            objective,
+            user,
+            action.kind,
+          ],
         );
         if (!same.rowCount) throw new Error("CONFLICT");
       }
       return;
     }
-    if (action.action === "transfer") requireAccess(visible.has(action.target));
+    if (action.action === "transfer")
+      requireAccess(
+        levels.some((f) => f.floor === action.target && !f.expired),
+      );
     const {
       rows: [item],
-    } = await db.query<Omit<Item, "author" | "id" | "objective">>(
+    } = await db.query<Item>(
       `SELECT floor,title,state,worker,reviewer,note,version
       FROM office.floor_items WHERE ${project} AND floor=$3 AND id=$4`,
       [...key, action.floor, action.id],
     );
     requireAccess(item);
-    advance(item, action, user, manager, rights);
-    if (action.action === "transfer")
-      await checkScope(item.title, [action.target], action.id);
+    if (action.version !== item.version) throw new Error("CONFLICT");
+    if (action.action === "proposeChange" || "proposal" in action) {
+      const approved = await changeDecision(
+        context,
+        action,
+        item,
+        level.operator,
+      );
+      if (!approved) return;
+      if (approved.title !== null) {
+        const scopeKey = await checkScope(
+          approved.title,
+          [...visible.keys()],
+          action.id,
+        );
+        await db.query(
+          `UPDATE office.floor_items SET title=$4,scope=$5,version=version+1
+           WHERE ${project} AND id=$3`,
+          [...key, action.id, approved.title, scopeKey],
+        );
+        return;
+      }
+      item.worker = null;
+      item.state = "pending";
+    } else {
+      advance(item, action, user, manager, rights);
+      if (action.action === "transfer")
+        await checkScope(item.title, [action.target], action.id);
+      if (item.floor)
+        await db.query(
+          `UPDATE office.floor_changes SET status='stale', decided_at=clock_timestamp()
+         WHERE ${project} AND item_id=$3 AND status='pending'`,
+          [...key, action.id],
+        );
+    }
     await db.query(
       `UPDATE office.floor_items SET floor=$4,state=$5,worker=$6,reviewer=$7,
       note=$8,objective=objective OR $9,version=version+1
@@ -274,26 +374,54 @@ export async function projectFloors(
       ],
     );
   }
+  if (cmd?.action === "route") {
+    requireAccess(manager);
+    const destination = matchOffice(
+      cmd.title,
+      levels.filter((f) => f.available),
+    );
+    if (destination === undefined) return { changed: false };
+    await change({ ...cmd, action: "delegate", floor: destination });
+    return { changed: true, floor: destination };
+  }
   if (cmd) {
     await change(cmd);
     return { changed: true };
   }
 
   const { rows: items } = await db.query<Item>(
-    `SELECT id,floor,title,author,objective,worker,reviewer,note,state,version
-    FROM office.floor_items WHERE ${project} AND floor=ANY($3::int[]) ORDER BY position`,
-    [...key, [...visible.keys()]],
+    `SELECT i.id,i.floor,i.title,i.author,i.objective,i.kind,i.worker,i.reviewer,i.note,i.state,i.version,
+       CASE WHEN c.id IS NOT NULL THEN json_build_object(
+         'id',c.id,'title',c.title,'operator',c.operator_id,'consented',c.consented_at IS NOT NULL
+       ) END AS proposal
+    FROM office.floor_items i
+    LEFT JOIN office.floor_changes c ON (c.workspace_id,c.project_id,c.item_id,c.version) =
+      (i.workspace_id,i.project_id,i.id,i.version) AND c.status='pending'
+      AND ($4 OR c.operator_id=$5)
+    WHERE i.workspace_id=$1 AND i.project_id=$2 AND i.floor=ANY($3::int[]) ORDER BY i.position`,
+    [...key, [...visible.keys()], manager, user],
   );
-  const floors = levels.map(({ floor: number, name }) => ({
-    number,
-    name,
-    ceo: number ? "sub-ceo-" + number : "ceo",
-    reportsTo: number ? "ceo" : null,
-    rights: visible.get(number),
-    items: items.filter((i) => i.floor === number),
-  }));
+  const floors = levels.map(
+    ({ floor: number, name, category, specialty, expiresAt, expired }) => ({
+      number,
+      name,
+      category,
+      specialty,
+      expiresAt: expiresAt?.toISOString() ?? null,
+      expired,
+      ceo: number ? "sub-ceo-" + number : "ceo",
+      reportsTo: number ? "ceo" : null,
+      rights: visible.get(number),
+      items: items.filter((i) => i.floor === number),
+    }),
+  );
   const common = { project: key[1], user, manager, floors };
   if (!manager) return common;
+  const providers = await db.query(
+    `SELECT id,name,category,specialty,member,hours FROM office.provider_requests
+     WHERE ${project} AND decision IS NULL ORDER BY name`,
+    key,
+  );
   const members = await db.query(
     `SELECT user_id FROM office.members WHERE ${project}
     AND active AND user_id<>$3 ORDER BY user_id`,
@@ -311,6 +439,7 @@ export async function projectFloors(
     ...common,
     members: members.rows.map((m) => m.user_id),
     grants: grants.rows,
+    providers: providers.rows,
     suggestion: pending >= 3 ? { pending } : null,
   };
 }

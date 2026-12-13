@@ -4,7 +4,12 @@ export function actionsFor(board, rights, item) {
   const work = rights.includes("work");
   if (item.state === "pending") {
     if (work) actions.push("start");
-    if (board.manager && !item.note && board.floors.length > 1)
+    if (
+      board.manager &&
+      !item.note &&
+      board.floors.length > 1 &&
+      board.floors.some((f) => f.number !== item.floor && !f.expired)
+    )
       actions.push("transfer");
   }
   if (item.state === "running") {
@@ -12,7 +17,19 @@ export function actionsFor(board, rights, item) {
       actions.push("submit");
       if (board.manager) actions.push("finish");
     }
-    if (board.manager || (own && work)) actions.push("release");
+    if (!item.floor) {
+      if (board.manager || (own && work)) actions.push("release");
+    } else if (!item.proposal) {
+      if (board.manager) actions.push("proposeChange");
+    } else {
+      const { operator, consented } = item.proposal;
+      if (operator === board.user && work && !consented)
+        actions.push("consent");
+      if (board.manager && (!operator || consented))
+        actions.push("confirmChange");
+      if (board.manager || operator === board.user)
+        actions.push("rejectChange");
+    }
   }
   if (item.state === "review") {
     if (own && work) actions.push("withdraw");
