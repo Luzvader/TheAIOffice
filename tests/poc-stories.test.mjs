@@ -182,3 +182,20 @@ test("la consultora reúne los cuatro entregables del encargo y concilia el pres
   );
   assert.equal(cost + remaining, budget);
 });
+test("el guion web revisa el contenido que realmente muestran las dos portadas", () => {
+  const text = JSON.stringify(cases.find((c) => c.id === "web"));
+  assert.doesNotMatch(text, /contacto|llamada a la acción/i);
+  for (const id of ["intake", "brief", "review"]) {
+    const stepText = JSON.stringify(step("web", id));
+    assert.match(stepText, /hornada/i);
+    assert.match(stepText, /proyecto/i);
+  }
+});
+
+test("cada sub-CEO recoge el encargo de Dirección y regresa a su planta", () => {
+  const chapter = step("consulting", "floors");
+  assert.doesNotMatch(chapter.title, /Dirección visita/);
+  assert.match(chapter.text, /sub-CEO/i);
+  assert.match(chapter.text, /elige|selecciona/i);
+  assert.match(chapter.text, /regresa|vuelve/i);
+});

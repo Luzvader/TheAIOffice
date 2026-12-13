@@ -240,6 +240,17 @@ async function textGuide(t, reduced) {
     "utf8",
   );
   const element = () => ({
+    get ownerDocument() {
+      return document;
+    },
+    removeEventListener() {},
+    remove() {},
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
     dataset: {},
     children: [],
     attrs: new Map(),
@@ -480,4 +491,65 @@ test("se entrega la tarjeta durante la visita, nunca en el ascensor", async () =
   assert.ok(card.progress > 0 && card.progress < 1);
   scene.stop("return");
   assert.deepEqual(scene.cards(), []);
+});
+
+test("el foco alcanza la web elegida, se conserva al volver y los cambios de caso desmontan la vista", async (t) => {
+  const { get, click, jump, key } = await textGuide(t, true);
+  click("choose-web");
+  const box = get("story-page").children[2];
+  const variants = box.children.find((n) => n.className === "activity-buttons");
+  variants.children[1].onclick();
+  jump(2);
+  get("next").focus();
+  click("next");
+  const host = get("preview-host");
+  assert.equal(document.activeElement, host);
+  assert.equal(host.hidden, false);
+  const title = () => host.children[0].children[1].children[1].textContent;
+  assert.match(title(), /Estudio Umbral/);
+  click("next");
+  assert.equal(host.children.length, 0);
+  assert.equal(host.hidden, true);
+  click("back");
+  assert.match(title(), /Estudio Umbral/);
+  click("choose-soc");
+  assert.equal(host.children.length, 0);
+  click("choose-web");
+  jump(3);
+  assert.match(title(), /Miga de Alba/);
+  key("Home");
+  assert.equal(host.children.length, 0);
+});
+
+test("cambiar de caso limpia el ejercicio, los roles y el avance automático", async (t) => {
+  const { get, click, jump, roster, key } = await textGuide(t, false);
+  for (const id of [
+    "sysadmin",
+    "soc",
+    "finance",
+    "personal",
+    "consulting",
+    "dev",
+  ]) {
+    click("choose-" + id);
+    assert.match(get("counter").textContent, /^01/);
+    assert.equal(get("auto").getAttribute("aria-checked"), "false");
+    assert.equal(roster().length, 5);
+    key("End");
+    assert.equal(get("next-text").textContent, "Volver al inicio");
+    click("auto");
+    assert.equal(get("auto").getAttribute("aria-checked"), "true");
+  }
+  click("choose-personal");
+  jump(3);
+  const activity = () =>
+    get("story-page").children[2].children.find(
+      (node) => node.className === "activity-buttons",
+    );
+  activity().children[1].onclick();
+  assert.equal(activity().children[1].getAttribute("aria-pressed"), "true");
+  click("choose-finance");
+  jump(2);
+  assert.equal(activity().children[1].getAttribute("aria-pressed"), "false");
+  assert.ok(roster().includes("Control financiero"));
 });
