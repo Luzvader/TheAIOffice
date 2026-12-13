@@ -314,8 +314,12 @@ export async function studio(project, labels) {
     select(current, person);
   }
   function reset() {
+    if (noGPU && !selected) return;
+    const target = noGPU
+      ? $("members").children[staff.indexOf(selected)]
+      : $("rooms").firstElementChild;
     select(rooms[0]);
-    $("rooms").firstElementChild.focus({ preventScroll: true });
+    target.focus({ preventScroll: !noGPU });
   }
   for (const room of rooms) {
     const button = document.createElement("button");
@@ -341,7 +345,6 @@ export async function studio(project, labels) {
       title.append(line);
       button.append(mark, title);
       button.onclick = () => follow(person);
-      if (noGPU) button.disabled = true;
       $("members").append(button);
     }
     const extras = floor ? [] : roster.filter((p) => !p.id);
@@ -462,7 +465,7 @@ export async function studio(project, labels) {
   $("studio").addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!$("office-menu").hidden) $("close-office").click();
-      else if (!$("team-menu").hidden) $("close-team").click();
+      else if (!noGPU && !$("team-menu").hidden) $("close-team").click();
       else reset();
     }
   });
