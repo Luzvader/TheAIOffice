@@ -42,6 +42,13 @@
 !/tests/vault.test.mjs
 !/tests/postgres-vault.test.mjs
 !/tests/private-host.test.mjs
+!/src/host-profiles.ts
+!/src/private-host.ts
+!/src/host-backup.ts
+!/examples/host.mjs
+!/examples/welcome.html
+!/examples/welcome.css
+!/examples/welcome.mjs
 !/tests/publication.test.mjs
 
 !/src/tasks.ts

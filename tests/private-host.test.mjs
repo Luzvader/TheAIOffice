@@ -143,7 +143,8 @@ async function serve(t, env) {
     assert.equal(res.statusCode, status, route);
     assert.equal(res.headers["cache-control"], "no-store");
     const text = Buffer.concat(chunks).toString();
-    if (status === 403 || method === "HEAD") return assert.equal(text, "");
+    if (status === 403 || status === 204 || method === "HEAD")
+      return assert.equal(text, "");
     if (route === "/") {
       const csp = res.headers["content-security-policy"];
       assert.match(csp, /script-src 'self'/);
@@ -212,7 +213,7 @@ test("arranque repetible, alta de un uso, roles vigentes y dos proyectos indepen
   assert.match(await call("/"), /código/i);
   await call("/", {}, undefined, 200, {}, "HEAD");
   for (const route of ["/", "/health"]) {
-    await call(route, {}, undefined, 403, { host: "example.invalid" });
+    await call(route, {}, undefined, 403, { host: "127.0.0.1:0" });
     await call(route, {}, undefined, 403, {
       origin: "https://example.invalid",
     });
