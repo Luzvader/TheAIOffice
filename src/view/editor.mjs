@@ -67,13 +67,17 @@ export function changeSet(base, draft) {
   const patch = {};
   if (draft.name !== base.name) patch.name = label(draft.name, 28);
   if (draft.theme !== base.theme) patch.theme = draft.theme;
-  const seen = new Set();
+  const seen = new Map();
   for (const before of base.agents) {
     const row = draft.agents.find((a) => a.desk === before.desk);
     const name = label(row.name, 18);
-    if (seen.has(key(name)))
+    // Un alta puede traer un nombre automático que ya tenía otro puesto.
+    // Permitir conservarlo, pero nunca crear coincidencias al renombrar.
+    const normalized = key(name);
+    const unchanged = key(before.name) === normalized;
+    if (seen.has(normalized) && (!unchanged || !seen.get(normalized)))
       throw new Error("Elige un nombre distinto para cada puesto.");
-    seen.add(key(name));
+    seen.set(normalized, unchanged);
     const change = { desk: before.desk };
     if (before.name !== name) change.name = name;
     if (before.look !== row.look) change.look = row.look;

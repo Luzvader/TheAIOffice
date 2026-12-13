@@ -719,8 +719,11 @@ export async function studio(project, labels, adapters = {}) {
           navigation();
           configure();
         } else {
-          for (const actor of roster)
-            actor.state = people.find((p) => p.desk === actor.desk).state;
+          for (const actor of roster) {
+            const row = people.find((p) => p.desk === actor.desk);
+            actor.state = row.state;
+            actor.version = row.version;
+          }
           main.update(roster, paused || noGPU);
           editor?.details(selected);
           renderDetails();

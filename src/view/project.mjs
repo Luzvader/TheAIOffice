@@ -162,9 +162,11 @@ export function projectStaff(plan, snapshot) {
   );
   return [...base, ...extraStaff(5, plan)].map((p) => {
     const a = byDesk.get(p.desk);
+    const published = states.get(p.desk);
     return {
       ...p,
-      ...states.get(p.desk),
+      state: published?.state,
+      version: published?.version,
       name: a.name,
       title: a.title,
       look: a.look + 1,
@@ -179,13 +181,13 @@ export function projectStaff(plan, snapshot) {
 export function projectActivity(floor) {
   const actors = new Map();
   const extra = new Map();
-  let wing;
   const meeting = floor.rooms.find((r) => r.id === "meet");
   const update = (staff, instant = false) => {
-    wing ??= wingLayout(staff);
+    const wing = wingLayout(staff);
+    extra.clear();
     for (const p of staff) {
       if (p.id >= 10) {
-        extra.set(p.id, p);
+        extra.set(p.id, wingPose(wing, p));
         continue;
       }
       const seat = floor.seats.find((s) => s.desk === p.desk);
@@ -230,7 +232,7 @@ export function projectActivity(floor) {
       for (const a of actors.values()) a.step(dt);
     },
     pose(id) {
-      if (extra.has(id)) return wingPose(wing, extra.get(id));
+      if (extra.has(id)) return extra.get(id);
       const pose = actors.get(id).pose();
       return {
         ...pose,
