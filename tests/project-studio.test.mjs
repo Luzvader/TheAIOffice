@@ -215,7 +215,7 @@ test("solo el inventario exacto de módulos de vista está disponible para el se
     assert.equal(studioAsset(path), undefined);
 });
 
-async function openEditor(t, location = {}) {
+async function openEditor(t, location = {}, hidden = false) {
   const { projectUI } = await import("../src/view/project-ui.mjs");
   const plan = make();
   class Element {
@@ -249,7 +249,7 @@ async function openEditor(t, location = {}) {
   const csrf = "c".repeat(43);
   const globals = {
     window: new EventTarget(),
-    document: Object.assign(new EventTarget(), { getElementById: get }),
+    document: Object.assign(new EventTarget(), { getElementById: get, hidden }),
     history: { replaceState() {} },
     location: { protocol: "https:", hash: "", ...location },
     Option: class {
@@ -437,6 +437,14 @@ test("el fragmento abre el proyecto, la demo local conserva su selección y HTTP
     await get("leave-project").onclick();
     assert.equal(get("gate-project").value, "");
   });
+  await t.test("enlace en segundo plano", async (t) => {
+    const editor = await openEditor(t, { hash: "#project=web" }, true);
+    await flush();
+    assert.equal(editor.scene, null);
+    visibility(false);
+    await flush();
+    assert.deepEqual(editor.scene, editor.plan);
+  });
   await t.test("ejemplo local", async (t) => {
     const editor = await openEditor(t, {
       protocol: "http:",
@@ -522,6 +530,40 @@ test("el regreso a HTTPS espera acceso vigente, descarta respuestas antiguas y c
   assert.equal(name.value, "");
   assert.equal(editor.scene, null);
   assert.equal(timers.size, 0);
+});
+
+test("al volver se conserva lo escrito sin deshacer cambios de otro puesto", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  get("agent-name").value = "Luciana";
+  get("agent-name").oninput();
+  get("preview-edit").onclick();
+  visibility(true);
+  const current = make({
+    name: "Nueva sede",
+    agents: [{ desk: 2, name: "Mónica" }],
+  });
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (path, options) =>
+    path.endsWith("/office") && !options.method
+      ? Response.json(current)
+      : original(path, options),
+  );
+  visibility(false);
+  await flush();
+  assert.equal(get("agent-name").value, "Luciana");
+  assert.equal(get("name-office").value, "Nueva sede");
+  assert.equal(
+    get("pick-desk").children[1].textContent,
+    current.agents[1].title + " · Mónica",
+  );
+  assert.match(get("editor-feedback").textContent, /ha cambiado/);
+  assert.equal(editor.post, undefined);
+  await get("save-edit").onclick();
+  assert.deepEqual(editor.post, { agents: [{ desk: 1, name: "Luciana" }] });
 });
 
 test("perder el permiso en segundo plano borra el borrador y no vuelve a pintar la oficina", async (t) => {

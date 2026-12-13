@@ -613,6 +613,7 @@ test("sin WebGL, dejar de seguir y Escape devuelven el foco al miembro sin cerra
 test("la lista de la oficina comparte selección y evidencia del encargo, incluso al cambiar y perder acceso sin WebGL", async (t) => {
   const { studio } = await import("../src/view/studio.mjs");
   const { createOfficePlan } = await import("../src/floor-plan.ts");
+  t.after(() => window.dispatchEvent(new Event("pagehide")));
   const { get, stream: source, adapters } = studioDOM(t);
   const changes = [];
   adapters.mountAudio = () => ({
