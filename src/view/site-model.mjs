@@ -96,7 +96,8 @@ function facade(world, site, kit, wallColor) {
   box(wall, wood, 0, 0.15, 0, 0.26, 0.3, depth - 0.18);
   for (const aisle of site.aisles) {
     const x = left + 0.2;
-    kit.windowBay(world, x, aisle - 3.98, 3.95, Math.PI / 2);
+    if (site.rooms.some((r) => r.aisle === aisle && r.z < aisle))
+      kit.windowBay(world, x, aisle - 3.98, 3.95, Math.PI / 2);
     kit.windowBay(world, x, aisle + 1.67, 4.52, Math.PI / 2);
     kit.artwork(world, x, 2.1, aisle + 5.25, 1.84, Math.PI / 2);
   }
@@ -118,14 +119,9 @@ function partitions(room, r, tint, kit) {
   if (r.aisle === 0)
     kit.windowBay(room, director ? 0 : -1.425, -6.31, director ? 3.53 : 3.98);
   else kit.artwork(room, -1.45, 1.04, -6.19, 1.06);
-  if (r.w > 10.9) {
+  if (director && r.w > 10.9) {
     const edge = r.w / 2 - 0.95;
-    if (r.aisle === 0) kit.shelf(room, -edge, -5.95, 1.18);
-    else {
-      kit.cabinet(room, -edge, -4.85, 1.94, Math.PI / 2);
-      kit.plant(room, -edge, 1.03, -5.15, 0.52);
-      kit.notes(room, -edge, 1.03, -4.43, 0x6097ab);
-    }
+    kit.shelf(room, -edge, -5.95, 1.18);
     kit.plant(room, edge, 0, -5.43, 1.22);
     if (r.w > 14) {
       kit.cabinet(room, edge, -3.4, 1.85, -Math.PI / 2);
@@ -229,7 +225,7 @@ export function furnishSite(world, style, site, people, upper, kit, mode) {
     const room = group(world, r.x, 0, r.z, 0, "room-" + r.id);
     if (r.kind === "desks") desks(room, r, style, site, occupants, kit);
     else if (r.kind === "break")
-      kit.cafe(group(room, -7.6, 0, r.aisle - r.z), style);
+      kit.cafe(group(room, -7.6, 0, r.aisle - r.z), style, r);
     else {
       const row = group(room, 0, 0, r.aisle - r.z);
       partitions(row, r, tint, kit);

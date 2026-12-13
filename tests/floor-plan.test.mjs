@@ -235,6 +235,35 @@ function geometry(svg, kind) {
   ]);
 }
 
+test("el plano imprimible representa y cuenta sillas y asientos comunes aparte de los puestos", () => {
+  const counts = [];
+  for (const limit of [12, 25, 19]) {
+    const plan = createOfficePlan(
+      "norte",
+      "portal",
+      "f85302e7-662c-4c5a-8fd3-412fc8cd25b5",
+      { agentLimit: limit },
+    );
+    const svg = renderOfficePlan(plan);
+    const seats = Array.from(svg.matchAll(/data-chairs="(\d+)"/g), (found) =>
+      Number(found[1]),
+    );
+    const rest = Array.from(svg.matchAll(/data-lounge="(\d+)"/g), (found) =>
+      Number(found[1]),
+    );
+    assert.equal(seats.length, Math.ceil(limit / 6));
+    assert.equal(rest.length, Math.ceil(limit / 12));
+    assert.equal((svg.match(/data-desk=/g) ?? []).length, limit);
+    assert.equal(
+      (svg.match(/data-chair=/g) ?? []).length,
+      seats.reduce((a, b) => a + b, 0),
+    );
+    counts.push([Math.max(...seats), Math.max(...rest)]);
+  }
+  assert.ok(counts[1][0] > counts[0][0]);
+  assert.ok(counts[2][1] > counts[0][1]);
+});
+
 test("el SVG comparte todas las salas, pasillos y puestos de la planta 3D con cualquier aforo", () => {
   const seed = randomUUID();
   // Al escribir las coordenadas el SVG representa -0 y 0 de forma idéntica.

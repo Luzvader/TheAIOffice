@@ -90,6 +90,115 @@ export function roomSummary({ meetings, breaks }, separator = " · ") {
     " de descanso"
   );
 }
+
+// Coordenadas locales con respecto al centro de la sala. El mobiliario
+// compartido no reserva puestos ni altera la numeración de la plantilla.
+export function meetingFurniture({ w }) {
+  const chair = (x, z, angle) => ({ x, z, angle });
+  if (w < 9.2)
+    return {
+      length: 3.414,
+      chairs: [
+        chair(0, -1.1, 0),
+        chair(-2.03, 0.15, 1.32),
+        chair(2.03, 0.15, -1.32),
+      ],
+    };
+  const length = w - 4.4;
+  const front = w >= 12.9 ? 5 : 3,
+    rear = w >= 11 ? 5 : 3;
+  const spacing = (count) => Math.min(1.95, (length - 1.2) / (count - 1));
+  const chairs = [chair(0, -1.1, 0)];
+  // Mantener a los tres participantes de la guía frente a frente.
+  for (const sign of [-1, 1])
+    chairs.push(chair(sign * spacing(front), 1.42, Math.PI));
+  chairs.push(chair(0, 1.42, Math.PI));
+  for (const sign of [-1, 1]) {
+    for (let i = 1; i <= Math.floor(rear / 2); i++)
+      chairs.push(chair(sign * i * spacing(rear), -1.1, 0));
+    if (front === 5)
+      chairs.push(chair(sign * 2 * spacing(front), 1.42, Math.PI));
+  }
+  return { length, chairs };
+}
+
+export function loungeFurniture({ w }) {
+  const extra = [];
+  if (w >= 9.5)
+    for (const side of [-1, 1]) {
+      if (w < 12.5)
+        extra.push({
+          x: side * (w / 2 - 0.9),
+          z: -side * 0.43,
+          angle: -side * 1.35,
+        });
+      else
+        for (const end of [-1, 1])
+          extra.push({
+            x: side * (w / 2 - 1.48),
+            z: end * 1.38,
+            angle: -side * (end < 0 ? 0.31 : Math.PI - 0.31),
+          });
+    }
+  return { extra, seats: 5 + extra.length };
+}
+
+// Una planta puede completar solo el lado abierto del último pasillo.
+// Así el siguiente grupo de mesas no obliga a estirar dos despachos.
+function floorSize(meetings, breaks, limit) {
+  const rows =
+    meetings <= 3
+      ? 2
+      : meetings === 4
+        ? 3
+        : meetings <= 9
+          ? 4
+          : meetings <= 11
+            ? 5
+            : 6;
+  const closed = Math.floor(rows / 2);
+  const open = rows - closed;
+  const columns = Math.max(
+    Math.ceil((meetings + 1) / closed),
+    Math.ceil((meetings + breaks) / open),
+    // Conservar el ancho ya ganado cuando se abre un pasillo.
+    open === 1 ? 2 : open === 2 ? 5 : 7,
+  );
+  const span =
+    7.9 * columns +
+    Math.min(limit, 18) * 0.08 +
+    Math.max(0, limit - 18) * 0.028;
+  const aisles = Array.from(
+    { length: open },
+    (_, i) => i * (14.2 + limit * 0.008) - (i >= closed ? 6.35 : 0),
+  );
+  return { span, aisles, closed };
+}
+
+function rowWidths(indexes, span, upper, random) {
+  // Reservar el espacio sobrante para una sala útil en filas muy llenas.
+  const n = indexes.length;
+  const compact = 7.6;
+  const feature = upper ? Math.max(...indexes) : 0;
+  const bonus =
+    n >= 4 && span / n < 9.3 ? Math.min(2.45, span - compact * n) : 0;
+  const typical = (span - bonus) / n;
+  // Solo varían las medianeras, acotadas por las dos salas contiguas.
+  const margin = 0.48 * Math.min(1.7, typical - compact, 14.95 - typical);
+  let start = 0;
+  const target = indexes.indexOf(feature);
+  return indexes.map((_, i) => {
+    const end =
+      i === n - 1
+        ? span
+        : (i + 1) * typical +
+          (i >= target ? bonus : 0) +
+          (2 * random() - 1) * margin;
+    const width = end - start;
+    start = end;
+    return width;
+  });
+}
 export function officeLayout(seed, limit = 12, floor = 0) {
   if (
     typeof seed !== "string" ||
@@ -99,23 +208,12 @@ export function officeLayout(seed, limit = 12, floor = 0) {
   )
     throw new RangeError("INVALID_LAYOUT");
   const { meetings, breaks } = roomCounts(limit);
-  // Repartir los despachos y las mesas a ambos lados de pasillos continuos.
-  // El ancho nunca disminuye al abrir un segundo o tercer pasillo.
-  const bands = meetings <= 3 ? 1 : meetings <= 9 ? 2 : 3;
-  const columns = Math.max(
-    bands === 1 ? 2 : bands === 2 ? 5 : 7,
-    Math.ceil((meetings + breaks) / bands),
-  );
-  const span = 7.9 * columns + limit * 0.08;
+  const { span, aisles, closed } = floorSize(meetings, breaks, limit);
   const width = span + 1.76;
   const left = -width / 2,
     right = width / 2,
     lane = right - 0.88;
   const back = -6.88;
-  const aisles = Array.from(
-    { length: bands },
-    (_, i) => i * (14.2 + limit * 0.008),
-  );
   const front = aisles.at(-1) + 6.85 + limit * 0.008;
   const rooms = [];
   const random = sequence(JSON.stringify([seed, floor]));
@@ -124,10 +222,17 @@ export function officeLayout(seed, limit = 12, floor = 0) {
     desk = 1,
     lounge = 0;
   for (const [band, aisle] of aisles.entries()) {
-    const share = (total) => Math.ceil((total - band) / bands);
+    const share = (total, rows = aisles.length) =>
+      Math.ceil((total - band) / rows);
     // El cero representa Dirección arriba y un descanso abajo. Alternar
     // descansos y mesas deja al menos un café accesible en cada pasillo.
-    const top = Array.from({ length: share(meetings + 1) }, () => conference++);
+    const top =
+      band < closed
+        ? Array.from(
+            { length: share(meetings + 1, closed) },
+            () => conference++,
+          )
+        : [];
     const cafes = share(breaks);
     const slots = share(meetings + breaks);
     const bottom = Array.from({ length: slots - cafes }, () => desk++);
@@ -138,17 +243,18 @@ export function officeLayout(seed, limit = 12, floor = 0) {
       const ordinary = upper ? "meeting" : "desks";
       const indexes = upper ? top : bottom;
       const count = indexes.length;
+      if (!count) continue;
       // Variar la puerta de dirección y el café aun con aforos idénticos.
       const offset = upper
         ? (orientation + (floor % count)) % count
-        : ((orientation >>> 12) + (Math.floor(floor / count) % count)) % count;
+        : ((orientation >>> 12) + band + (Math.floor(floor / count) % count)) %
+          count;
       if ((orientation >>> (upper ? 6 : 18)) & 1) indexes.reverse();
       indexes.push(...indexes.splice(0, offset));
-      const weights = indexes.map(() => 0.15 + random());
-      const sum = weights.reduce((a, b) => a + b);
+      const widths = rowWidths(indexes, span, upper, random);
       let edge = left;
       for (const [j, n] of indexes.entries()) {
-        const w = 7.6 + ((span - 7.6 * count) * weights[j]) / sum;
+        const w = widths[j];
         const kind = n === 0 ? special : ordinary;
         // Numerar después de distribuir conserva el café de la jornada en el primer pasillo.
         const number = kind === "break" ? ++lounge : n;

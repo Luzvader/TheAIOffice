@@ -329,6 +329,105 @@ test("la cámara encuadra toda la ampliación, sigue al último miembro y recupe
 const crew = (n) => [...staff.slice(0, n), ...hires(Math.max(0, n - 8))];
 const coordinates = (object) => object.getWorldPosition(new Vector3());
 
+test("una sala amplia gana mesa y sillas y el café gana asientos sin crear puestos", () => {
+  const halls = [];
+  const cafes = [];
+  for (const limit of [12, 18, 19, 25, 55, 72, 100]) {
+    const site = officeLayout("demo/office/dev", limit);
+    const { world } = buildOffice(design(), null, false, { site, staff });
+    assert.equal(world.getObjectsByProperty("name", "monitor").length, limit);
+    for (const r of site.rooms) {
+      const space = world.getObjectByName("room-" + r.id);
+      if (r.kind === "meeting") {
+        const table = space.getObjectByName("meeting-table");
+        const chairs = space.getObjectsByProperty("name", "chair");
+        const { x, z } = coordinates(table);
+        assert.ok(Math.abs(x - r.x) < 1e-6);
+        assert.ok(
+          table.scale.x >= r.w * 0.36,
+          "mesa demasiado pequeña para " + r.w,
+        );
+        assert.ok(table.scale.x < r.w - 2);
+        const seen = [];
+        for (const seat of chairs) {
+          const p = coordinates(seat);
+          assert.ok(
+            Math.abs(p.x - r.x) < r.w / 2 - 0.5 &&
+              Math.abs(p.z - r.z) < r.d / 2 - 0.5,
+          );
+          assert.ok(
+            Math.abs(p.x - x) > table.scale.x / 2 + 0.2 ||
+              Math.abs(p.z - z) > 1.1,
+          );
+          assert.ok(seen.every((other) => p.distanceTo(other) > 1));
+          seen.push(p);
+        }
+        halls.push([r.w, table.scale.x, chairs.length]);
+      }
+      if (r.kind === "break") {
+        const extra = space.getObjectsByProperty("name", "lounge-seat");
+        for (const item of extra) {
+          const p = coordinates(item);
+          assert.ok(
+            Math.abs(p.x - r.x) < r.w / 2 - 0.7 &&
+              p.z > r.door + 0.9 &&
+              p.z < r.z + r.d / 2 - 0.7,
+          );
+        }
+        cafes.push([r.w, extra.length]);
+      }
+    }
+  }
+  halls.sort((a, b) => a[0] - b[0]);
+  cafes.sort((a, b) => a[0] - b[0]);
+  assert.ok(halls.at(-1)[1] > halls[0][1] * 2);
+  assert.ok(halls.at(-1)[2] >= 8);
+  assert.ok(cafes.at(-1)[1] >= 2);
+  for (const rows of [halls, cafes])
+    for (let i = 1; i < rows.length; i++)
+      for (let k = 1; k < rows[i].length; k++)
+        assert.ok(rows[i][k] >= rows[i - 1][k]);
+});
+
+test("la reunión animada, el tablero y el editor usan las sillas de la mesa ampliada", async () => {
+  const { deskPose } = await import("../src/view/floor-scene.mjs");
+  const { projectActivity } = await import("../src/view/project.mjs");
+  const { siteRoutes } = await import("../src/view/day.mjs");
+  const site = officeLayout("demo/office/dev", 25);
+  const { world } = buildOffice(design(), null, false, { site, staff });
+  const plan = staff.map((p) => ({ ...p, desk: p.id, state: "planned" }));
+  const project = projectActivity(site);
+  project.update(plan, true);
+  for (const name of ["sun", "moon"]) {
+    const seats = world
+      .getObjectByName("room-" + name)
+      .getObjectsByProperty("name", "chair")
+      .map(coordinates);
+    assert.ok(seats.length >= 6);
+    const seated = (x, z) =>
+      seats.some((s) => Math.hypot(s.x - x, s.z - z) < 1e-6);
+    for (const person of plan.filter((p) => p.room === name)) {
+      const side =
+        person.role === "leader"
+          ? 0
+          : person.id === 3 || person.id === 7
+            ? -1
+            : 1;
+      const pose = deskPose(person, plan, site);
+      const stop = siteRoutes(site).meet(name, side);
+      assert.ok(seated(pose.x, pose.z));
+      assert.ok(seated(...stop.path.at(-1)));
+      assert.deepEqual(stop.path.at(-1), [pose.x, pose.z]);
+    }
+    for (const person of plan) {
+      const p = project.pose(person.id);
+      if (p.place !== name) continue;
+      assert.equal(p.sit, 1);
+      assert.ok(seated(p.x, p.z));
+    }
+  }
+});
+
 test("una sola planta por aforo mantiene cada silla y mesa al ocupar las vacantes", () => {
   const project = projectLayout(
     createOfficePlan("norte", "web", "f85302e7-662c-4c5a-8fd3-412fc8cd25b5"),

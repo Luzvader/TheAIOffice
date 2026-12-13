@@ -3,6 +3,8 @@ import { z } from "zod";
 import { accessId } from "./access.ts";
 import {
   officeLayout,
+  meetingFurniture,
+  loungeFurniture,
   roomSummary,
   type Room as SiteRoom,
   type Seat,
@@ -354,18 +356,46 @@ function renderSeat(
   </g>`;
 }
 
-function furniture(meeting: boolean, color: string) {
-  if (!meeting)
-    return `<rect x="-81" y="-28" width="162" height="65" rx="12" fill="${color}" opacity=".24"/>
+function furniture(room: SiteRoom, color: string) {
+  if (room.kind === "break") {
+    const { seats, extra } = loungeFurniture(room);
+    const seatsSVG = extra
+      .map(
+        ({ x, z }) =>
+          `<rect x="${px(x) - 32}" y="${px(z) - 32}" width="64" height="64" rx="18" fill="${color}"/>`,
+      )
+      .join("");
+    const sideTables =
+      extra.length === 4
+        ? extra
+            .filter((p) => p.z < 0)
+            .map((p) => `<circle cx="${px(p.x)}" r="32" fill="#edb979"/>`)
+            .join("")
+        : "";
+    return `<g data-lounge="${seats}"><title>${seats} asientos de descanso</title>${seatsSVG}${sideTables}
+    <g transform="scale(1.45)"><rect x="-81" y="-28" width="162" height="65" rx="12" fill="${color}" opacity=".24"/>
  <path d="M-69 4v33h138V4" stroke="${color}" stroke-width="22" stroke-linejoin="round" fill="none"/>
  <circle cy="-24" r="32" fill="#ba8353"/><circle cy="-28" r="32" fill="#edb979"/>
  <circle cx="10" cy="-32" r="8" fill="#fff"/><circle cx="10" cy="-32" r="5" fill="#754939"/>
- <path d="M-20 -32h15v18h-15z" fill="#fff"/>`;
-  return `<path d="M-45 0v48m45 0V0m45 0v48M-45 0v-48m45 0V0m45 0v-48" stroke="${color}" stroke-width="30" stroke-linecap="round"/>
- <rect x="-86" y="-34" width="172" height="76" rx="33" fill="#b8794e"/>
- <rect x="-86" y="-40" width="172" height="76" rx="33" fill="#f3bf83"/>
+ <path d="M-20 -32h15v18h-15z" fill="#fff"/></g></g>`;
+  }
+  const { length, chairs } = meetingFurniture(room);
+  const seats = chairs
+    .map(
+      (
+        { x, z, angle },
+        i,
+      ) => `<g data-chair="${i + 1}" transform="translate(${px(x)} ${px(z)}) rotate(${Math.round((-angle * 180) / Math.PI)})">
+    <rect x="-25" y="-22" width="50" height="44" rx="10" fill="${color}"/>
+    <rect x="-25" y="-22" width="50" height="8" rx="4" fill="white" opacity=".38"/></g>`,
+    )
+    .join("");
+  const corner = chairs.length === 3 ? 54 : 14;
+  return `<g data-chairs="${chairs.length}"><title>${chairs.length} sillas de reunión</title>${seats}
+ <rect x="${-px(length / 2)}" y="-38" width="${px(length)}" height="108" rx="${corner}" fill="#b8794e"/>
+ <rect x="${-px(length / 2)}" y="-44" width="${px(length)}" height="108" rx="${corner}" fill="#f3bf83"/>
  <path d="M-48-18h25v32h-25zm71 2h30v20H23z" fill="#fffcf4"/>
- <path d="M-43-10h16m-16 6h10m54 2h14" stroke="${color}" stroke-width="3"/>`;
+ <path d="M-43-10h16m-16 6h10m54 2h14" stroke="${color}" stroke-width="3"/></g>`;
 }
 
 const plant =
@@ -403,7 +433,7 @@ function renderRoom(
       <text x="48" y="9" font-size="27" font-weight="700">${r.label}</text>
     </g>
     ${desks ? "" : `<g transform="translate(${w - 40} 40)">${plant}</g>`}
-    ${furnished ? `<g transform="translate(${w / 2} ${h / 2 + 6}) scale(1.45)">${furniture(r.kind === "meeting", ink)}</g>` : ""}
+    ${furnished ? `<g transform="translate(${w / 2} ${h / 2 + 6})">${furniture(r, ink)}</g>` : ""}
   </g>`;
 }
 

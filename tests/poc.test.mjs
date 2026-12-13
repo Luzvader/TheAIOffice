@@ -1549,6 +1549,37 @@ test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible s
   assert.ok(!get("map-select").children.some((o) => o.value === "moon"));
   click("map-close");
 });
+test("el plano explica el mobiliario de la sala sin sumar sillas a la plantilla", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  const numbers = [];
+  for (const limit of [12, 25, 19, 12]) {
+    click("staff-open");
+    const f = panelFields(get("staff-controls"));
+    f.limit.value = String(limit);
+    await f.save.onclick();
+    click("staff-done");
+    click("map-open");
+    const picker = get("map-select");
+    const counts = [];
+    for (const [id, noun] of [
+      ["sun", "sillas"],
+      ["break", "asientos"],
+    ]) {
+      picker.value = id;
+      picker.onchange();
+      const words = get("map-detail").textContent;
+      const count = Number(words.match(new RegExp("(\\d+) " + noun))?.[1]);
+      assert.ok(count >= 3, words);
+      counts.push(count);
+    }
+    numbers.push(counts);
+    assert.equal(get("staff-count").textContent, "5/" + limit);
+    click("map-close");
+  }
+  assert.ok(numbers[1][0] > numbers[0][0]);
+  assert.ok(numbers[2][1] > numbers[0][1]);
+  assert.deepEqual(numbers.at(-1), numbers[0]);
+});
 test("las salas de descanso se pueden recorrer y desaparecen al reducir el máximo", async (t) => {
   const camera = floorCamera();
   const { get, click } = await textGuide(t, false, {

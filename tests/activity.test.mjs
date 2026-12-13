@@ -1255,6 +1255,30 @@ test("la jornada sigue puestos, puertas, encuentros, café y entregas de cada di
   }
 });
 
+test("al salir de una mesa larga el último miembro puede volver sin saltar al final de la escena", () => {
+  for (const site of [
+    officeLayout("demo/office/finance", 97),
+    officeLayout("demo/office/finance", 100),
+    officeLayout("test-office-35", 91, 16),
+    officeLayout("test-office-153", 85, 1),
+  ]) {
+    const sample = day(undefined, site);
+    const previous = staff.map((p) => sample(p, 38));
+    for (let i = 761; i <= 1068; i++) {
+      const current = staff.map((p) => sample(p, i / 20));
+      for (const [j, p] of current.entries()) {
+        assert.ok(
+          distance(p, previous[j]) <= 0.65,
+          "salto de " + (j + 1) + " a los " + i / 20 + " segundos",
+        );
+        previous[j] = p;
+      }
+    }
+    for (const [j, p] of previous.entries())
+      assert.ok(distance(p, seatFor(site, staff[j])) < 1e-6);
+  }
+});
+
 test("los eventos usan los puestos reales, incluso los no consecutivos y los de otras bandas", () => {
   const site = officeLayout("galería", 100);
   const scene = activity(undefined, site);

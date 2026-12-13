@@ -128,6 +128,53 @@ test("cada aumento ensancha y alarga la planta completa con acceso a todas las s
   }
 });
 
+test("al cambiar de pasillo no se estira una única mesa a todo el ancho sobrante", () => {
+  for (const limit of [
+    19,
+    24,
+    55,
+    60,
+    ...Array.from({ length: 100 }, (_, i) => i + 1),
+  ]) {
+    for (const seed of [
+      "demo/office/dev",
+      "demo/office/consulting",
+      "jornada",
+      "norte",
+      "sur",
+    ]) {
+      for (const floor of [0, 1, 4]) {
+        const site = officeLayout(seed, limit, floor);
+        for (const r of site.rooms) {
+          assert.ok(
+            r.w / r.d <= 2.8,
+            [seed, floor, limit, r.id, r.w].join(" "),
+          );
+        }
+        for (const z of site.aisles) {
+          for (const upper of [true, false]) {
+            const row = site.rooms.filter(
+              (r) => r.aisle === z && r.z < z === upper,
+            );
+            if (!row.length) {
+              assert.equal(z, site.aisles.at(-1));
+              assert.ok(upper && z - site.aisles.at(-2) < 9);
+              continue;
+            }
+            assert.ok(row.length >= 2);
+            let edge = site.left;
+            for (const r of row) {
+              assert.ok(Math.abs(r.x - r.w / 2 - edge) < 1e-6);
+              edge += r.w;
+            }
+            assert.ok(Math.abs(edge - site.lane + 0.88) < 1e-6);
+          }
+        }
+      }
+    }
+  }
+});
+
 test("el generador rechaza dimensiones o identidades inválidas antes de reservar espacio", () => {
   for (const seed of ["", null, 0, {}, []])
     assert.throws(() => officeLayout(seed), RangeError);

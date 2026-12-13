@@ -25,6 +25,19 @@ interface RoomCounts {
   meetings: number;
   breaks: number;
 }
+interface Chair {
+  x: number;
+  z: number;
+  angle: number;
+}
+export function meetingFurniture(room: Pick<Room, "w">): {
+  length: number;
+  chairs: Chair[];
+};
+export function loungeFurniture(room: Pick<Room, "w">): {
+  seats: number;
+  extra: Chair[];
+};
 export interface Site extends RoomCounts {
   limit: number;
   width: number;

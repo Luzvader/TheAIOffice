@@ -1,4 +1,5 @@
 import { furnishSite } from "./site-model.mjs";
+import { meetingFurniture, loungeFurniture } from "./site.mjs";
 import { furnish } from "./project-model.mjs";
 import { Group } from "../../node_modules/three/build/three.module.js";
 import { group, ball, box, cylinder, hoop, shadow, mug } from "./shapes.mjs";
@@ -634,33 +635,71 @@ function director(world, occupied = true) {
   lamp(world, -4.53, 0, -3.46, 1.115);
 }
 
+function conferenceTable(g, length, moon, chairs) {
+  const top = moon ? 0xffdda3 : 0xf4bf7f;
+  const color = moon ? 0x537899 : 0x548677;
+  for (const { x, z, angle } of chairs) chair(g, x, z - 4, angle, color, true);
+  const table = group(g, 0, 0, -3.85);
+  shadow(table, 0, 0, length + 1.15, 2.88, 0.07);
+  for (const s of sides) {
+    const x = s * (length / 2 - 0.8);
+    box(table, dark, x, 0.42, 0, 0.27, 0.76, 1.14, 1);
+    box(table, wood, x, 0.09, 0, 0.48, 0.15, 1.47, 1);
+  }
+  box(table, wood, 0, 0.783, 0, length - 0.1, 0.133, 1.63, 1).name =
+    "meeting-table";
+  box(table, top, 0, 0.855, 0, length, 0.108, 1.72, 1);
+  box(table, 0xad6f43, 0, 0.912, 0, length - 1.42, 0.012, 0.106, 1);
+  for (const s of sides) {
+    const x = s * (length / 2 - 0.87);
+    notes(table, x, 0.92, 0.35, s > 0 ? orange : blue);
+    mug(table, x - s * 0.62, 0.92, -0.41);
+    if (length > 6.5) notes(table, x * 0.63, 0.92, -0.34, 0x53817f);
+    if (length > 8) plant(table, x * 0.47, 0.92, 0.08, 0.44, ivory);
+  }
+  if (length <= 8) plant(table, -0.69, 0.92, 0.08, 0.42, orange);
+}
+
 function meeting(world, center, moon, room) {
   const g = group(world, center, 0, 0);
   const color = moon ? 0x537899 : 0x548677;
+  const { length, chairs } = meetingFurniture(room ?? { w: 7.6 });
+  const wide = chairs.length > 3;
   rug(
     g,
     0,
     -3.89,
-    room ? Math.min(room.w - 1.6, 7.36) : 5.71,
+    room ? room.w - 1.6 : 5.71,
     4.018,
     moon ? 0x80aaa9 : 0xe19a50,
     moon ? 0xcbd6b8 : 0xffdd94,
   );
-  chair(g, 0, -5.1, 0, color);
-  for (const s of sides) chair(g, s * 2.03, -3.85, -s * 1.32, color);
-  shadow(g, 0, -3.86, 5.025, 3.125, 0.069);
-  for (const s of sides) {
-    cylinder(g, dark, s * 0.844, 0.422, -3.855, 0.277, 0.774);
-    cylinder(g, wood, s * 0.844, 0.109, -3.855, 0.692, 0.108);
+  if (wide) conferenceTable(g, length, moon, chairs);
+  else {
+    for (const seat of chairs) chair(g, seat.x, seat.z - 4, seat.angle, color);
+    shadow(g, 0, -3.86, 5.025, 3.125, 0.069);
+    for (const s of sides) {
+      cylinder(g, dark, s * 0.844, 0.422, -3.855, 0.277, 0.774);
+      cylinder(g, wood, s * 0.844, 0.109, -3.855, 0.692, 0.108);
+    }
+    cylinder(g, wood, 0, 0.783, -3.85, 3.316, 0.133, 1.802).name =
+      "meeting-table";
+    cylinder(
+      g,
+      moon ? 0xffdda3 : 0xf4bf7f,
+      0,
+      0.855,
+      -3.85,
+      3.414,
+      0.108,
+      1.877,
+    );
+    for (const s of sides) {
+      notes(g, s * 1.058, 0.917, -3.788, s > 0 ? orange : blue);
+      mug(g, s * 0.924, 0.918, -4.329);
+    }
+    plant(g, 0, 0.927, -3.58, 0.396, orange);
   }
-  cylinder(g, wood, 0, 0.783, -3.85, 3.316, 0.133, 1.802).name =
-    "meeting-table";
-  cylinder(g, moon ? 0xffdda3 : 0xf4bf7f, 0, 0.855, -3.85, 3.414, 0.108, 1.877);
-  for (const s of sides) {
-    notes(g, s * 1.058, 0.917, -3.788, s > 0 ? orange : blue);
-    mug(g, s * 0.924, 0.918, -4.329);
-  }
-  plant(g, 0, 0.927, -3.58, 0.396, orange);
   box(g, iron, 0, 0.953, -4.344, 0.81, 0.048, 0.484, 1);
   box(g, 0x5c6472, 0, 1.222, -4.084, 0.829, 0.545, 0.052, 1).rotation.x = 0.17;
   ball(g, ivory, 0, 1.207, -4.034, 0.095, 0.095, 0.029);
@@ -699,9 +738,21 @@ function meeting(world, center, moon, room) {
       panel.position.y = 1.45;
     }
   }
-  cabinet(g, 2.265, -5.784, 2.246);
-  plant(g, 3.007, 1.031, -5.779, 0.553);
-  plant(g, 3.083, 0, -2.593, 1.069, moon ? orange : ivory);
+  if (wide) {
+    const side = room.w / 2 - 0.65;
+    cabinet(g, side, -4.78, 2.1, -pi / 2);
+    plant(g, side, 1.031, -5.27, 0.56);
+    notes(g, side, 1.031, -4.43, blue);
+    plant(g, side, 0, -2.61, 1.1, moon ? orange : ivory);
+    lamp(g, -side, 0, -4.36, 1.04);
+    plant(g, -side, 0, -2.58, 1.14, ivory);
+    if (!internal) shelf(g, -side, -5.65, 1.12, pi / 2);
+  } else {
+    cabinet(g, 2.265, -5.784, 2.246);
+    plant(g, 3.007, 1.031, -5.779, 0.553);
+    plant(g, 3.083, 0, -2.593, 1.069, moon ? orange : ivory);
+    lamp(g, -3.19, 0, -5.84, 0.76);
+  }
   plant(
     g,
     -2.74,
@@ -710,10 +761,44 @@ function meeting(world, center, moon, room) {
     0.541,
     orange,
   );
-  lamp(g, -3.19, 0, -5.84, 0.76);
 }
 
-function cafe(world, style, inset = 0) {
+function readingCorners(world, style, room) {
+  const { extra } = loungeFurniture(room);
+  for (const { x, z, angle } of extra) {
+    const seat = group(world, 7.6 + x, 0, 3.65 + z, angle, "lounge-seat");
+    const accent = x < 0 ? style.sofa : 0x478478;
+    shadow(seat, 0, 0, 2.01, 1.96, 0.061);
+    cylinder(seat, dark, 0, 0.18, 0, 0.95, 0.28);
+    box(seat, accent, 0, 0.415, 0, 1.24, 0.48, 1.1, 2);
+    box(seat, accent, 0, 0.89, -0.43, 1.26, 0.83, 0.28, 2).rotation.x = -0.16;
+    box(
+      seat,
+      x < 0 ? 0xffbe53 : 0xadd7b6,
+      0,
+      0.83,
+      -0.22,
+      0.62,
+      0.46,
+      0.21,
+      2,
+    ).rotation.x = -0.18;
+    for (const s of sides)
+      box(seat, accent, 0.55 * s, 0.68, 0, 0.24, 0.41, 1.15, 2);
+  }
+  if (extra.length === 4)
+    for (const s of sides) {
+      const x = 7.6 + s * (room.w / 2 - 1.48);
+      rug(world, x, 3.65, 2.52, 4.52, 0x699588, 0xc0e1c0);
+      cylinder(world, wood, x, 0.32, 3.65, 0.48, 0.64);
+      cylinder(world, oak, x, 0.65, 3.65, 1.15, 0.13);
+      mug(world, x - 0.15, 0.72, 3.79);
+      plant(world, x + 0.18, 0.72, 3.45, 0.4, ivory);
+    }
+}
+
+function cafe(world, style, inset = 0, room) {
+  if (room) readingCorners(world, style, room);
   rug(world, 7.854, 4.106, 6.195, 4.413, 0xe69768, 0xffd697);
   const couch = group(world, 6.074, 0, 2.25, 0, "sofa");
   shadow(couch, 0, 0, 4.301, 2.381, 0.067);
@@ -1049,7 +1134,8 @@ export function buildOffice(
     lamp,
     shelf,
     notes,
-    cafe: (group, style) => cafe(group, style, site ? counterInset : 0),
+    cafe: (group, style, room) =>
+      cafe(group, style, site ? counterInset : 0, room),
     parquet,
     emblem,
     director,

@@ -1,4 +1,9 @@
-import { roomSummary, roomViews } from "./site.mjs";
+import {
+  loungeFurniture,
+  meetingFurniture,
+  roomSummary,
+  roomViews,
+} from "./site.mjs";
 
 const countLabel = (used, total) =>
   used +
@@ -105,20 +110,38 @@ function renderMap(doc, site, used, choose) {
     floor.append(frame, opening);
     const desks = site.seats.filter((s) => s.roomId === r.id);
     if (kind === "meeting") {
-      for (const side of [-1, 1]) {
-        floor.append(rect(x + side * 2, z + 0.36, 0.61, 0.84, "#b36738", 0.18));
-        for (const y of [-0.79, 1.51])
-          floor.append(
-            rect(x + side * 0.68, z + y, 0.77, 0.5, "#b36738", 0.17),
-          );
+      const { chairs, length } = meetingFurniture(r);
+      floor.setAttribute("data-chairs", String(chairs.length));
+      for (const [i, seat] of chairs.entries()) {
+        const side = Math.abs(Math.sin(seat.angle)) > 0.8;
+        floor.append(
+          rect(
+            x + seat.x,
+            z + seat.z + 0.33,
+            side ? 0.57 : 0.87,
+            side ? 0.87 : 0.51,
+            "#b36738",
+            0.17,
+            { "data-chair": i + 1 },
+          ),
+        );
       }
       floor.append(
-        rect(x, z + 0.36, 3.3, 1.53, "#e6a56a", 0.75),
-        rect(x - 0.55, z + 0.36, 0.59, 0.72, "#fff9ec", 0.06),
-        circle(x + 0.48, z + 0.36, 0.26, "#458575"),
+        rect(
+          x,
+          z + 0.48,
+          length,
+          1.53,
+          "#e6a56a",
+          chairs.length === 3 ? 0.75 : 0.23,
+        ),
+        rect(x - length * 0.19, z + 0.48, 0.59, 0.72, "#fff9ec", 0.06),
+        circle(x + length * 0.19, z + 0.48, 0.26, "#458575"),
       );
-      floor.append(label(x, z - 1.6, 0.68, r.label));
+      floor.append(label(x, z - 1.68, 0.68, r.label));
     } else if (kind === "break") {
+      const { seats, extra } = loungeFurniture(r);
+      floor.setAttribute("data-lounge", String(seats));
       floor.append(
         label(x, z - 1.55, 0.68, r.label),
         rect(x - 0.96, z + 0.4, 1.5, 2.4, "#d47950", 0.45),
@@ -127,6 +150,20 @@ function renderMap(doc, site, used, choose) {
         circle(x + 2, z - 0.42, 0.46, "#5a9370"),
         circle(x + 2.26, z - 0.69, 0.28, "#83aa6b"),
       );
+      for (const seat of extra)
+        floor.append(
+          rect(
+            x + seat.x,
+            z + seat.z,
+            1.08,
+            1.02,
+            seat.x < 0 ? "#cc6440" : "#478478",
+            0.31,
+          ),
+        );
+      if (extra.length === 4)
+        for (const seat of extra.filter((p) => p.z < 0))
+          floor.append(circle(x + seat.x, z, 0.5, "#e4b578"));
     } else {
       const width =
         kind === "ceo" ? 4.8 : Math.max(3, Math.ceil(desks.length / 2) * 2.12);
@@ -239,9 +276,15 @@ export function officeMap(doc, { manual, in3D, focus, edit }) {
         : room.id === "all"
           ? "Elige un espacio en el plano o en la lista. Cada número identifica un puesto."
           : room.kind === "meeting"
-            ? "Sala compartida para reuniones. Sus sillas no cuentan como puestos de trabajo."
+            ? room.label +
+              " · " +
+              meetingFurniture(room).chairs.length +
+              " sillas para reuniones. No cuentan como puestos de trabajo."
             : room.kind === "break"
-              ? "Zona de descanso y café."
+              ? room.label +
+                " · " +
+                loungeFurniture(room).seats +
+                " asientos en la zona de descanso y café."
               : "Zona de trabajo sin puestos asignados.";
     }
     const image = renderMap(doc, site, used, choose);

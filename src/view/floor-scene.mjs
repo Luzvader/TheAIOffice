@@ -1,5 +1,11 @@
 import { staff, sample } from "./day.mjs";
-import { officeLayout, roomSummary, roomViews, seatFor } from "./site.mjs";
+import {
+  meetingFurniture,
+  officeLayout,
+  roomSummary,
+  roomViews,
+  seatFor,
+} from "./site.mjs";
 
 const icons = { planned: "📋", running: "💻", review: "🔎", accepted: "✅" };
 
@@ -36,12 +42,13 @@ export function deskPose(actor, scene, site) {
     const room =
       site.rooms.find((r) => r.id === teamRoom) ??
       site.rooms.find((r) => r.id === "sun");
-    const side =
-      agent.role === "leader" ? 0 : desk === 3 || desk === 7 ? -1 : 1;
+    const index =
+      agent.role === "leader" ? 0 : desk === 3 || desk === 7 ? 1 : 2;
+    const chair = meetingFurniture(room).chairs[index];
     return {
-      x: room.x + side * 2.03,
-      z: room.z + (side ? 0.15 : -1.1),
-      angle: -side * 1.32,
+      x: room.x + chair.x,
+      z: room.z + chair.z,
+      angle: chair.angle,
       place: room.id,
       action: "talk",
       sit: 1,

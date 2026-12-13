@@ -2,7 +2,7 @@ import { capacity, extraStaff } from "./staffing.mjs";
 import { seatFor } from "./site.mjs";
 import { actor, cast } from "./activity.mjs";
 import { mergeScene } from "./office.mjs";
-import { rooms, staff } from "./day.mjs";
+import { meetingRoute, rooms, staff } from "./day.mjs";
 
 const roomsByDesk = ["director", "team", "studio", "studio", "audit"];
 const icons = {
@@ -206,23 +206,17 @@ function workplace(lane, room, seat) {
 }
 
 function meeting(lane, room, index) {
-  const path = approach(lane, room);
-  const { x, z } = room;
-  const side = index % 2 ? -1 : 1;
-  path.push([x, z + 1.88]);
-  if (index === 0) {
-    path.push([x - 2.85, z + 1.88], [x - 2.85, z - 1.1], [x, z - 1.1]);
-  } else if (index < 3) {
-    path.push([x + side * 2.03, z + 1.88], [x + side * 2.03, z + 0.15]);
-  } else {
-    path.push([x + (index - 4) * 1.2, z + 1.6]);
-  }
+  const { path, sit, angle } = meetingRoute(room, index);
   return {
     place: room.id,
-    path,
+    path: [
+      ...approach(lane, room),
+      [room.x, Math.max(room.door - 0.8, path[0][1])],
+      ...path,
+    ],
     action: "talk",
-    sit: index < 3 ? 1 : 0,
-    angle: index === 0 ? 0 : index < 3 ? -side * 1.32 : Math.PI,
+    sit,
+    angle,
   };
 }
 

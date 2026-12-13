@@ -1,4 +1,4 @@
-import { seatFor } from "./site.mjs";
+import { seatFor, meetingFurniture } from "./site.mjs";
 import { officeRoute } from "./visit.mjs";
 import { layout } from "./layout.mjs";
 // A repeating, synthetic workday. Times are seconds, positions are floor coordinates.
@@ -249,6 +249,30 @@ export function cafeSeat(id) {
   return seatsInCafe[id - 1];
 }
 
+// Desde la entrada, bordear la mesa y pasar por detrás de la fila de sillas.
+// La jornada y el editor comparten posiciones y orientación con la escena.
+export function meetingRoute(room, index) {
+  const { length, chairs } = meetingFurniture(room);
+  const { x, z } = room;
+  const seat = chairs[index];
+  if (!seat)
+    return { path: [[x + (index - 4) * 1.2, z + 1.6]], angle: Math.PI, sit: 0 };
+  const path = [];
+  if (chairs.length === 3) {
+    if (index) path.push([x + seat.x, z + 1.63]);
+    else path.push([x - 2.94, z + 1.68], [x - 2.94, z - 1.1]);
+  } else {
+    const near = room.door - 0.39;
+    if (seat.z > 0) path.push([x + seat.x, near]);
+    else {
+      const side = x + (seat.x > 0 ? 1 : -1) * (length / 2 + 0.62);
+      path.push([side, near], [side, z - 1.88], [x + seat.x, z - 1.88]);
+    }
+  }
+  path.push([x + seat.x, z + seat.z]);
+  return { path, angle: seat.angle, sit: 1 };
+}
+
 // Paths start at the shared aisle. Approaches to the back row go around
 // the end of the bench and behind the chairs, not between seated people.
 export function siteRoutes(site) {
@@ -321,20 +345,21 @@ export function siteRoutes(site) {
   }
   function meet(name, side, from) {
     const room = rooms.get(name) ?? rooms.get("sun");
-    const x = room.x,
-      entry = x + side * 0.65;
-    const path = [
-      [entry, room.aisle],
-      [entry, room.door - 0.78],
-    ];
-    if (side) path.push([x + side * 2.03, -2.37], [x + side * 2.03, -3.85]);
-    else path.push([x - 2.94, -2.32], [x - 2.94, -5.1], [x, -5.1]);
+    const entry = room.x + side * 0.65;
+    const { path, angle, sit } = meetingRoute(
+      room,
+      side < 0 ? 1 : side > 0 ? 2 : 0,
+    );
     return {
       place: room.id,
       action: "talk",
-      angle: -side * 1.32,
-      sit: 1,
-      path,
+      angle,
+      sit,
+      path: [
+        [entry, room.aisle],
+        [entry, Math.max(room.door - 0.78, path[0][1])],
+        ...path,
+      ],
       from,
     };
   }
@@ -459,12 +484,7 @@ export function reserve(
   // Live events can start several bands away. Allow more than nine
   // seconds on long routes instead of accelerating across the floor.
   const duration = Math.min(length / 3.2, Math.max(9, length / 6), end - start);
-  for (let wait = 0; ; wait += 0.18) {
-    const span = arrive
-      ? duration - wait
-      : Math.min(duration, end - start - wait);
-    const depart = arrive ? end - span : start + wait;
-    if (span <= 0) throw new RangeError("No free route");
+  function available(depart, span) {
     const rate = length / span;
     for (const leg of legs) {
       leg.start = depart + leg.offset / rate;
@@ -472,10 +492,26 @@ export function reserve(
       leg.vx = ((leg.to[0] - leg.point[0]) * rate) / leg.d;
       leg.vz = ((leg.to[1] - leg.point[1]) * rate) / leg.d;
     }
-    if (!legs.some((a) => calendar.some((b) => crossing(a, b)))) {
-      calendar.push(...legs);
-      return legs;
-    }
+    return !legs.some((a) => calendar.some((b) => crossing(a, b)));
+  }
+  // En una vuelta con hora de cierre, buscar también huecos entre dos
+  // compañeros. Esperar siempre al último dejaba viajes de un solo fotograma.
+  const scheduled = Number.isFinite(end);
+  const minimum = length / 12;
+  for (let wait = 0; ; wait += 0.18) {
+    const span = arrive
+      ? duration - wait
+      : Math.min(duration, end - start - wait);
+    if (span <= 0 || span < minimum) throw new RangeError("No free route");
+    const depart = arrive ? end - span : start + wait;
+    // Probar un paso hasta un 50 % más rápido ya desde la primera salida.
+    const shortest =
+      scheduled && !arrive ? Math.max(minimum, span / 1.5) : span;
+    for (let travel = span; travel >= shortest; travel -= 0.36)
+      if (available(depart, travel)) {
+        calendar.push(...legs);
+        return legs;
+      }
   }
 }
 function officeDay(site) {
