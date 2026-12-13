@@ -102,6 +102,14 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
   const intro = chapter.frame === 0 && day(style);
   const trip = chapter.id === "floors" && visit(1, "both");
   const colleagues = team.floor && team.id !== "dev" ? people.slice(1) : [];
+  const mainStaff =
+    trip && team.headquarters
+      ? people.map((p, i) => ({
+          ...p,
+          title: team.headquarters[i],
+          color: staff[i].color ?? p.color,
+        }))
+      : people;
   const motion = activity(style);
   motion.update(people, true, !!trip);
   if (!paused && !trip) motion.update(people);
@@ -138,7 +146,7 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
       return this.upper
         ? [subCEO, ...colleagues]
         : trip
-          ? [...people, subCEO]
+          ? [...mainStaff, subCEO]
           : people;
     },
     sample(person) {

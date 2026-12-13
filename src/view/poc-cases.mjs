@@ -61,7 +61,7 @@ export const cases = [
         id: "prepare",
         label: "Preparación",
         title: "Una copia con la que se puede medir",
-        text: "Operación entrega una copia sintética y Control de calidad registra cuántos productos deben aparecer al abrirla.",
+        text: "Antes del mantenimiento de las 09:00, Sistemas crea una copia de prueba. Control de calidad anota los 120 registros que debe recuperar.",
         frame: 1,
         room: "sun",
         example: "Ficha de la copia",
@@ -128,8 +128,8 @@ export const cases = [
       {
         id: "intake",
         label: "Entrada",
-        title: "Doce eventos para un ejercicio defensivo",
-        text: "Dirección solicita clasificar un lote sintético. El turno recibe eventos de identidad y de mantenimiento de una oficina ficticia.",
+        title: "El SOC incorpora sus dos primeras fuentes",
+        text: "A petición de Dirección, el SOC da de alta dos fuentes ficticias, identidad y mantenimiento. El turno confirma la recepción de los 12 eventos sintéticos.",
         frame: 0,
         room: "ceo",
         example: "Lote del ejercicio",
@@ -187,7 +187,7 @@ export const cases = [
         text: "Dirección recibe el resumen del ejercicio con el recuento conciliado y la referencia de la alerta asignada.",
         frame: 5,
         room: "ceo",
-        example: "Resumen de turno",
+        example: "Parte de turno",
         rows: [
           ["Eventos clasificados", "12 de 12"],
           ["Caso pendiente", "EV-12, asignado"],

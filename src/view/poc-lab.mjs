@@ -57,6 +57,13 @@ export function teamFor(story, chapter, state) {
     id: story.id + "-" + id,
     floor: department?.name,
     location: department?.name,
+    headquarters: department && [
+      "Dirección",
+      "Coordinación del piloto",
+      "Planificación",
+      "Seguimiento",
+      "Secretaría",
+    ],
     roles: department
       ? ["Dirección", ...department.roles, "Revisión"]
       : story.roles,
@@ -186,7 +193,7 @@ function workshop(box, id, state, { manual, loadScene }) {
       }),
     );
   }
-  box.append(el("small", prompt, "prompt"), controls, result);
+  box.append(el("small", "Tu prueba · " + prompt, "prompt"), controls, result);
   sync();
 }
 
@@ -290,5 +297,18 @@ export function renderExample(page, story, chapter, state, actions) {
   else if (story.id === "web") client(box, chapter, state, actions);
   else if (chapter.frame === 3 && exercise(story.id))
     workshop(box, story.id, state, actions);
+  else if (chapter.frame === 5 && state.review === false) {
+    const answer = exercise(story.id).choices.find((option) => option.accepted);
+    box.append(
+      el(
+        "small",
+        "Tu prueba quedó pendiente. El equipo usó la opción «" +
+          answer.label +
+          "». " +
+          answer.result,
+        "correction",
+      ),
+    );
+  }
   page.append(box);
 }

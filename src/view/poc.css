@@ -1057,6 +1057,16 @@ kbd {
   background: var(--green);
   color: white;
 }
+.lab .stops button {
+  flex: 1 0 auto;
+  padding-inline: 5px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.lab .correction {
+  border-left: 3px solid #c47445;
+  padding-left: 9px;
+}
 .lab .prompt {
   font-weight: 600;
 }

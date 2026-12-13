@@ -309,6 +309,7 @@ async function start({ frames, budget }) {
     restart,
     last: () => go(chapters.length - 1),
     overview: () => {
+      if (unmount) return;
       manual();
       if (list && !missing) showList(false);
       overview();
