@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Entrada · The AI Office</title>
+    <link rel="stylesheet" href="/welcome.css" />
+    <script type="module" src="/welcome.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <header>The AI Office</header>
+      <section id="entry">
+        <h1>Entra en tu oficina</h1>
+        <p>
+          Usa el código que te ha entregado la persona responsable del ensayo.
+          Caduca en cinco minutos.
+        </p>
+        <form>
+          <label for="code">Código de un solo uso</label>
+          <input
+            id="code"
+            type="password"
+            autocomplete="one-time-code"
+            maxlength="43"
+            required
+          />
+          <button>Entrar</button>
+        </form>
+      </section>
+      <section id="projects" hidden>
+        <h1 tabindex="-1">Tus proyectos</h1>
+        <p>Elige un plano para consultar los puestos del equipo.</p>
+        <nav aria-label="Oficinas">
+          <a href="/projects/portal/office.svg">Plano de Portal</a>
+          <a href="/projects/web/office.svg">Plano de Web</a>
+          <!-- studio -->
+        </nav>
+        <button id="leave">Cerrar sesión</button>
+      </section>
+      <p role="status"></p>
+      <noscript>Activa JavaScript para acceder al ensayo.</noscript>
+      <footer>Simulación local · Solo datos ficticios</footer>
+    </main>
+  </body>
+</html>
