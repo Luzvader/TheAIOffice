@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { planWork } from "./office.ts";
+import { prepareWork, requirements, type resourceProfile } from "./office.ts";
 
 const id = z
   .string()
@@ -17,6 +17,13 @@ const common = {
   expectedVersion: z.int().positive(),
 };
 export const taskCommand = z.union([
+  z.strictObject({
+    ...common,
+    action: z.literal("request-hire"),
+    attemptId: id,
+    targetId: id.optional(),
+    requires: requirements,
+  }),
   z.strictObject({
     ...common,
     action: z.enum([
@@ -43,7 +50,7 @@ export const taskCommand = z.union([
 ]);
 
 type Command = z.infer<typeof taskCommand>;
-type Assignment = ReturnType<typeof planWork>["assignments"][number];
+type Assignment = ReturnType<typeof prepareWork>["plan"]["assignments"][number];
 type State =
   | "draft"
   | "planned"
@@ -63,6 +70,8 @@ type View = {
   version: number;
 };
 type Task = View & {
+  assignment: Assignment;
+  needs: z.infer<typeof requirements>;
   id: string;
   parentId: string | null;
   attempts: number;
@@ -86,6 +95,14 @@ export type TaskEvent = Readonly<
     evidenceId?: string;
   }
 >;
+
+// El adaptador solo puede persistir los perfiles vinculados a una aceptación
+// auténtica del motor. No viajan en la proyección ni en el evento serializado.
+const approvals = new WeakMap<TaskEvent, z.infer<typeof resourceProfile>[]>();
+export function acceptedProfiles(event: TaskEvent) {
+  const profiles = approvals.get(event);
+  return profiles && structuredClone(profiles);
+}
 
 type Options = {
   policy: unknown;
@@ -128,7 +145,14 @@ export function createTaskRun({
     return actor.data.userId;
   }
   const creator = identify(sessionId);
-  const { assignments } = planWork(policy, creator, proposal);
+  const { plan, requestHire, installedResources, profilesFor } = prepareWork(
+    policy,
+    creator,
+    proposal,
+  );
+  const initialHr = plan.assignments.find((a) => a.role === "hr");
+  const hires = plan.hires.map((h) => ({ ...h, hiringId: initialHr!.id }));
+  const installed = new Set(plan.inventory?.installed);
   const correlationId = randomUUID();
   const events: TaskEvent[] = [];
   const tasks = new Map<string, Task>();
@@ -165,12 +189,19 @@ export function createTaskRun({
     );
   }
 
-  assignments.forEach(({ id, parentId, role }, index) => {
+  function initialNeeds(assignment: Assignment) {
+    return [...(assignment.requires ?? []), ...(assignment.teamRequest ?? [])];
+  }
+
+  function addTask(assignment: Assignment) {
+    const { id, parentId, role } = assignment;
     const task: Task = {
+      assignment,
+      needs: initialNeeds(assignment),
       id,
       parentId,
       role,
-      desk: index + 1,
+      desk: tasks.size + 1,
       state: "draft",
       version: 0,
       attempts: 0,
@@ -179,7 +210,49 @@ export function createTaskRun({
     };
     tasks.set(id, task);
     record(task, "draft", "created", creator, correlationId);
-  });
+  }
+  plan.assignments.forEach(addTask);
+
+  function requireResources(task: Task) {
+    // Solo se heredan las necesidades iniciales del superior. Los refuerzos
+    // posteriores de un equipo no detienen los demás encargos ni a RRHH.
+    let current: Task | undefined = task;
+    while (current) {
+      const needs =
+        current === task ? task.needs : initialNeeds(current.assignment);
+      if (!installedResources(current.assignment, needs, installed))
+        throw new Error("HIRING_PENDING");
+      current = current.parentId ? tasks.get(current.parentId) : undefined;
+    }
+  }
+
+  function activateHiring(id: string) {
+    const activated = new Set<string>();
+    for (const hire of hires) {
+      if (hire.hiringId !== id) continue;
+      const needed = [...tasks.values()].some(
+        (t) =>
+          !closed(t) &&
+          t.state !== "cancelling" &&
+          t.assignment.resources?.includes(hire.resourceId),
+      );
+      if (needed && !installed.has(hire.resourceId)) {
+        installed.add(hire.resourceId);
+        activated.add(hire.resourceId);
+      }
+    }
+    for (const t of tasks.values()) {
+      if (
+        closed(t) ||
+        t.state === "cancelling" ||
+        !t.assignment.resources?.some((key) => !installed.has(key))
+      )
+        continue;
+      const replacement = installedResources(t.assignment, t.needs, installed);
+      if (replacement) t.assignment.resources = replacement;
+    }
+    return profilesFor(activated);
+  }
   const children = (task: Task) =>
     [...tasks.values()].filter((item) => item.parentId === task.id);
 
@@ -229,7 +302,12 @@ export function createTaskRun({
       throw new Error("FORBIDDEN");
     }
     // El bloqueo detiene nuevas asignaciones, sin impedir la conciliación.
-    if (action === "plan" || action === "queue" || action === "start") {
+    if (
+      action === "plan" ||
+      action === "queue" ||
+      action === "start" ||
+      action === "request-hire"
+    ) {
       let ancestorId = task.parentId;
       while (ancestorId) {
         const ancestor = tasks.get(ancestorId);
@@ -262,6 +340,60 @@ export function createTaskRun({
     };
 
     switch (action) {
+      case "request-hire": {
+        requireState("running");
+        const target = tasks.get(cmd.targetId ?? task.id);
+        if (
+          (task.role !== "ceo" && task.role !== "leader") ||
+          !target ||
+          target.role === "hr" ||
+          (target !== task && target.parentId !== task.id)
+        )
+          throw new Error("HIERARCHY");
+        if (
+          closed(target) ||
+          target.state === "queued" ||
+          target.state === "cancelling" ||
+          target.state === "uncertain" ||
+          target.state === "review"
+        )
+          throw new Error("TRANSITION");
+
+        const pending = new Set<string>();
+        for (const hire of hires) {
+          const batch = tasks.get(hire.hiringId)!;
+          if (!closed(batch) && batch.state !== "cancelling")
+            pending.add(hire.resourceId);
+        }
+        const addition = requestHire(
+          target.assignment,
+          task.id,
+          cmd.requires,
+          installed,
+          pending,
+        );
+        for (const need of cmd.requires) {
+          if (
+            !target.needs.some(
+              (n) => n.kind === need.kind && n.capability === need.capability,
+            )
+          )
+            target.needs.push(need);
+        }
+        target.assignment.resources = [
+          ...new Set([
+            ...(target.assignment.resources ?? []),
+            ...addition.resources,
+          ]),
+        ];
+        emit("running");
+        if (addition.hr) {
+          const hiringId = addition.hr.id;
+          for (const hire of addition.hires) hires.push({ ...hire, hiringId });
+          addTask(addition.hr);
+        }
+        return;
+      }
       case "plan":
         requireState("draft");
         return emit("planned");
@@ -273,9 +405,11 @@ export function createTaskRun({
         return emit("planned");
       case "queue":
         requireState("planned");
+        requireResources(task);
         return emit("queued");
       case "start":
         requireState("queued");
+        requireResources(task);
         if (attempts.has(cmd.attemptId)) throw new Error("ATTEMPT");
         attempts.add(cmd.attemptId);
         task.attempts++;
@@ -287,15 +421,26 @@ export function createTaskRun({
         return emit("uncertain");
       case "submit":
         requireState("running", "uncertain");
+        requireResources(task);
         return emit("review");
       case "accept":
       case "correct":
         requireState("review");
         if (task.worker === author) throw new Error("SELF_REVIEW");
         if (action === "accept") {
-          if (children(task).some((child) => child.state !== "accepted"))
+          // Un alta cancelada se puede sustituir. El destinatario aún tiene
+          // que demostrar que dispone del recurso antes de entregar.
+          if (
+            children(task).some((child) =>
+              child.role === "hr" ? !closed(child) : child.state !== "accepted",
+            )
+          )
             throw new Error("CHILDREN");
-          return emit("accepted");
+          const activated =
+            task.role === "hr" ? activateHiring(task.id) : undefined;
+          emit("accepted");
+          if (activated) approvals.set(events.at(-1)!, activated);
+          return;
         }
         break;
       case "no-effect":
@@ -352,6 +497,19 @@ export function createTaskRun({
   // Solo scene y changes son proyecciones públicas. El cursor cuenta eventos ya recibidos.
   return {
     dispatch,
+    staffing(session: string) {
+      if (identify(session) !== creator) throw new Error("FORBIDDEN");
+      const assignments = [...tasks.values()].map((t) => t.assignment);
+      return structuredClone({
+        assignments,
+        hires,
+        reservedTokens: assignments.reduce((sum, a) => sum + a.tokens, 0),
+      });
+    },
+    inventory(session: string) {
+      if (identify(session) !== creator) throw new Error("FORBIDDEN");
+      return { workspaceId, projectId, installed: [...installed] };
+    },
     history(session: string) {
       identify(session);
       return events.slice();

@@ -1,10 +1,12 @@
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { accessId, createIdentity, type AccessConfig } from "./access.ts";
+import { createStoredRun, saveHires, type RunOptions } from "./hiring-store.ts";
+import { taskRole } from "./office.ts";
 import { taskCommand, type TaskEvent } from "./tasks.ts";
 import { transaction, type Database } from "./migrations.ts";
 
-export { migrate } from "./migrations.ts";
+export { migrate } from "./hiring-store.ts";
 
 const ref = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const correlation = z.uuidv4();
@@ -18,14 +20,7 @@ const event = z.strictObject({
   commandId: ref,
   version: z.int32().positive(),
   desk: z.int().min(1).max(100),
-  role: z.enum([
-    "ceo",
-    "leader",
-    "infrastructure",
-    "ciso",
-    "specialist",
-    "auditor",
-  ]),
+  role: taskRole,
   state: z.enum([
     "draft",
     "planned",
@@ -118,9 +113,31 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
   const identify = createIdentity(config);
   const { workspaceId, isActiveUser } = config;
 
-  async function createProject(sessionId: string, projectId: string) {
-    await transaction(pool, async (db) => {
+  function inSession<T>(
+    sessionId: string,
+    work: (
+      db: PoolClient,
+      actor: ReturnType<typeof identify>,
+      revalidate: () => void,
+    ) => Promise<T>,
+  ) {
+    return transaction(pool, async (db) => {
       const actor = identify(sessionId);
+      function revalidate() {
+        const current = identify(sessionId);
+        if (current.userId !== actor.userId || current.role !== actor.role)
+          throw new Error("DENIED");
+      }
+      const result = await work(db, actor, revalidate);
+      // Si la sesión cambió durante la escritura, el propietario de la
+      // transacción debe revertir juntos los eventos y las incorporaciones.
+      revalidate();
+      return result;
+    });
+  }
+
+  function createProject(sessionId: string, projectId: string) {
+    return inSession(sessionId, async (db, actor) => {
       if (actor.role !== "manager" || !accessId.safeParse(projectId).success)
         throw new Error("DENIED");
       const result = await db.query(
@@ -140,8 +157,7 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
     work: (db: PoolClient, userId: string) => Promise<T>,
     managerOnly = false,
   ) {
-    return transaction(pool, async (db) => {
-      const actor = identify(sessionId);
+    return inSession(sessionId, async (db, actor, revalidate) => {
       if (!accessId.safeParse(projectId).success) throw new Error("DENIED");
       const { rows } = await db.query(
         `SELECT p.manager_id FROM office.members m
@@ -150,6 +166,8 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
         FOR SHARE OF m`,
         [workspaceId, projectId, actor.userId],
       );
+      // La sesión puede caducar mientras esperamos el bloqueo de afiliación.
+      revalidate();
       if (
         !rows.length ||
         (managerOnly &&
@@ -204,26 +222,107 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
   }
 
   // Solo lotes del motor de tareas del servidor. Nunca aceptar eventos del cliente.
+  async function saveBatch(
+    db: PoolClient,
+    userId: string,
+    projectId: string,
+    events: readonly TaskEvent[],
+  ) {
+    const batch = z.array(event).min(1).safeParse(events);
+    if (!batch.success) throw new Error("INVALID_EVENT");
+    const run = batch.data[0]?.correlationId;
+    for (const [i, e] of batch.data.entries()) {
+      if (
+        e.workspaceId !== workspaceId ||
+        e.projectId !== projectId ||
+        e.authorId !== userId ||
+        e.correlationId !== run
+      )
+        throw new Error("DENIED");
+      await append(db, e);
+      // Zod clona el evento. El original identifica la aprobación del motor.
+      if (e.role === "hr" && (e.action === "accept" || e.state === "accepted"))
+        await saveHires(db, events[i]!);
+    }
+  }
+
   function appendEvents(
     sessionId: string,
     projectId: string,
     events: readonly TaskEvent[],
   ) {
-    return inProject(sessionId, projectId, async (db, userId) => {
-      const batch = z.array(event).min(1).safeParse(events);
-      if (!batch.success) throw new Error("INVALID_EVENT");
-      const run = batch.data[0]?.correlationId;
-      for (const e of batch.data) {
-        if (
-          e.workspaceId !== workspaceId ||
-          e.projectId !== projectId ||
-          e.authorId !== userId ||
-          e.correlationId !== run
-        )
-          throw new Error("DENIED");
-        await append(db, e);
-      }
+    // Los eventos del motor son inmutables, pero el llamante puede reutilizar la lista.
+    const batch = Array.isArray(events) ? [...events] : events;
+    return inProject(sessionId, projectId, (db, userId) =>
+      saveBatch(db, userId, projectId, batch),
+    );
+  }
+
+  async function startRun(
+    sessionId: string,
+    projectId: string,
+    options: RunOptions,
+  ) {
+    const run = await inProject(sessionId, projectId, async (db, userId) => {
+      const engine = await createStoredRun(
+        db,
+        workspaceId,
+        projectId,
+        userId,
+        options,
+      );
+      await saveBatch(db, userId, projectId, engine.history(userId));
+      return engine;
     });
+
+    // No exponer cambios de memoria hasta confirmar la transacción. Si una
+    // escritura falla, la instancia no vuelve a servir resultados sin confirmar.
+    let serial = Promise.resolve();
+    let invalid = false;
+    const saved = new WeakSet<TaskEvent>();
+    function access<T>(
+      session: string,
+      work: (db: PoolClient, userId: string) => Promise<T>,
+    ) {
+      const result = serial.then(async () => {
+        if (invalid) throw new Error("RUN_INVALIDATED");
+        const value = await inProject(session, projectId, work);
+        invalid = false;
+        return value;
+      });
+      serial = result.then(
+        () => {},
+        () => {},
+      );
+      return result;
+    }
+
+    return {
+      dispatch(session: string, input: unknown) {
+        return access(session, async (db, userId) => {
+          const events = run.dispatch(userId, input);
+          const first = events[0]!;
+          if (!saved.has(first)) {
+            invalid = true;
+            await saveBatch(db, userId, projectId, events);
+            saved.add(first);
+          }
+          return structuredClone(events);
+        });
+      },
+      inventory: (session: string) =>
+        access(session, async (_, userId) => run.inventory(userId)),
+      staffing: (session: string) =>
+        access(session, async (_, userId) => run.staffing(userId)),
+      history: (session: string) =>
+        access(session, async (_, userId) =>
+          structuredClone(run.history(userId)),
+        ),
+      scene: (session: string) =>
+        access(session, async (_, userId) => run.scene(userId)),
+      changes: (session: string, cursor = 0) =>
+        access(session, async (_, userId) => run.changes(userId, cursor)),
+    };
   }
 
   function history(
@@ -259,6 +358,7 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
     addMember,
     removeMember,
     appendEvents,
+    startRun,
     history,
   };
 }

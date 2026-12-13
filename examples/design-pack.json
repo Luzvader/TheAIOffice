@@ -1,0 +1,27 @@
+{
+  "formatVersion": 1,
+  "id": "mediterraneo",
+  "revision": 1,
+  "title": "Estudio Mediterráneo",
+  "author": "Taller de ejemplo",
+  "license": "MIT",
+  "items": [
+    {
+      "kind": "office",
+      "id": "patio",
+      "style": { "wall": "#c0dbdd", "wood": "#c88f56", "art": true },
+      "furniture": ["mesa", "sofa"]
+    },
+    {
+      "kind": "furniture",
+      "id": "mesa",
+      "style": { "sun": "circle", "sunChair": "#196568" }
+    },
+    {
+      "kind": "furniture",
+      "id": "sofa",
+      "style": { "sofa": "#dd6742", "lamp": true }
+    },
+    { "kind": "skin", "id": "lino", "look": 0, "color": "#faf0db" }
+  ]
+}
