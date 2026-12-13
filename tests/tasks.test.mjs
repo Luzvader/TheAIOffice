@@ -308,15 +308,58 @@ test("cancelar un superior que ya confirmó espera a su último hijo y conserva 
   }
 });
 
-test("un fallo definitivo del superior espera a que se resuelvan sus hijos", () => {
+test("agotar intentos detiene el trabajo pendiente y conserva los cierres previos", () => {
+  const { send, run, start } = setup({ maxAttempts: 1 });
+  const ceo = start("plan");
+  const audit = start("audit");
+  send("audit", "submit", { ...audit, evidenceId: "report" });
+  send("audit", "accept", {}, "leo");
+  send("plan", "fail", ceo);
+  assert.deepEqual(
+    run.scene("leo").map((item) => item.state),
+    ["failed", "cancelled", "cancelled", "cancelled", "accepted"],
+  );
+  assert.throws(() => send("plan", "queue"), /TRANSITION/);
+});
+
+test("el superior registra el fallo y espera la conciliación de los hijos en curso", () => {
   const { send, last, start } = setup({ maxAttempts: 1 });
   const ceo = start("plan");
-  assert.throws(() => send("plan", "fail", ceo), /CHILDREN/);
-  assert.equal(last("plan").state, "running");
-  send("ux", "cancel");
-  send("audit", "cancel");
+  send("ux", "plan");
+  const design = start("design");
+  send("design", "lost", design);
   send("plan", "fail", ceo);
+  assert.equal(last("plan").action, "fail");
+  assert.equal(last("plan").state, "cancelling");
+  assert.equal(last("ux").state, "cancelling");
+  assert.equal(last("design").state, "cancelling");
+  assert.throws(() => send("plan", "confirm-cancel", ceo), /TRANSITION/);
+  send("design", "submit", { ...design, evidenceId: "result" });
+  assert.equal(last("design").action, "late-result");
+  send("design", "confirm-cancel", design);
+  assert.equal(last("design").state, "cancelled");
+  assert.equal(last("ux").state, "cancelled");
   assert.equal(last("plan").state, "failed");
+});
+
+test("otro miembro puede ver y revisar el trabajo pero no controlar el plan ajeno", () => {
+  const { send, last, run } = setup();
+  const deny = (action, fields = {}) => {
+    const before = run.history("leo");
+    assert.throws(() => send("plan", action, fields, "leo"), /FORBIDDEN/);
+    assert.deepEqual(run.history("leo"), before);
+  };
+  deny("plan");
+  send("plan", "plan");
+  deny("cancel");
+  deny("block");
+  deny("queue");
+  send("plan", "block");
+  deny("unblock");
+  send("plan", "unblock");
+  send("plan", "queue");
+  deny("start", { attemptId: "unauthorized" });
+  assert.equal(last("plan").state, "queued");
 });
 
 test("una sesión distinta de la misma persona tampoco permite certificar el trabajo propio", () => {
@@ -331,4 +374,43 @@ test("una sesión distinta de la misma persona tampoco permite certificar el tra
   }, TypeError);
   history.length = 0;
   assert.equal(run.history("ines").length, 9);
+});
+
+test("bloquear un superior pausa el trabajo nuevo de toda la rama hasta desbloquearlo", () => {
+  const { send, last } = setup();
+  send("plan", "plan");
+  send("ux", "plan");
+  send("design", "plan");
+  send("qa", "plan");
+  send("qa", "queue");
+  send("plan", "block");
+  assert.throws(() => send("audit", "plan"), /ANCESTOR_BLOCKED/);
+  assert.throws(() => send("design", "queue"), /ANCESTOR_BLOCKED/);
+  assert.throws(
+    () => send("qa", "start", { attemptId: "try-qa" }),
+    /ANCESTOR_BLOCKED/,
+  );
+  send("plan", "unblock");
+  send("audit", "plan");
+  send("design", "queue");
+  send("qa", "start", { attemptId: "try-qa" });
+  assert.equal(last("qa").state, "running");
+});
+
+test("revocar al ejecutor mantiene pendiente la confirmación y no la concede a terceros", () => {
+  const { send, run, start, members, last } = setup();
+  const attempt = start("plan");
+  send("plan", "cancel");
+  const command = {
+    schemaVersion: 1,
+    taskId: "plan",
+    action: "confirm-cancel",
+    commandId: "confirm",
+    expectedVersion: last("plan").version,
+    ...attempt,
+  };
+  members.delete("ines");
+  for (const session of ["ines", "leo"])
+    assert.throws(() => run.dispatch(session, command), /FORBIDDEN/);
+  assert.equal(run.scene("leo")[0].state, "cancelling");
 });
