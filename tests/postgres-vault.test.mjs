@@ -102,6 +102,30 @@ async function setup(t, pool = cluster.database(t), workspaceId = "studio") {
   };
 }
 
+test("antes de parar PostgreSQL se han cerrado todos los clientes de la prueba", async (t) => {
+  const pool = cluster.database(t);
+  const connected = new Set();
+  const closed = new Set();
+  const removed = new Set();
+  pool.on("connect", (client) => {
+    connected.add(client);
+    client.once("end", () => closed.add(client));
+  });
+  pool.on("remove", (client) => removed.add(client));
+  // Este hook se ejecuta después de la limpieza registrada por database().
+  t.after(() => {
+    assert.equal(connected.size, 3);
+    assert.equal(removed.size, connected.size);
+    assert.equal(closed.size, connected.size);
+  });
+  const clients = await Promise.all([
+    pool.connect(),
+    pool.connect(),
+    pool.connect(),
+  ]);
+  for (const client of clients) client.release();
+});
+
 test("dos usuarios conservan sus referencias y valores cifrados al reiniciar y restaurar", async (t) => {
   const { pool, vault, ana, leo, code, keys, reopen, proof, migrateVault } =
     await setup(t);
