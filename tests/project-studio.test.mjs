@@ -215,8 +215,7 @@ test("solo el inventario exacto de módulos de vista está disponible para el se
     assert.equal(studioAsset(path), undefined);
 });
 
-async function openEditor(t, location = {}, hidden = false) {
-  const { projectUI } = await import("../src/view/project-ui.mjs");
+function mockPage(t, location, hidden) {
   const plan = make();
   class Element {
     value = "";
@@ -225,6 +224,11 @@ async function openEditor(t, location = {}, hidden = false) {
     classList = { add() {}, remove() {}, toggle() {} };
     children = [];
     dataset = {};
+    style = {};
+    addEventListener() {}
+    getContext() {
+      return {};
+    }
     append(...items) {
       this.children.push(...items);
     }
@@ -254,18 +258,21 @@ async function openEditor(t, location = {}, hidden = false) {
     if (!nodes.has(id)) nodes.set(id, new Element());
     return nodes.get(id);
   };
-  let scene,
-    saved = plan,
+  let saved = plan,
     logout,
     post,
     offline = false;
   const csrf = "c".repeat(43);
   const globals = {
     window: new EventTarget(),
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: () => {},
+    cancelAnimationFrame: () => {},
     document: Object.assign(new EventTarget(), {
       getElementById: get,
       hidden,
       createElement: () => new Element(),
+      createElementNS: () => new Element(),
       querySelectorAll: () => [],
     }),
     history: { replaceState() {} },
@@ -303,7 +310,6 @@ async function openEditor(t, location = {}, hidden = false) {
       return Response.json(saved);
     },
   };
-  t.after(() => get("switch-project").onclick());
   for (const [name, value] of Object.entries(globals)) {
     const old = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true });
@@ -312,6 +318,28 @@ async function openEditor(t, location = {}, hidden = false) {
       else delete globalThis[name];
     });
   }
+  return {
+    get,
+    plan,
+    csrf,
+    get logout() {
+      return logout;
+    },
+    get post() {
+      return post;
+    },
+    disconnect() {
+      offline = true;
+    },
+  };
+}
+
+async function openEditor(t, location = {}, hidden = false) {
+  const { projectUI } = await import("../src/view/project-ui.mjs");
+  t.after(() => get("switch-project").onclick());
+  const page = mockPage(t, location, hidden);
+  const { get } = page;
+  let scene;
   const ui = projectUI({
     options: { setProject() {}, close() {}, show() {} },
     clear: () => {
@@ -326,25 +354,10 @@ async function openEditor(t, location = {}, hidden = false) {
   });
   const submit = () => get("gate-form").onsubmit({ preventDefault() {} });
 
-  return {
-    get,
-    plan,
-    ui,
-    submit,
-    csrf,
-    get scene() {
-      return scene;
-    },
-    get logout() {
-      return logout;
-    },
-    get post() {
-      return post;
-    },
-    disconnect() {
-      offline = true;
-    },
-  };
+  page.ui = ui;
+  page.submit = submit;
+  Object.defineProperty(page, "scene", { get: () => scene });
+  return page;
 }
 
 test("las etiquetas, la vista previa y el guardado de cinco nombres TXT coinciden, también al descartar o reabrir", async (t) => {
@@ -934,4 +947,152 @@ test("el sondeo conserva los nombres pendientes al ampliar y rechaza el retroces
   await refresh();
   assert.equal(editor.scene, null);
   assert.equal(get("project-staffing").children.length, 0);
+});
+
+async function openDay(t, storage, location = {}) {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get } = mockPage(
+    t,
+    { protocol: "http:", hostname: "127.0.0.1", ...location },
+    false,
+  );
+  window.localStorage = storage;
+  let selected,
+    view,
+    tasks = [];
+  await studio(
+    { online: () => true, snapshot: () => tasks },
+    { draft: "Borrador" },
+    {
+      mountAudio: () => ({ update() {}, dispose() {} }),
+      stage: () => ({
+        configure(options) {
+          view = options;
+        },
+        location(room, person) {
+          selected = person;
+        },
+        draw() {
+          return [];
+        },
+        invalidate() {},
+      }),
+    },
+  );
+  return {
+    get,
+    panel: () => controls(get("floor-staffing")),
+    get staff() {
+      return view.staff;
+    },
+    get selected() {
+      return selected;
+    },
+    pose: (person) => view.sample(person, 0),
+    switchTasks(rows) {
+      tasks = rows;
+      get("to-project").onclick();
+      get("back").onclick();
+    },
+  };
+}
+
+test("la jornada conserva altas independientes por planta y separa el recorrido de los encargos", async (t) => {
+  const data = new Map();
+  const storage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  };
+  await t.test("planta, visita y regreso", async (t) => {
+    const day = await openDay(t, storage);
+    const { get, panel } = day;
+    const main = panel();
+    assert.ok(main.count);
+    assert.match(main.count.textContent, /8 de 12/);
+    main.team.value = "Web";
+    main.size.value = "4";
+    await main.add.onclick();
+    assert.equal(day.staff.length, 12);
+    const agent = day.staff[8];
+    assert.equal(agent.desk, 9);
+    assert.equal(agent.id, 10);
+    assert.equal(agent.team, "Web");
+    assert.ok(Number.isFinite(day.pose(agent).x));
+    get("members").children[8].onclick();
+    assert.equal(day.selected, agent);
+    get("add-floor").onclick();
+    assert.equal(day.selected, null);
+    assert.equal(day.staff.length, 8);
+    assert.equal(day.staff[0].id, 9);
+    const upper = panel();
+    assert.match(upper.count.textContent, /8 de 12/);
+    upper.limit.value = "14";
+    await upper.save.onclick();
+    upper.team.value = "Datos";
+    upper.size.value = "5";
+    await upper.add.onclick();
+    assert.equal(day.staff.length, 13);
+    assert.equal(day.staff[8].team, "Datos");
+    assert.equal(new Set(day.staff.map((a) => a.id)).size, 13);
+    get("members").children[8].onclick();
+    get("floors").children[0].onclick();
+    assert.equal(day.selected, null);
+    assert.equal(day.staff.length, 12);
+    assert.equal(day.staff[8].team, "Web");
+    get("destination").value = "1";
+    get("delegate").onclick();
+    assert.equal(day.staff.filter((a) => a.id === 9).length, 1);
+    get("skip-visit").onclick();
+    assert.equal(day.staff.length, 12);
+    day.switchTasks([{ desk: 1, role: "ceo", state: "running", version: 1 }]);
+    assert.equal(day.staff.length, 1);
+    assert.equal(panel().count, undefined);
+    day.switchTasks([]);
+    assert.equal(day.staff.length, 12);
+    assert.match(panel().count.textContent, /12 de 12/);
+    assert.equal(day.staff[8].team, "Web");
+  });
+  await t.test("recarga", async (t) => {
+    const day = await openDay(t, storage);
+    assert.match(day.panel().count.textContent, /12 de 12/);
+    day.get("floors").children[1].onclick();
+    assert.match(day.panel().count.textContent, /13 de 14/);
+    assert.equal(day.staff[8].team, "Datos");
+    const payload = [...data.values()]
+      .map((item) => JSON.parse(item))
+      .filter((v) => v.agentTeams);
+    assert.equal(payload.length, 2);
+    for (const settings of payload)
+      assert.deepEqual(Object.keys(settings).sort(), [
+        "agentLimit",
+        "agentTeams",
+      ]);
+  });
+  await t.test("almacenamiento bloqueado y ajustes dañados", async (t) => {
+    const day = await openDay(t, {
+      getItem: () => JSON.stringify({ agentLimit: 2 }),
+      setItem() {
+        throw Error("blocked");
+      },
+    });
+    assert.equal(day.staff.length, 8);
+    await day.panel().add.onclick();
+    assert.equal(day.staff.length, 11);
+    assert.match(day.get("settings-status").textContent, /pestaña/);
+  });
+});
+
+test("el panel solo aparece en la jornada y el HTML carga los controles compartidos", async (t) => {
+  const page = readFileSync(
+    new URL("../src/view/index.html", import.meta.url),
+    "utf8",
+  );
+  for (const id of ["floor-staffing", "project-staffing", "project-occupancy"])
+    assert.ok(page.includes('id="' + id + '"'));
+  assert.ok(page.includes('href="staffing.css"'));
+  for (const hash of ["#local", "#project=web&run=invalid"])
+    await t.test(hash, async (t) => {
+      const day = await openDay(t, undefined, { hash });
+      assert.equal(day.panel().count, undefined);
+    });
 });
