@@ -42,6 +42,8 @@ async function start({ frames, budget }, loadStage) {
   function selectCase(next) {
     const paused = playback?.paused ?? reduced.matches;
     story = next;
+    if (globalThis.location?.hash !== "#" + story.id)
+      globalThis.history?.replaceState(null, "", "#" + story.id);
     $("assistant-link").href = "/asistente#" + story.id;
     chapters = story.steps.map((c) =>
       c.id === "floors" ? { ...c, seconds: 26 } : c,

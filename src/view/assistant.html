@@ -139,9 +139,7 @@
           >
             <h2 id="result-title">Respuesta</h2>
             <p id="usage" class="hint"></p>
-            <p id="partial" hidden>
-              Respuesta incompleta. Se alcanzó el límite de salida.
-            </p>
+            <p id="partial" hidden></p>
             <div id="answer" dir="auto"></div>
             <button id="save-answer" hidden>
               <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -414,9 +412,17 @@
       </p>
       <p>
         Para NVIDIA, introduce la clave en el aviso oculto de la terminal o usa
-        la variable NVIDIA_API_KEY del proceso. Comprueba en NVIDIA Build si te
-        queda cuota gratuita antes de enviar.
+        la variable NVIDIA_API_KEY del proceso. Comprueba si queda cuota
+        gratuita antes de enviar.
       </p>
+      <a
+        href="https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b"
+        target="_blank"
+        rel="noopener noreferrer"
+        referrerpolicy="no-referrer"
+        >Crear una clave o consultar la cuota en NVIDIA Build (se abre en una
+        nueva pestaña)</a
+      >
       <p>
         El puerto predeterminado es 4174. Puedes poner otro número antes de la
         opción de conexión. Ctrl+C revoca el enlace y permite cambiar de

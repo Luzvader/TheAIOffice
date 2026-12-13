@@ -454,6 +454,14 @@ dialog h2 {
 #connections {
   width: min(650px, 94vw);
 }
+#connections a {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--mint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  line-height: 1.5;
+}
 #approval .row:last-child {
   margin-top: 15px;
   gap: 8px;
