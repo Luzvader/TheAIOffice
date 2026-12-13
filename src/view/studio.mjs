@@ -1,7 +1,12 @@
-import { rooms, staff, sample, period, chapters } from "./day.mjs";
+import { rooms, staff as demo, day, period, chapters } from "./day.mjs";
+import { activity, cast } from "./activity.mjs";
+import { runPath, subscribe, watchFloors } from "./link.mjs";
+import { settings, floorName } from "./settings.mjs";
+import { visit, subCEO } from "./visit.mjs";
 
 const actions = {
   walk: "En camino",
+  stand: "Esperando",
   type: "Trabajando",
   coffee: "Preparando café",
   sip: "Tomando un café",
@@ -38,26 +43,208 @@ export async function studio(project, labels) {
     previous = 0,
     frame;
   let view;
-  const list = [];
+  const query = new URLSearchParams(location.hash.slice(1));
+  const remote = query.has("project") || query.has("run");
+  const example =
+    location.hash === "#local" &&
+    location.protocol === "http:" &&
+    location.hostname === "127.0.0.1";
+  const scope = remote ? query.get("project") : "example";
+  const live = example || remote;
+  let connected = !live,
+    status = live ? "Conectando" : "Simulación",
+    roster = [],
+    staff = [],
+    guests = [],
+    main,
+    guided;
+  let trip = null,
+    visitor,
+    floor,
+    phase,
+    noGPU = false,
+    stopEvents,
+    stopFloors;
+  let portalActivity = false;
+  const tasks = () => live || portalActivity;
+  const online = () => (live ? connected : project.online());
+  const list = new Map();
+  const options = settings({
+    scope: remote ? "session/" + scope : scope,
+    remote,
+    example,
+    change: (manualFloor) => {
+      if (manualFloor && trip) {
+        guests = [];
+        finish();
+      } else configure();
+    },
+    invite,
+  });
+  function sample(person, t) {
+    if (person.id === 9)
+      return (
+        visitor ?? {
+          x: -7.6,
+          z: -4.95,
+          angle: 0,
+          action: "stand",
+          place: "ceo",
+          sit: 1,
+        }
+      );
+    if (tasks() && !(trip && person.id === 1 && !person.desk))
+      return main.pose(person.id);
+    if (trip && person.id === 1)
+      return {
+        ...guided(person, 14),
+        emoji: visitor?.action === "talk" ? "📋" : null,
+      };
+    return guided(person, trip ? 53.4 : t);
+  }
+  function cards() {
+    if (visitor?.card)
+      return [
+        {
+          to: 9,
+          progress: visitor.card,
+          sender: { x: -7.6, z: -4.95 },
+          recipient: visitor,
+        },
+      ];
+    if (floor) return [];
+    return tasks() ? main.cards : trip ? [] : undefined;
+  }
   function renderDetails() {
-    const states = project.snapshot();
+    if (!floor)
+      for (const p of roster) {
+        if (p.id) continue;
+        const line = list.get("desk-" + p.desk);
+        const text = [p.name, p.title, labels[p.state]].join(" · ");
+        if (line.textContent !== text) line.textContent = text;
+      }
     for (const person of staff) {
-      const status = states.find((s) => s.desk === person.id);
-      const detail = status ? "Portal · " + labels[status.state] : "";
+      const detail = person.state ? labels[person.state] : "";
       const { place, action } = sample(person, time);
       const where = rooms.find((r) => r.id === place)?.label;
       const activity = actions[action] + (where ? " · " + where : "");
-      const summary = person.title + " · " + (detail || activity);
-      const item = list[person.id - 1];
+      const summary = [person.title, detail, activity]
+        .filter(Boolean)
+        .join(" · ");
+      const item = list.get(person.id);
       if (item.textContent !== summary) item.textContent = summary;
-      if (person === selected) {
+      if (person.id === selected?.id) {
         if ($("activity").textContent !== activity)
           $("activity").textContent = activity;
         $("task").hidden = !detail;
-        if ($("task").textContent !== detail) $("task").textContent = detail;
+        $("task").textContent = detail;
       }
     }
   }
+  function configure(rebuild = true) {
+    floor = visitor?.floor ?? options.active();
+    options.displayFloor(floor);
+    const style = options.style(floor);
+    guided = day(style);
+    if (rebuild) {
+      main = activity(options.style(0));
+      main.update(roster, true, !!trip);
+    }
+    const lead = { ...subCEO, title: floorName(trip?.level ?? floor) };
+    staff = floor
+      ? [lead, ...(tasks() ? [] : demo.slice(1))]
+      : [
+          ...(tasks() ? roster.filter((p) => p.id) : demo),
+          ...(trip ? [lead] : []),
+        ];
+    // A project may delegate before the selected run has published a CEO desk.
+    if (!floor && trip && !staff.some((p) => p.id === 1))
+      staff.unshift({ ...demo[0], name: "CEO", title: "Dirección principal" });
+    view.configure({
+      staff,
+      sample,
+      cards,
+      style,
+      mode: trip?.mode ?? options.connection(),
+      upper: floor > 0,
+    });
+    const previousPerson = selected;
+    const retained =
+      !trip &&
+      previousPerson?.desk &&
+      staff.find(
+        (person) =>
+          person.desk === previousPerson.desk &&
+          person.role === previousPerson.role,
+      );
+    selected = null;
+    members();
+    select(current, trip && trip.follow ? lead : retained || null, false);
+    controls();
+  }
+  function invite(level) {
+    if (
+      !options.has(0) ||
+      !options.has(level) ||
+      !level ||
+      !options.connection()
+    )
+      return;
+    if (trip) {
+      guests.push(level);
+      return;
+    }
+    options.close();
+    const route = visit(level, options.connection());
+    trip = {
+      level,
+      mode: options.connection(),
+      route,
+      t: paused && reduced.matches ? route.meeting + 2.6 : 0,
+      follow: true,
+    };
+    visitor = route.at(trip.t);
+    phase = "";
+    $("journey").hidden = false;
+    main.update(roster, paused, true);
+    configure(false);
+    travel(0);
+  }
+  function finish() {
+    visitor = trip = null;
+    $("journey").hidden = true;
+    $("journey-label").textContent = "";
+    main.update(roster, paused);
+    configure(false);
+    if (guests.length) invite(guests.shift());
+  }
+  function travel(dt) {
+    trip.t += dt;
+    if (trip.t >= trip.route.duration) {
+      finish();
+      return;
+    }
+    visitor = trip.route.at(trip.t);
+    if (visitor.floor !== floor) configure(false);
+    const via =
+      visitor.via === "lift" ? "Ascensor" : visitor.via ? "Escalera" : "";
+    const nextPhase =
+      via ||
+      (visitor.action === "talk"
+        ? "Reparto en Dirección"
+        : trip.t < trip.route.meeting
+          ? "Hacia Dirección"
+          : "De vuelta");
+    if (nextPhase !== phase) {
+      phase = nextPhase;
+      $("journey-label").textContent = "SubCEO " + trip.level + " · " + phase;
+    }
+  }
+  $("link-lost").onclick = () => location.reload();
+  $("skip-visit").onclick = () => {
+    guests = [];
+    finish();
+  };
   let next;
   function setNext() {
     const chapter = chapters.find((c) => c.time > time) ?? chapters[0];
@@ -66,14 +253,25 @@ export async function studio(project, labels) {
     label($("next-scene"), "Siguiente escena · " + chapter.title);
   }
   function controls() {
-    const stopped = paused || !project.online();
-    $("live").textContent = project.online()
-      ? paused
+    const stopped = paused || !online();
+    $("live").textContent = !online()
+      ? live
+        ? status
+        : "Sin conexión"
+      : paused
         ? "En pausa"
-        : "Simulación"
-      : "Sin conexión";
+        : portalActivity
+          ? "Portal"
+          : status;
     $("live").classList.toggle("stopped", stopped);
-    $("pause").disabled = $("next-scene").disabled = !project.online();
+    $("pause").disabled = !online();
+    $("next-scene").hidden = tasks() || !!trip;
+    $("next-scene").disabled = !online();
+    $("to-project").hidden = live;
+    $("advance").hidden = !example || !roster.length || !!floor;
+    $("link-message").textContent = live ? status : "";
+    $("retry").hidden = !live || connected;
+    $("link-lost").hidden = !live || connected || status !== "Sin conexión";
     setNext();
     icon($("pause"), stopped ? "play" : "pause");
     label($("pause"), stopped ? "Reproducir" : "Pausar");
@@ -82,22 +280,28 @@ export async function studio(project, labels) {
     label($("tempo"), "Cambiar velocidad · " + rate);
   }
   function menu(open) {
+    if (noGPU) return;
     $("team-menu").hidden = !open;
     $("team-toggle").setAttribute("aria-expanded", String(open));
     if (open) {
       renderDetails();
-      $("members").firstElementChild.focus();
+      ($("members").querySelector("button") ?? $("close-team")).focus();
     }
   }
-  function select(room, person = null) {
+  function select(room, person = null, manual = true) {
+    if (trip && manual) trip.follow = person?.id === 9;
     current = room;
     selected = person;
     menu(false);
     $("following").hidden = !person;
+    if (!person) {
+      for (const field of ["who", "activity", "task"])
+        $(field).textContent = "";
+    }
     if (person) {
       $("who").textContent = person.name + " · " + person.title;
       renderDetails();
-      $("unfollow").focus({ preventScroll: true });
+      if (manual) $("unfollow").focus({ preventScroll: true });
     }
     for (const button of $("rooms").children)
       button.setAttribute(
@@ -122,29 +326,48 @@ export async function studio(project, labels) {
     button.onclick = () => select(room);
     $("rooms").append(button);
   }
-  for (const person of staff) {
-    const button = document.createElement("button");
-    const mark = caption("b", person.name[0]);
-    mark.style.backgroundColor =
-      "#" + person.color.toString(16).padStart(6, "0") + "52";
-    mark.setAttribute("aria-hidden", "true");
-    const title = caption("span", person.name);
-    const line = caption("small", "");
-    list.push(line);
-    title.append(line);
-    button.append(mark, title);
-    button.onclick = () => follow(person);
-    $("members").append(button);
+  function members() {
+    list.clear();
+    $("members").replaceChildren();
+    for (const person of staff) {
+      const button = document.createElement("button");
+      const mark = caption("b", person.name[0]);
+      mark.style.backgroundColor =
+        "#" + person.color.toString(16).padStart(6, "0") + "52";
+      mark.setAttribute("aria-hidden", "true");
+      const title = caption("span", person.name);
+      const line = caption("small", "");
+      list.set(person.id, line);
+      title.append(line);
+      button.append(mark, title);
+      button.onclick = () => follow(person);
+      if (noGPU) button.disabled = true;
+      $("members").append(button);
+    }
+    const extras = floor ? [] : roster.filter((p) => !p.id);
+    for (const p of extras) {
+      const line = caption("p", "");
+      list.set("desk-" + p.desk, line);
+      $("members").append(line);
+    }
+    $("count").textContent = staff.length + extras.length;
+    $("members-empty").hidden = !!(staff.length + extras.length);
+    $("members-empty").textContent = connected
+      ? "Sin puestos en esta ejecución"
+      : status;
+    renderDetails();
   }
-  $("count").textContent = staff.length;
 
   let lastDetail = 0;
   function loop(now) {
     if ($("studio").hidden) return;
     const dt = previous ? Math.min((now - previous) / 1000, 0.1) : 0;
     previous = now;
-    if (!paused && project.online()) {
-      time = (time + dt * speeds[speed]) % period;
+    if (!paused && online()) {
+      const elapsed = dt * speeds[speed];
+      time = (time + elapsed) % period;
+      if (tasks()) main.step(elapsed);
+      if (trip) travel(elapsed);
       setNext();
       view.invalidate();
     }
@@ -170,6 +393,14 @@ export async function studio(project, labels) {
     frame = requestAnimationFrame(loop);
   }
   function fallback() {
+    if (live) {
+      noGPU = true;
+      $("studio").classList.add("no-gpu");
+      $("team-menu").hidden = false;
+      view = { configure() {}, location() {}, draw() {}, invalidate() {} };
+      $("loading").hidden = true;
+      return;
+    }
     portal();
     $("back").hidden = true;
     $("unavailable").hidden = false;
@@ -181,22 +412,43 @@ export async function studio(project, labels) {
     const { stage } = await import("./stage.mjs");
     view = stage($("view"), $("speeches"), follow, () => {
       selected = null;
+      if (trip) trip.follow = false;
       $("following").hidden = true;
     });
-    select(current);
-    view.draw(time, 0, true);
   } catch {
     fallback();
-    return;
+    if (!live) return;
   }
+  configure();
+  view.draw(time, 0, true);
+  $("view").onclick = (e) => {
+    if (
+      options.connection() &&
+      !trip &&
+      view.atConnection?.(e.clientX, e.clientY)
+    )
+      options.show("floor-panel");
+  };
   $("view").addEventListener("webglcontextlost", fallback);
   $("loading").hidden = true;
   $("back").hidden = false;
   $("back").onclick = () => {
+    const snap = project.snapshot();
+    if (snap.some((p) => p.state !== "draft") || portalActivity) {
+      portalActivity = snap.some((p) => p.state !== "draft");
+      roster = portalActivity
+        ? cast(snap).map((p) => ({ ...p, name: demo[p.id - 1].name }))
+        : [];
+      configure();
+      $("tour").hidden = !portalActivity;
+    }
     open();
     $("to-project").focus();
   };
-  $("team-toggle").onclick = () => menu($("team-menu").hidden);
+  $("team-toggle").onclick = () => {
+    options.close();
+    menu($("team-menu").hidden);
+  };
   $("close-team").onclick = () => {
     menu(false);
     $("team-toggle").focus();
@@ -204,10 +456,13 @@ export async function studio(project, labels) {
   $("unfollow").onclick = reset;
   $("studio").addEventListener("pointerdown", (e) => {
     if (!e.target.closest("#team-menu,#team-toggle")) menu(false);
+    if (!e.target.closest("#office-menu,#office-toggle,#live,#floor-link"))
+      options.close();
   });
   $("studio").addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (!$("team-menu").hidden) $("close-team").click();
+      if (!$("office-menu").hidden) $("close-office").click();
+      else if (!$("team-menu").hidden) $("close-team").click();
       else reset();
     }
   });
@@ -248,6 +503,119 @@ export async function studio(project, labels) {
       $("expand"),
       full ? "Salir de pantalla completa" : "Pantalla completa",
     );
+  });
+  function update(snapshot) {
+    if (!snapshot) {
+      stopEvents?.();
+      stopFloors?.();
+      $("journey-label").textContent = "";
+      $("project-key").value = $("run-key").value = "";
+      guests = [];
+      trip = visitor = null;
+      $("journey").hidden = true;
+      options.setLevels([0]);
+    }
+    connected = !!snapshot;
+    status = connected
+      ? example
+        ? "Motor local"
+        : "En directo"
+      : "Sin conexión";
+    const next = cast(snapshot ?? []);
+    if (example) for (const p of next) p.name = demo[p.id - 1].name;
+    const same =
+      connected &&
+      JSON.stringify(next.map((p) => [p.id, p.desk, p.role])) ===
+        JSON.stringify(roster.map((p) => [p.id, p.desk, p.role]));
+    roster = next;
+    main.update(roster, paused || noGPU, !!trip);
+    if (!same) configure(false);
+    else {
+      for (const p of staff)
+        if (p.desk) p.state = roster.find((a) => a.desk === p.desk).state;
+      renderDetails();
+      if (!staff.length) members();
+      controls();
+      view.invalidate();
+    }
+    const button = $("advance");
+    button.hidden = !example || !roster.length || !!floor;
+    if (example && roster.length) {
+      const command =
+        roster[2].state === "draft"
+          ? roster[0].state === "draft"
+            ? "meet"
+            : "assign"
+          : {
+              planned: "work",
+              running: "review",
+              review: "finish",
+              accepted: "reset",
+            }[roster[2].state];
+      button.textContent = {
+        meet: "Reunir a Dirección",
+        assign: "Repartir tareas",
+        work: "Empezar a trabajar",
+        review: "Enviar a revisión",
+        finish: "Aceptar entrega",
+        reset: "Nuevo encargo",
+      }[command];
+      button.disabled = false;
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const result = await fetch("/local/" + command, {
+            method: "POST",
+            headers: { "X-Office-Example": "1" },
+          });
+          if (!result.ok) throw new Error();
+        } catch {
+          button.disabled = false;
+          $("link-message").textContent = "No se pudo avanzar el ejemplo.";
+          options.show("run-panel");
+        }
+      };
+    }
+  }
+  if (live) {
+    try {
+      if (remote && location.protocol !== "https:")
+        throw new Error("HTTPS_REQUIRED");
+      const path = example ? "/local/events" : runPath(scope, query.get("run"));
+      stopEvents = subscribe(path, (snapshot) => {
+        update(snapshot);
+        if (connected && remote && query.get("floors") === "1" && !stopFloors)
+          startWatching();
+      });
+      function startWatching() {
+        stopFloors = watchFloors(scope, (board) => {
+          if (!board) {
+            $("floor-message").textContent = "Plantas no disponibles.";
+            board = { levels: [0], visits: [] };
+          }
+          guests = guests.filter((n) => board.levels.includes(n));
+          if (
+            trip &&
+            (!board.levels.includes(0) || !board.levels.includes(trip.level))
+          ) {
+            guests = [];
+            finish();
+          }
+          options.setLevels(board.levels);
+          if (connected) for (const level of board.visits) invite(level);
+        });
+      }
+    } catch {
+      update(null);
+    }
+  }
+  window.addEventListener("hashchange", () => location.reload());
+  window.addEventListener("pagehide", () => {
+    stopEvents?.();
+    stopFloors?.();
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (live && e.persisted) location.reload();
   });
   if (!$("studio").hidden) open();
 }

@@ -1,5 +1,5 @@
 import * as T from "../../node_modules/three/build/three.module.js";
-import { staff, rooms, sample } from "./day.mjs";
+import { staff as demo, rooms, sample as guided } from "./day.mjs";
 import { createPerson } from "./people.mjs";
 import { batch, hoop } from "./shapes.mjs";
 import { buildOffice } from "./model.mjs";
@@ -11,9 +11,19 @@ export function cameraFrame(width, height, room, zoom) {
   const mobile = width <= 810 && height > 550;
   const usable = height - (mobile ? 214 : height <= 550 ? 102 : 153);
   const all = room.id === "all";
-  const span = all ? 27.7 : room.width;
+  const span = all ? (room.extended ? 34.4 : 27.7) : room.width;
   const portrait = height > width * 1.17;
-  const tall = all ? (portrait ? 20 : 14.6) : room.id === "desks" ? 9.6 : 7.6;
+  const tall = all
+    ? portrait
+      ? room.extended
+        ? 24
+        : 20
+      : room.extended
+        ? 16.8
+        : 14.6
+    : room.id === "desks"
+      ? 9.6
+      : 7.6;
   const scale = Math.min(width / span, Math.max(180, usable) / tall) * zoom;
   return {
     scale,
@@ -57,19 +67,44 @@ export function stage(
   const fill = new T.DirectionalLight(0xffeddb, 0.87);
   fill.position.set(6, 5, -5);
   scene.add(fill);
-  const { world, motion, animate } = buildOffice();
-  const puppets = staff.map((person) => {
-    const puppet = createPerson(person);
-    const bubble = speeches.ownerDocument.createElement("span");
-    speeches.append(bubble);
-    motion.add(puppet.root);
-    return { ...puppet, bubble };
-  });
-  const marker = hoop(motion, 0xffbc41, 0, 0.104, 0, 1.45, 1.45, 0.64);
-  marker.rotation.x = -Math.PI / 2;
-  const actors = batch(motion);
-  const decor = batch(world).result;
-  scene.add(decor, actors.result);
+  let staff, sample, cards, actors, decor, marker, animate, mode;
+  let puppets = [];
+  const general = (room) =>
+    mode && room.id === "all"
+      ? { ...room, extended: true, x: mode === "both" ? 2.9 : 1.75 }
+      : room;
+  function configure(options = {}) {
+    for (const puppet of puppets) puppet.bubble.remove();
+    for (const layer of [actors, decor]) {
+      if (!layer) continue;
+      scene.remove(layer.result);
+      layer.dispose();
+    }
+    staff = options.staff ?? demo;
+    sample = options.sample ?? guided;
+    cards = options.cards;
+    mode = options.mode;
+    const office = buildOffice(options.style, mode, options.upper);
+    const { motion, world } = office;
+    animate = office.animate;
+    puppets = staff.map((person) => {
+      const puppet = createPerson(person);
+      const bubble = speeches.ownerDocument.createElement("span");
+      bubble.hidden = true;
+      speeches.append(bubble);
+      motion.add(puppet.root);
+      return { ...puppet, bubble };
+    });
+    marker = hoop(motion, 0xffbc41, 0, 0.104, 0, 1.45, 1.45, 0.64);
+    marker.rotation.x = -Math.PI / 2;
+    actors = batch(motion);
+    decor = batch(world);
+    scene.add(decor.result, actors.result);
+    renderer.shadowMap.needsUpdate = true;
+    if (follow && !staff.some((p) => p.id === follow.id)) follow = null;
+    cached = false;
+    dirty = true;
+  }
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   const target = new T.WebGLRenderTarget(1, 1, {
@@ -128,7 +163,12 @@ export function stage(
   function magnify(ratio) {
     // Bound the physical scale, also when dragging away from a close-up.
     const maxScale = cameraFrame(width, height, closeup, 4.2).scale;
-    const base = cameraFrame(width, height, follow ? closeup : room, 1).scale;
+    const base = cameraFrame(
+      width,
+      height,
+      follow ? closeup : general(room),
+      1,
+    ).scale;
     zoom = clamp(zoom * ratio, 0.7, maxScale / base);
     dirty = true;
   }
@@ -136,6 +176,7 @@ export function stage(
     const rw = canvas.clientWidth,
       rh = canvas.clientHeight;
     if (!rw || !rh) return;
+    if (!actors) configure();
     const resized = rw !== width || rh !== height;
     if (resized) {
       width = rw;
@@ -153,17 +194,25 @@ export function stage(
     }
     if (!resized && !dirty) return;
     const frames = staff.map((person) => sample(person, t));
-    const selected = follow && frames[follow.id - 1];
-    const focus = selected ? closeup : room;
+    const selected =
+      follow && frames[staff.findIndex((p) => p.id === follow.id)];
+    const focus = selected ? closeup : general(room);
     const frame = cameraFrame(width, height, focus, zoom);
     const k = instant || resized ? 1 : 1 - Math.exp(-8 * dt);
-    const x = (selected?.x ?? room.x) + panX,
+    const x = (selected?.x ?? focus.x) + panX,
       z = (selected?.z ?? room.z) + panZ;
     const unsettled =
       Math.abs(scale - frame.scale) +
         Math.abs(targetX - x) +
         Math.abs(targetZ - z) >
       0.002;
+    // Face the landing as the visitor approaches, so the taller lift
+    // cannot block the stairs, including on narrow screens.
+    if (selected && follow.id === 9) {
+      const approach = clamp((selected.x - 6) / 6, 0, 1);
+      frame.yaw += (0.048 - frame.yaw) * approach;
+      frame.elevation += (0.71 - frame.elevation) * approach;
+    }
     cos = Math.cos(frame.yaw);
     sin = Math.sin(frame.yaw);
     elevation = frame.elevation;
@@ -182,7 +231,11 @@ export function stage(
     camera.updateProjectionMatrix();
     looking.set(
       targetX,
-      selected ? 1.18 : room.id === "all" ? 1.43 : 1.28,
+      selected
+        ? 1.18 + (selected.inside ? 0 : (selected.y ?? 0))
+        : room.id === "all"
+          ? 1.43
+          : 1.28,
       targetZ,
     );
     camera.position
@@ -196,10 +249,12 @@ export function stage(
     for (const [index, pose] of frames.entries()) {
       const puppet = puppets[index];
       puppet.pose(pose, t);
-      point.set(pose.x, 2.22 - pose.sit * 0.136, pose.z).project(camera);
+      point
+        .set(pose.x, 2.22 + (pose.y ?? 0) - pose.sit * 0.136, pose.z)
+        .project(camera);
       const px = ((point.x + 1) * width) / 2,
         py = ((1 - point.y) * height) / 2;
-      puppet.px = px;
+      puppet.px = pose.inside ? Infinity : px;
       puppet.py = py + 1.01 * scale;
       const bubble = puppet.bubble;
       const visible =
@@ -218,11 +273,17 @@ export function stage(
       }
       bubble.hidden = !visible;
     }
-    marker.position.set(selected?.x ?? 0, 0.104, selected?.z ?? 0);
-    marker.scale.setScalar(selected ? 1.44 : 0.0001);
+    marker.position.set(
+      selected?.x ?? 0,
+      0.104 + (selected?.y ?? 0),
+      selected?.z ?? 0,
+    );
+    marker.scale.setScalar(selected && !selected.inside ? 1.44 : 0.0001);
     animate(
       t,
       frames.some((p) => p.action === "coffee"),
+      cards?.(),
+      frames.find((p) => p.doors)?.doors,
     );
     actors.update();
     if (resized || unsettled) cached = false;
@@ -230,15 +291,16 @@ export function stage(
       target.setSize(canvas.width, canvas.height);
       renderer.setRenderTarget(target);
       backdrop.visible = actors.result.visible = false;
-      decor.visible = true;
+      decor.result.visible = true;
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
       cached = true;
     }
     backdrop.visible = cached;
-    decor.visible = !cached;
+    decor.result.visible = !cached;
     actors.result.visible = true;
     renderer.render(scene, camera);
+    return frames;
   }
   function hit(x, y) {
     let best = Math.max(15, scale * 0.76),
@@ -280,16 +342,20 @@ export function stage(
     if (!moved && Math.hypot(x - prev.x, y - prev.y) < 5) return;
     moved = true;
     if (follow) {
-      panX = targetX - room.x;
+      panX = targetX - general(room).x;
       panZ = targetZ - room.z;
-      zoom = scale / cameraFrame(width, height, room, 1).scale;
+      zoom = scale / cameraFrame(width, height, general(room), 1).scale;
       cached = false;
       follow = null;
       resetSelection();
     }
     const dx = (x - prev.x) / scale,
       dz = (y - prev.y) / scale / Math.sin(elevation);
-    panX = clamp(panX - dx * cos - dz * sin, -11 - room.x, 11 - room.x);
+    panX = clamp(
+      panX - dx * cos - dz * sin,
+      -11 - general(room).x,
+      (mode ? 17 : 11) - general(room).x,
+    );
     panZ = clamp(panZ + dx * sin - dz * cos, -6 - room.z, 6 - room.z);
     pointers.set(e.pointerId, { x, y });
     dirty = true;
@@ -307,6 +373,17 @@ export function stage(
     magnify(Math.exp(-clamp(e.deltaY, -150, 150) * 0.0028));
   };
   return {
+    configure,
+    atConnection(x, y) {
+      if (!mode || moved) return false;
+      const ray = new T.Raycaster();
+      ray.setFromCamera(
+        { x: (2 * x) / width - 1, y: 1 - (2 * y) / height },
+        camera,
+      );
+      const first = ray.intersectObjects(decor.result.children)[0];
+      return first?.point.x > 11.55;
+    },
     location,
     magnify,
     draw,

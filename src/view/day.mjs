@@ -1,3 +1,4 @@
+import { layout } from "./layout.mjs";
 // A repeating, synthetic workday. Times are seconds, positions are floor coordinates.
 // This clock never dispatches work or advances a project snapshot.
 export const period = 118;
@@ -63,14 +64,6 @@ export const staff = [
   },
 ];
 
-export const seats = new Map([
-  [2, [-7.65, 1.9]],
-  [3, [-3.15, 1.9]],
-  [4, [1.35, 1.9]],
-  [6, [-7.65, 4.95]],
-  [7, [-3.15, 4.95]],
-  [8, [1.35, 4.95]],
-]);
 export const dispenserX = 9.65;
 const machine = [dispenserX - 0.485, 1.82];
 const sofa = [6.25, 2.6];
@@ -86,7 +79,7 @@ const meeting = (x, side) => (side ? [x + side * 2.03, -3.85] : [x, -5.1]);
 function travelTime([x, z], [nextX, nextZ]) {
   return Math.hypot(nextX - x, nextZ - z) / 2.35;
 }
-function plan(person) {
+function plan(person, seats) {
   const { id, role, room } = person;
   const segments = [];
   let time = 0;
@@ -161,18 +154,17 @@ function plan(person) {
       [104, "😊"],
     ]);
   } else {
-    const [x, z] = point;
+    const [x, z, angle] = point;
     const second = room === "moon";
     const side = role === "leader" ? 0 : id === 3 || id === 7 ? -1 : 1;
     const entry = second ? 7.6 : 0;
     const lane = second ? 0.08 : -0.78;
-    const aisle = second
-      ? [
-          [x + 1.12, z],
-          [x + 1.12, lane],
-        ]
-      : [[x, lane]];
-    const work = (until, icons) => wait(until, "desks", -1.16, "type", icons);
+    const dx = side ? x : x + 1;
+    const aisle = [
+      [dx, z],
+      [dx, lane],
+    ];
+    const work = (until, icons) => wait(until, "desks", angle, "type", icons);
     if (!side) {
       const chair = second ? 1 : -1;
       work(second ? 4 : 2);
@@ -187,7 +179,7 @@ function plan(person) {
       ]);
       walk([-7.6 + chair * 0.62, -1.85], [-7.6 + chair * 0.62, lane]);
     } else {
-      work({ 3: 18, 4: 20, 7: 15, 8: 18 }[id], [
+      work({ 3: 17, 4: 20, 7: 15, 8: 18 }[id], [
         [{ 3: 1, 4: 10, 7: 6, 8: 3 }[id], "💻"],
       ]);
       walk(...aisle);
@@ -216,8 +208,8 @@ function plan(person) {
     walk(...path.reverse(), ...aisle.slice().reverse(), [x, z]);
     // Approach the counter through the gap by the sofa. Reserve fixed
     // service slots so even the longest walk leaves time to make a drink.
-    const slot = 61 + [3, 7, 4, 8, 2, 6].indexOf(id) * 6.8;
-    const dx = second ? x + 1.12 : x;
+    const slot = 61 + [8, 7, 3, 4, 2, 6].indexOf(id) * 6.8;
+
     const route = [[dx, z], [dx, -0.58], [7.94, -0.58], door, machine];
     const depart =
       slot -
@@ -238,45 +230,50 @@ function plan(person) {
   }
   return segments;
 }
-const plans = new Map(staff.map((person) => [person.id, plan(person)]));
-export function sample(person, seconds) {
-  const t = seconds % period;
-  const segments = plans.get(person.id);
-  const i = segments.findIndex((s) => t < s.end);
-  const {
-    point: [x, z],
-    to,
-    start,
-    end,
-    place,
-    action,
-    icons,
-    angle,
-  } = segments[i];
-  const k = (t - start) / (end - start);
-  const prev = segments.at(i - 1);
-  const turn = prev.angle - angle;
-  return {
-    x: to ? x + (to[0] - x) * k : x,
-    z: to ? z + (to[1] - z) * k : z,
-    angle:
-      angle +
-      Math.atan2(Math.sin(turn), Math.cos(turn)) *
-        Math.max(0, 1 - (t - start) * 5),
-    place,
-    action,
-    carry: segments[i].carry || action === "sip",
-    emoji: icons?.find(([at]) => at <= t && t < at + 2.35)?.[1],
-    sit: ["sip", "type", "talk"].includes(action)
-      ? Math.min(
-          1,
-          prev.to ? (t - start) * 5 : 1,
-          segments[(i + 1) % segments.length].to ? (end - t) * 5 : 1,
-        )
-      : 0,
+export function day(style) {
+  const { seats } = layout(style);
+  const plans = new Map(
+    staff.map((person) => [person.id, plan(person, seats)]),
+  );
+  return function sample(person, seconds) {
+    const t = seconds % period;
+    const segments = plans.get(person.id);
+    const i = segments.findIndex((s) => t < s.end);
+    const {
+      point: [x, z],
+      to,
+      start,
+      end,
+      place,
+      action,
+      icons,
+      angle,
+    } = segments[i];
+    const k = (t - start) / (end - start);
+    const prev = segments.at(i - 1);
+    const turn = prev.angle - angle;
+    return {
+      x: to ? x + (to[0] - x) * k : x,
+      z: to ? z + (to[1] - z) * k : z,
+      angle:
+        angle +
+        Math.atan2(Math.sin(turn), Math.cos(turn)) *
+          Math.max(0, 1 - (t - start) * 5),
+      place,
+      action,
+      carry: segments[i].carry || action === "sip",
+      emoji: icons?.find(([at]) => at <= t && t < at + 2.35)?.[1],
+      sit: ["sip", "type", "talk"].includes(action)
+        ? Math.min(
+            1,
+            prev.to ? (t - start) * 5 : 1,
+            segments[(i + 1) % segments.length].to ? (end - t) * 5 : 1,
+          )
+        : 0,
+    };
   };
 }
-
+export const sample = day();
 // Chapters also provide still frames for visitors who prefer reduced motion.
 export const chapters = [
   { room: "ceo", time: 14.25, title: "Reunión de dirección" },

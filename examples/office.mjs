@@ -2,6 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
+import { localEvents } from "./office-run.mjs";
+
 const assets = new Map();
 for (const name of [
   "index.html",
@@ -9,6 +11,11 @@ for (const name of [
   "office.mjs",
   "studio.css",
   "studio.mjs",
+  "layout.mjs",
+  "activity.mjs",
+  "link.mjs",
+  "visit.mjs",
+  "settings.mjs",
   "day.mjs",
   "model.mjs",
   "shapes.mjs",
@@ -25,22 +32,15 @@ export function asset(path) {
   return assets.get(path === "/" ? "/index.html" : path);
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
-  const port = Number(process.argv[2] ?? 4173);
-  const host = "127.0.0.1";
-  createServer(async (req, res) => {
+// Mount the static view beside the existing HTTPS handler. Only the
+// standalone loopback example supplies local task controls.
+export function withOffice(handler) {
+  return async (req, res) => {
     const file = asset(req.url);
-    if (
-      !file ||
-      !["GET", "HEAD"].includes(req.method) ||
-      req.headers.host !== host + ":" + port
-    ) {
-      res.writeHead(404).end();
-      return;
-    }
+    if (!file || !["GET", "HEAD"].includes(req.method))
+      return handler(req, res);
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    res.setHeader("X-Frame-Options", "DENY");
     const type = file.pathname.endsWith(".html")
       ? "html"
       : file.pathname.endsWith(".css")
@@ -58,6 +58,19 @@ if (
     } catch {
       res.writeHead(500).end();
     }
+  };
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const port = Number(process.argv[2] ?? 4173);
+  const host = "127.0.0.1";
+  const address = host + ":" + port;
+  const serve = withOffice(localEvents("http://" + address));
+  createServer((req, res) => {
+    if (req.headers.host !== address) return res.writeHead(404).end();
+    return serve(req, res);
   }).listen(port, host, () =>
     console.log("The AI Office · http://" + host + ":" + port + "/"),
   );

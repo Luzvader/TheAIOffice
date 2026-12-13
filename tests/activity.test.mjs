@@ -275,3 +275,299 @@ test("el SubCEO sale de su despacho, baja, recibe el encargo delante del CEO y r
       );
   }
 });
+test("el escenario actualiza encuadre, actores y fondo tras cambiar de planta sin dejar bocadillos antiguos", async () => {
+  const { stage } = await import("../src/view/stage.mjs");
+  const { subCEO, visit } = await import("../src/view/visit.mjs");
+  const { design } = await import("../src/view/layout.mjs");
+  const canvas = {
+    clientWidth: 960,
+    clientHeight: 800,
+    classList: { toggle() {} },
+    style: {},
+  };
+  const bubbles = new Set();
+  const speeches = {
+    ownerDocument: {
+      createElement: () => ({
+        style: {},
+        remove() {
+          bubbles.delete(this);
+        },
+      }),
+    },
+    append(b) {
+      bubbles.add(b);
+    },
+  };
+  let size = 0;
+  const view = stage(
+    canvas,
+    speeches,
+    () => {},
+    () => {},
+    {
+      shadowMap: {},
+      setDrawingBufferSize() {},
+      setRenderTarget() {},
+      render(_, camera) {
+        size = camera.right;
+      },
+    },
+  );
+  assert.equal(bubbles.size, 0, "el montaje espera a recibir el reparto");
+  view.draw(0, 0, true);
+  const previous = size;
+  const trip = visit(1, "both");
+  view.configure({
+    style: design(),
+    mode: "both",
+    staff: [subCEO],
+    sample: (_, t) => trip.at(t),
+    cards: () => [],
+  });
+  assert.deepEqual(view.draw(0, 0, true), [trip.at(0)]);
+  assert.equal(bubbles.size, 1);
+  assert.ok(size > previous);
+  view.configure({ style: design(), staff: [] });
+  view.draw(0, 0, true);
+  assert.equal(bubbles.size, 0);
+});
+test("el inicio distingue el ejemplo y la sesión y permite elegir planta, conexión y formas de equipo", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(
+    new URL("../src/view/index.html", import.meta.url),
+    "utf8",
+  );
+  for (const id of [
+    "office-toggle",
+    "floors",
+    "connection-type",
+    "sun-shape",
+    "moon-shape",
+    "run-link",
+    "advance",
+    "delegate",
+  ])
+    assert.ok(html.includes('id="' + id + '"'), id);
+  assert.match(html, /connect-src 'self'/);
+  assert.doesNotMatch(html, /unsafe-inline|unsafe-eval/);
+});
+test("un cambio de sesión o el vencimiento de la planta no reanuda visitas", async () => {
+  const { delegations, watchFloors } = await import("../src/view/link.mjs");
+  const check = delegations("portal");
+  const board = {
+    project: "portal",
+    user: "a",
+    floors: [
+      { number: 0, items: [] },
+      { number: 1, items: [] },
+    ],
+  };
+  check(board);
+  board.user = "b";
+  board.floors[1].items = [{ id: "one", objective: true, state: "pending" }];
+  assert.deepEqual(check(board).visits, []);
+  board.floors[1].expired = true;
+  assert.deepEqual(check(board).levels, [0]);
+  const observed = [];
+  let next;
+  const stop = watchFloors(
+    "portal",
+    (value) => observed.push(value),
+    async (url) => {
+      assert.equal(url, "/projects/portal/floors");
+      return {
+        ok: true,
+        headers: { get: () => (observed.length ? "new" : "first") },
+        json: async () => board,
+      };
+    },
+    (callback) => {
+      next = callback;
+    },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  await next();
+  assert.deepEqual(observed, [{ levels: [0], visits: [] }, null]);
+  stop();
+});
+test("el flujo no admite puestos y versiones fuera del contrato de publicación", async () => {
+  const { subscribe } = await import("../src/view/link.mjs");
+  for (const data of [
+    [{ ...snapshot("draft")[0], desk: 101 }],
+    [{ ...snapshot("draft")[0], version: 2147483648 }],
+    Array(101).fill(snapshot("draft")[0]),
+  ]) {
+    let source, result;
+    subscribe(
+      "/local/events",
+      (r) => {
+        result = r;
+      },
+      class {
+        constructor() {
+          source = this;
+        }
+        close() {}
+      },
+    );
+    source.onmessage({ data: JSON.stringify(data) });
+    assert.equal(result, null);
+  }
+});
+test("dos líderes aprovechan ambos grupos y una planificación simultánea empieza en Dirección", async () => {
+  const { cast, activity } = await import("../src/view/activity.mjs");
+  const group = [
+    "ceo",
+    "leader",
+    "leader",
+    "specialist",
+    "specialist",
+    "specialist",
+    "specialist",
+  ].map((role, i) => ({ desk: i + 1, state: "planned", role, version: 2 }));
+  const people = cast(group);
+  assert.equal(people.filter((p) => p.id).length, 7);
+  const scene = activity();
+  scene.update(cast(group.map((p) => ({ ...p, state: "draft" }))));
+  scene.update(people);
+  const recipients = new Set();
+  for (let i = 0; i < 1300; i++) {
+    scene.step(0.04);
+    for (const { to } of scene.cards) recipients.add(to);
+  }
+  assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
+});
+test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  class Element {
+    children = [];
+    textContent = "";
+    dataset = {};
+    style = {};
+    classList = { add() {}, toggle() {} };
+    setAttribute() {}
+    addEventListener() {}
+    replaceChildren(...items) {
+      this.children = items;
+    }
+    append(...items) {
+      this.children.push(...items);
+    }
+    add(item) {
+      this.children.push(item);
+    }
+    querySelector() {
+      return new Element();
+    }
+    focus() {}
+    getContext() {
+      return null;
+    }
+  }
+  const elements = new Map();
+  function get(id) {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  }
+  let source;
+  const globals = {
+    matchMedia: () => ({ matches: false }),
+    Option: Element,
+    window: { addEventListener() {} },
+    EventSource: class {
+      constructor(path) {
+        this.path = path;
+        source = this;
+      }
+      close() {
+        this.closed = true;
+      }
+    },
+    requestAnimationFrame: () => {},
+    location: {
+      protocol: "http:",
+      hash: "#project=example&run=49352346-c810-4e27-acbf-149e65a5d19c",
+    },
+    document: {
+      getElementById: get,
+      querySelectorAll: () => [],
+      createElementNS: () => new Element(),
+      createElement: () => new Element(),
+      addEventListener() {},
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, name, old);
+      else delete globalThis[name];
+    });
+  }
+  const labels = { draft: "Borrador", running: "En curso" };
+  await studio({}, labels);
+  assert.equal(source, undefined);
+  location.protocol = "https:";
+  await studio({}, labels);
+  const roles = ["ceo", "leader", ...Array(5).fill("specialist")];
+  const emit = (state, version) =>
+    source.onmessage({
+      data: JSON.stringify(
+        roles.map((role, i) => ({ desk: i + 1, state, role, version })),
+      ),
+    });
+  emit("draft", 1);
+  assert.match(get("members").children.at(-1).textContent, /Borrador/);
+  emit("running", 2);
+  assert.match(get("members").children.at(-1).textContent, /En curso/);
+  source.onerror();
+  assert.ok(source.closed);
+  assert.equal(get("members").children.length, 0);
+  assert.equal(get("live").textContent, "Sin conexión");
+});
+test("el ejemplo local comparte las acciones entre pestañas y solo permite cambios desde su origen", async () => {
+  const { localEvents } = await import("../examples/office-run.mjs");
+  const origin = "http://127.0.0.1:4173";
+  const handler = localEvents(origin);
+  function call(url, method = "GET", headers = {}) {
+    const res = {
+      messages: [],
+      setHeader() {},
+      writeHead(status) {
+        this.status = status;
+        return this;
+      },
+      write(text) {
+        this.messages.push(JSON.parse(text.slice(6)));
+        return true;
+      },
+      end() {},
+      on(_, close) {
+        this.close = close;
+      },
+    };
+    handler({ url, method, headers }, res);
+    return res;
+  }
+  const a = call("/local/events"),
+    b = call("/local/events");
+  const headers = { origin, "x-office-example": "1" };
+  assert.equal(call("/local/meet", "POST", { origin }).status, 404);
+  assert.equal(
+    call("/local/meet", "POST", { ...headers, origin: "https://other.invalid" })
+      .status,
+    404,
+  );
+  assert.equal(call("/local/reset", "POST", headers).status, 409);
+  assert.equal(a.messages.length, 1);
+  for (const command of ["meet", "assign", "work", "review", "finish", "reset"])
+    assert.equal(call("/local/" + command, "POST", headers).status, 204);
+  assert.deepEqual(a.messages, b.messages);
+  assert.equal(a.messages[3][2].state, "running");
+  assert.deepEqual(a.messages.at(-2), []);
+  assert.deepEqual(a.messages.at(-1), a.messages[0]);
+  b.close();
+  call("/local/meet", "POST", headers);
+  assert.equal(a.messages.length, b.messages.length + 1);
+});
