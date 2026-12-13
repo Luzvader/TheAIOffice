@@ -1,20 +1,19 @@
 # TheAIOffice
 
-Una oficina virtual 3D de agentes para personas y equipos. La idea es poder instalarla en un PC o servidor propio, hablar en privado con un CEO y compartir encargos concretos con un equipo de especialistas.
-
-**Oficina 3D de prueba con datos ficticios.** Puedes explorar una jornada de ejemplo, editar la oficina de un proyecto, simular el reparto de un encargo o seguir una ejecución desde un servidor HTTPS. El ensayo local permite comprobar el aislamiento de sesiones y proyectos en PostgreSQL sin cuentas de proveedores de IA.
+**Versión 0.1.0 · Simulación local.** Reparte un encargo entre agentes en una oficina 3D, sigue su trabajo en distintas plantas y revisa la entrega. Puedes probar la guía sin cuentas, claves de API ni base de datos. Para trabajar con dos perfiles y permisos diferentes, usa el [tablero de suboficinas](#delegar-en-suboficinas).
 
 ## Recorrido guiado
 
-Desde la raíz del clon, con Node.js 22.18 o posterior de la rama 22, o Node.js 24, instala las dependencias una vez con `npm ci --ignore-scripts`. Para iniciar la guía ejecuta
+Descomprime el ZIP de fuentes o clona el repositorio. Abre una terminal en la carpeta que contiene `package.json`. Necesitas npm y Node.js 22.18 o posterior de la rama 22, o Node.js 24. La instalación descarga las dependencias fijadas en `package-lock.json`.
 
 ```sh
+npm ci --ignore-scripts
 npm run poc
 ```
 
-Abre [la guía local](http://127.0.0.1:4174/) y elige un recorrido en la barra superior.
+Abre [la guía local](http://127.0.0.1:4174/) y elige un recorrido en la barra superior. Si el puerto está ocupado, usa otro con `npm run poc -- 4184` y abre la dirección que aparece en la terminal.
 
-- **Desarrollo** sigue un alta móvil desde la petición privada hasta la revisión. Prueba qué ocurre si falta el correo.
+- **Desarrollo** sigue el registro en una aplicación móvil desde la petición privada hasta la revisión. Prueba qué ocurre si falta el correo.
 - **Sistemas** ensaya la recuperación de un inventario tras un mantenimiento. Compara dos copias y verifica el recuento.
 - **SOC** incorpora dos fuentes ficticias y clasifica doce eventos. Decide si debes derivar el aviso EV-12 para revisión humana.
 - **Finanzas** permite elegir entre conciliar la cartera de una firma de inversión y comprobar un presupuesto doméstico.
@@ -27,10 +26,9 @@ La guía usa la escena 3D del proyecto y los estados de una ejecución local del
 
 ## Probar la oficina
 
-Con Git, Node.js 22.18 o posterior de la rama 22, o Node.js 24, y npm, ejecuta desde la raíz del clon
+Con las dependencias ya instaladas, abre otra terminal en la misma carpeta y ejecuta
 
 ```sh
-npm ci --ignore-scripts
 npm run office
 ```
 
@@ -114,9 +112,9 @@ Cada etapa se confirma en una transacción. Si falta saldo o el historial y los 
 
 ## Probar la persistencia
 
-Para `npm run check` y `npm test` necesitas PostgreSQL 16 con sus herramientas de servidor y cliente en Linux o macOS. Ejecuta las pruebas con un usuario sin privilegios de root. Comprueba que `pg_config --bindir` apunta al directorio de los binarios de la versión 16. Si usas Homebrew, puedes seleccionarlo con `export PATH="$(brew --prefix postgresql@16)/bin:$PATH"`.
+Para `npm run check` y `npm test` necesitas Git, OpenSSL 3 y PostgreSQL 16 con sus herramientas de servidor y cliente en Linux o macOS. Ejecuta las pruebas con un usuario sin privilegios de root. Comprueba que `pg_config --bindir` apunta al directorio de los binarios de la versión 16. Si usas Homebrew, puedes seleccionarlo con `export PATH="$(brew --prefix postgresql@16)/bin:$PATH"`.
 
-Una vez instalado PostgreSQL, ejecuta `npm run check` para compilar TypeScript, comprobar el formato, ejecutar las pruebas con cobertura y repetir la demo.
+Con esas herramientas en el `PATH`, ejecuta `npm run check` para compilar TypeScript, comprobar el formato, ejecutar las pruebas con cobertura y repetir el ejemplo de consola. Si trabajas desde un ZIP, extráelo en una carpeta limpia y conserva `.gitignore` para que la comprobación de archivos pueda leer la lista de publicación.
 
 La prueba de integración `node --test tests/postgres.test.mjs` crea un clúster temporal con un socket Unix privado, sin TCP. Verifica las migraciones, el aislamiento y una copia con `pg_dump -Fc` y `pg_restore -1` en otra base vacía. El clúster se elimina al terminar. No hace falta arrancar un servicio ni configurar credenciales.
 
@@ -176,11 +174,11 @@ El [proyecto ficticio](examples/project.json) define miembros, permisos y modelo
 
 ## Ensayo privado por HTTPS
 
-Puedes probar el servidor en un PC o servidor Linux o macOS con Node.js 22.18 o posterior, PostgreSQL 16 y OpenSSL 3. Ejecuta `npm ci --ignore-scripts` desde el clon con una cuenta sin privilegios. El único ejecutor simula el alta móvil. La web no ofrece administración, acceso a la bóveda ni conexión a modelos.
+Puedes probar el servidor en un PC o servidor Linux o macOS con Node.js 22.18 o posterior, PostgreSQL 16 y OpenSSL 3. Ejecuta `npm ci --ignore-scripts` desde la carpeta del proyecto con una cuenta sin privilegios. El único ejecutor simula el alta móvil. La web no ofrece administración, acceso a la bóveda ni conexión a modelos.
 
 ### Preparar una máquina de prueba
 
-Usa una terminal nueva sin variables `PG*` heredadas. Mantén las rutas fuera del clon. El ejemplo crea un clúster exclusivo. Solo acepta conexiones por un socket Unix en un directorio privado. Quien pueda acceder al socket puede identificarse como cualquier rol del clúster, por lo que debes reservar esa cuenta del sistema para el ensayo. La aplicación usa un rol de base sin privilegios de administración.
+Usa una terminal nueva sin variables `PG*` heredadas. Mantén las rutas fuera de la carpeta del proyecto. El ejemplo crea un clúster exclusivo. Solo acepta conexiones por un socket Unix en un directorio privado. Quien pueda acceder al socket puede identificarse como cualquier rol del clúster, por lo que debes reservar esa cuenta del sistema para el ensayo. La aplicación usa un rol de base sin privilegios de administración.
 
 ```sh
 umask 077
