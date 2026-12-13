@@ -22,6 +22,7 @@
 !/examples/
 /examples/*
 !/examples/demo.mjs
+!/examples/hiring.mjs
 !/examples/plan.json
 !/examples/project.json
 
