@@ -697,3 +697,55 @@ test("una aceptación de RRHH inventada no se puede adjuntar al historial", asyn
     /INVALID_EVENT/,
   );
 });
+
+test("una restauración conjunta conserva altas y plantas, con permisos por proyecto", async (t) => {
+  const { migrateProduct } = await import("../src/product.ts");
+  const { migrateVault } = await import("../src/postgres-vault.ts");
+  const { createFloorSessions, migrateFloors } = await import(
+    "../src/floors.ts"
+  );
+  const setupModules = async (db) => {
+    await migrate(db);
+    await migrateProduct(db);
+    await migrateVault(db);
+    await migrateFloors(db);
+    return createFloorSessions(db, "estudio", {
+      exchange: async (userId) => ({
+        workspaceId: "estudio",
+        userId,
+        mfa: false,
+      }),
+      resolveRole: async (_, id) => (id === "ines" ? "manager" : "member"),
+    });
+  };
+  const { repo, pool } = await setup(t);
+  const api = await setupModules(pool);
+  const manager = await api.login("ines", 60);
+  await api.floors(manager, "one", { action: "open", name: "Accesibilidad" });
+  const run = await hire(repo);
+  const [event] = await run.history("ines");
+  await api.logout(manager);
+  const restored = cluster.database(t, pool);
+  const next = await setupModules(restored);
+  const reader = await next.login("leo", 60);
+  assert.deepEqual(
+    (await next.floors(reader, "one")).floors.map((f) => f.number),
+    [0],
+  );
+  const owner = await next.login("ines", 60);
+  assert.deepEqual(
+    (await next.floors(owner, "one")).floors.map((f) => f.number),
+    [0, 1],
+  );
+  await next.publish(reader, "one", event.correlationId, (snapshot) => {
+    assert.equal(
+      JSON.parse(snapshot).find((p) => p.role === "hr").state,
+      "accepted",
+    );
+  });
+  const recovered = office(restored);
+  await recovered.createProject("eli", "two");
+  const second = await recovered.startRun("eli", "two", job("two"));
+  assert.deepEqual((await second.staffing("eli")).hires, []);
+  await assert.rejects(next.floors(reader, "two"), /DENIED/);
+});

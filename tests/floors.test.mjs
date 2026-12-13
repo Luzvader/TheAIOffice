@@ -765,7 +765,8 @@ test("a solo manager can withdraw a submission without self approval", async (t)
 
 test("the local building serves its board and never exposes files outside the demo", async (t) => {
   const { startDemo } = await import("../examples/floors.mjs");
-  const demo = await startDemo(cluster.database(t));
+  const pool = cluster.database(t);
+  const demo = await startDemo(pool);
   t.after(demo.close);
   function get(path) {
     return new Promise((resolve, reject) => {
@@ -814,6 +815,57 @@ test("the local building serves its board and never exposes files outside the de
     assert.match(file.type, /^text\/javascript\b/, name);
   }
   assert.equal((await get("/projects/portal/floors")).status, 403);
+  assert.equal((await get("/local/events")).status, 403);
+  const studio = await get("/index.html");
+  assert.equal(studio.status, 200);
+  assert.match(studio.type, /^text\/html/);
+  assert.match(studio.body, /id="sound-toggle"/);
+  for (const name of [
+    "studio.mjs",
+    "audio-panel.mjs",
+    "office.mjs",
+    "activity.mjs",
+    "link.mjs",
+    "settings.mjs",
+    "audio.mjs",
+    "sounds.mjs",
+    "score.mjs",
+  ]) {
+    assert.match((await get("/" + name)).type, /^text\/javascript\b/, name);
+  }
+  for (const name of ["office.css", "studio.css", "audio.css"])
+    assert.match((await get("/" + name)).type, /^text\/css\b/, name);
+  const link = new URL(demo.studio);
+  assert.equal(link.origin, demo.origin);
+  assert.equal(link.pathname, "/index.html");
+  const params = new URLSearchParams(link.hash.slice(1));
+  assert.equal(params.get("project"), "portal");
+  assert.equal(params.get("floors"), "1");
+  const run = params.get("run");
+  const { runPath } = await import("../src/view/link.mjs");
+  assert.equal((await get(runPath("portal", run))).status, 403);
+  const api = createFloorSessions(pool, "demo", {
+    exchange: async (userId) => ({ workspaceId: "demo", userId, mfa: false }),
+    resolveRole: async () => "member",
+  });
+  const leo = await api.login("leo", 60);
+  await api.publish(leo, "portal", run, (snapshot) => {
+    const team = JSON.parse(snapshot);
+    assert.equal(team.length, 6);
+    assert.equal(team.find((person) => person.role === "hr").state, "running");
+    for (const row of team)
+      assert.deepEqual(Object.keys(row).sort(), [
+        "desk",
+        "role",
+        "state",
+        "version",
+      ]);
+  });
+  await assert.rejects(
+    api.publish(leo, "atlas", run, () => {}),
+    /DENIED/,
+  );
+  await api.logout(leo);
 });
 
 test("a manager downgrade during a request rolls back the new floor", async (t) => {
