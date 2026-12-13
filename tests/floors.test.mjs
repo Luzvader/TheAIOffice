@@ -13,9 +13,12 @@ before(() => {
 });
 after(() => cluster?.stop());
 
-async function setup(t, solo = false) {
-  const pool = cluster.database(t);
-  const workspaceId = "studio";
+async function setup(
+  t,
+  solo = false,
+  workspaceId = "studio",
+  pool = cluster.database(t),
+) {
   const roles = new Map([
     ["ines", "manager"],
     ["leo", "member"],
@@ -125,6 +128,145 @@ async function working(t, solo = false) {
   await send(worker, step(await current(), "start"));
   return { ...office, current };
 }
+
+const staffing = (floor, agentLimit, agentTeams) => ({
+  action: "staffing",
+  floor,
+  agentLimit,
+  agentTeams,
+});
+const roster = ({ agentLimit, agentTeams }) => ({ agentLimit, agentTeams });
+
+test("plantilla independiente por instalación, proyecto y planta con restauración", async (t) => {
+  const { pool, provider, tokens, manager, board, repo } = await setup(t);
+  const other = await setup(t, true, "other-studio", pool);
+  await repo.createProject("ines", "later");
+  await manager(open("Diseño", "leo"));
+  await manager(open("Calidad", "sol"));
+  const defaults = { agentLimit: 12, agentTeams: [] };
+  const floors = async () => (await board()).floors.map(roster);
+  assert.deepEqual(await floors(), [defaults, defaults, defaults]);
+  assert.deepEqual(roster((await board("ines", "later")).floors[0]), defaults);
+  await manager(staffing(0, 8, []));
+  await manager(staffing(1, 14, []));
+  assert.deepEqual((await floors())[1], { agentLimit: 14, agentTeams: [] });
+  await manager(staffing(1, 14, ["  Ｗeb  ", "web", "QA", "Web"]));
+  const extend = staffing(1, 13, ["WEB", "Web", "qa", "web", "Diseño"]);
+  await manager(extend);
+  await manager(extend);
+  const team = {
+    agentLimit: 13,
+    agentTeams: ["Web", "Web", "QA", "Web", "Diseño"],
+  };
+  assert.deepEqual(await floors(), [
+    { agentLimit: 8, agentTeams: [] },
+    team,
+    defaults,
+  ]);
+  assert.deepEqual(roster((await board("leo")).floors[1]), team);
+  assert.deepEqual(roster((await board("ines", "other")).floors[0]), defaults);
+  assert.deepEqual(roster((await other.board()).floors[0]), defaults);
+  assert.ok(!JSON.stringify(await board("sol")).includes("Web"));
+  const restored = cluster.database(t, pool);
+  const { migrateFloors } = await import("../src/floors.ts");
+  await migrateFloors(restored);
+  const copy = createFloorSessions(restored, "studio", provider);
+  assert.deepEqual(await copy.floors(tokens.ines, "portal"), await board());
+});
+
+test("plantilla estricta de ocho a cien puestos, sin borrar ni permutar altas", async (t) => {
+  const { manager, board } = await setup(t, true);
+  const teams = ["Web", "QA", "Web", "Café"];
+  const full = staffing(0, 12, teams);
+  await manager(full);
+  const before = await board();
+  for (const cmd of [
+    { ...full, role: "manager" },
+    { action: "staffing", floor: 0, agentLimit: 14 },
+    { action: "staffing", floor: 0, agentTeams: teams },
+    staffing(0, "12", teams),
+    staffing(0, 12.5, teams),
+    staffing(0, 101, teams),
+    staffing(0, 11, teams),
+    staffing(0, 12, [...teams, "Web"]),
+    staffing(0, 20, teams.slice(0, 3)),
+    staffing(0, 20, teams.toReversed()),
+    staffing(0, 20, [...teams, "QA\n"]),
+    staffing(0, 20, [...teams, "a".repeat(19)]),
+    staffing(0, 20, [...teams, ""]),
+    staffing(0, 20, [...teams, null]),
+  ])
+    await assert.rejects(manager(cmd));
+  assert.deepEqual(await board(), before);
+  const max = [...teams, ...Array(88).fill("QA")];
+  await manager(staffing(0, 100, max));
+  await assert.rejects(manager(staffing(0, 100, [...max, "QA"])));
+  assert.deepEqual(roster((await board()).floors[0]), {
+    agentLimit: 100,
+    agentTeams: max,
+  });
+  await manager(open("New"));
+  await assert.rejects(manager(staffing(1, 7, [])));
+});
+
+test("plantilla solo para el gestor titular vigente, sin alterar trabajo ni conformidades", async (t) => {
+  const { manager, send, board, current, provider, repo } = await working(t);
+  await manager(grant(1, "sol", ["create", "work", "review"]));
+  await manager(propose(await current(), "Nueva versión"));
+  await send("leo", respond(await current(), "consent"));
+  const item = await current();
+  const cmd = staffing(1, 12, ["Privado"]);
+  for (const user of ["leo", "sol", "eva"]) await deny(send(user, cmd));
+  await deny(manager(staffing(9, 12, ["X"])));
+  const before = await board();
+  const resolve = provider.resolveRole;
+  let calls = 0;
+  provider.resolveRole = async () => (++calls === 1 ? "manager" : "member");
+  await deny(manager(cmd));
+  provider.resolveRole = resolve;
+  assert.deepEqual(await board(), before);
+  await manager(cmd);
+  assert.deepEqual(await current(), item);
+  assert.deepEqual((await board()).grants, before.grants);
+  await manager(respond(item, "confirmChange"));
+  assert.equal((await current()).title, "Nueva versión");
+  await repo.removeMember("ines", "portal", "leo");
+  await repo.addMember("ines", "portal", "leo");
+  assert.ok(!JSON.stringify(await board("leo")).includes("Privado"));
+});
+
+test("plantilla de un proveedor caducado conserva sus plazas y rechaza cambios", async (t) => {
+  const { board, manager, pool } = await setup(t);
+  await manager(providerRequest());
+  await manager(decide((await board()).providers[0].id));
+  const current = async () => roster((await board("leo")).floors[1]);
+  assert.deepEqual(await current(), { agentLimit: 12, agentTeams: [] });
+  await manager(staffing(1, 9, ["Audio"]));
+  await pool.query(
+    "UPDATE office.floors SET expires_at=clock_timestamp() WHERE floor=1",
+  );
+  await deny(manager(staffing(1, 10, ["Audio", "QA"])));
+  assert.deepEqual(await current(), { agentLimit: 9, agentTeams: ["Audio"] });
+});
+
+test("plantilla concurrente conserva al ganador de la última plaza y rechaza el prefijo obsoleto", async (t) => {
+  const { board, api, tokens } = await setup(t, true);
+  const second = await api.login("ines", 600);
+  const assign = (token, teams) =>
+    api.floors(token, "portal", staffing(0, 10, teams));
+  await assign(tokens.ines, ["Base"]);
+  const results = await Promise.allSettled([
+    assign(tokens.ines, ["Base", "Web"]),
+    assign(second, ["Base", "QA"]),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const winner = results[0].status === "fulfilled" ? "Web" : "QA";
+  await assert.rejects(assign(second, ["Base"]));
+  assert.deepEqual(roster((await board()).floors[0]), {
+    agentLimit: 10,
+    agentTeams: ["Base", winner],
+  });
+});
 
 test("CEO routes matching tasks, TODOs and instructions without touching work in progress", async (t) => {
   const { manager, board, current, send } = await working(t);

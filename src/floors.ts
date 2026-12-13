@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { createSessions } from "./sessions.ts";
 import { accessId } from "./access.ts";
+import { agentLimit, agentTeams, capacity } from "./capacity.ts";
 
 import {
   changeDecision,
@@ -15,6 +16,7 @@ export { migrateFloors } from "./floor-schema.ts";
 
 const right = z.enum(["create", "work", "review"]);
 type Right = z.infer<typeof right>;
+const baseStaff = 8;
 const floor = z.int32().nonnegative();
 const text = z.string().normalize("NFKC").trim().min(1).max(160);
 const ref = { floor, id: z.uuidv4() };
@@ -71,6 +73,12 @@ export type ChangeCommand = z.infer<typeof changeCommand>;
 export type ProviderCommand = z.infer<typeof providerCommand>;
 const command = z.union([
   z.strictObject({ action: z.literal("open"), ...profile }),
+  z.strictObject({
+    action: z.literal("staffing"),
+    floor,
+    agentLimit,
+    agentTeams,
+  }),
   providerCommand,
   changeCommand,
   z.strictObject({ action: z.literal("suggestDestination"), title: text }),
@@ -209,6 +217,8 @@ async function projectFloors(
     floor: number;
     name: string;
     rights: Right[] | null;
+    agentLimit: number;
+    agentTeams: string[];
     specialty: string | null;
     operator: string | null;
     category: string | null;
@@ -219,6 +229,7 @@ async function projectFloors(
     `
     SELECT f.floor, f.name, g.rights, f.specialty, f.operator_id AS operator,
       f.category, f.expires_at AS "expiresAt",
+      f.agent_limit AS "agentLimit", f.agent_teams AS "agentTeams",
       COALESCE(f.expires_at <= clock_timestamp(),false) AS expired,
       (f.operator_id IS NULL OR EXISTS (
         SELECT 1 FROM office.floor_grants op
@@ -320,6 +331,19 @@ async function projectFloors(
     const level = levels.find((f) => f.floor === action.floor);
     const rights = visible.get(action.floor);
     requireAccess(level && rights);
+    if (action.action === "staffing") {
+      requireAccess(manager && !level.expired);
+      // El bloqueo del proyecto precede a la lectura de la plantilla. Cada
+      // alta debe conservar todas las plazas de la última escritura confirmada.
+      const next = capacity(baseStaff, action, level);
+      const updated = await db.query(
+        `UPDATE office.floors SET agent_limit=$4, agent_teams=$5
+         WHERE ${project} AND floor=$3 AND (expires_at IS NULL OR expires_at>clock_timestamp())`,
+        [...key, level.floor, next.agentLimit, next.agentTeams],
+      );
+      requireAccess(updated.rowCount);
+      return;
+    }
     if (action.action === "grant") {
       requireAccess(!level.expired || action.rights === null);
       await checkMember(action.member);
@@ -479,7 +503,10 @@ async function projectFloors(
       expiresAt,
       expired,
       available,
+      agentLimit,
+      agentTeams,
     }) => ({
+      ...capacity(baseStaff, { agentLimit, agentTeams }),
       ...(manager ? { available } : {}),
       number,
       name,
