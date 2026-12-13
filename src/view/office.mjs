@@ -13,6 +13,7 @@ const labels = {
 };
 const roles = [
   "ceo",
+  "hr",
   "leader",
   "specialist",
   "infrastructure",

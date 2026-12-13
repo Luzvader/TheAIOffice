@@ -16,6 +16,8 @@
 !/src/
 /src/*
 !/src/office.ts
+!/src/hiring.ts
+!/src/hiring-store.ts
 !/src/vault.ts
 !/src/postgres-vault.ts
 !/src/vault-schema.ts
@@ -23,12 +25,15 @@
 !/examples/
 /examples/*
 !/examples/demo.mjs
+!/examples/hiring.mjs
 !/examples/plan.json
 !/examples/project.json
 
 !/tests/
 /tests/*
 !/tests/office.test.mjs
+!/tests/hiring.test.mjs
+!/tests/hiring-store.test.mjs
 !/src/access.ts
 !/src/identity.ts
 !/src/sessions.ts
