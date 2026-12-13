@@ -58,24 +58,27 @@ function summaries(tasks, project, plan) {
     });
 }
 
-export function connectProject(
-  project,
-  publish,
-  { request = fetch, schedule = setTimeout, Source, example = false } = {},
-) {
+export function connectProject(project, publish, transport = {}) {
+  return openProject(project, publish, transport);
+}
+
+function openProject(project, publish, transport, previous) {
+  const {
+    request = fetch,
+    schedule = setTimeout,
+    Source,
+    example = false,
+  } = transport;
   if (typeof project !== "string" || !/^[a-z][a-z0-9-]{0,47}$/.test(project))
     deny();
   const base = "/projects/" + project,
     office = example ? "/local/studio/" + project : base + "/office";
   const controller = new AbortController();
   const { signal } = controller;
-  let csrf,
-    timer,
+  let { csrf, plan, canEdit = false, run } = previous ?? {};
+  let timer,
     stop,
-    plan,
-    canEdit = false,
     tasks = [],
-    run,
     snapshot = [],
     last,
     revision = 0;
@@ -86,6 +89,13 @@ export function connectProject(
     snapshot = tasks = [];
     plan = csrf = run = last = undefined;
     canEdit = false;
+  }
+  // Una conexión nueva debe confirmar la misma sesión, oficina y permiso.
+  // La fuente y el sondeo anteriores no se reutilizan ni publican al volver.
+  function suspend() {
+    const expected = { csrf, plan, canEdit, run };
+    close();
+    return () => openProject(project, publish, transport, expected);
   }
   function lost() {
     if (signal.aborted) return;
@@ -144,6 +154,7 @@ export function connectProject(
     send();
   }
   async function refresh() {
+    if (signal.aborted) return;
     const stamp = revision;
     try {
       await session();
@@ -166,7 +177,7 @@ export function connectProject(
         plan = next;
         tasks = summaries(reports.tasks, project, plan);
         if (run && !tasks.some((t) => t.correlationId === run)) deny();
-        if (!run && tasks.length) select(tasks[0].correlationId);
+        if (!stop && tasks.length) select(run ?? tasks[0].correlationId);
         else send();
       }
       if (!signal.aborted) timer = schedule(refresh, 2000);
@@ -202,5 +213,5 @@ export function connectProject(
     });
     if (!result.ok) deny();
   }
-  return { ready: refresh(), select, save, close, logout };
+  return { ready: refresh(), select, save, close, logout, suspend };
 }

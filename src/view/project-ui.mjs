@@ -16,6 +16,8 @@ export function projectUI({ apply, clear, options, inspect }) {
     picker = $("pick-desk"),
     editor = $("profile-editor");
   let link,
+    resume,
+    openFragment = false,
     state,
     draft,
     preview,
@@ -40,13 +42,27 @@ export function projectUI({ apply, clear, options, inspect }) {
     $("name-import").open = false;
     $("name-mode").value = "combined";
   }
-  function reset() {
-    draft = structuredClone(state.plan);
+  function reset(previous) {
+    const next = structuredClone(state.plan);
+    // Al volver, aplicar solo los campos editados localmente sobre el plano vigente.
+    if (previous) {
+      for (const key of ["name", "theme"])
+        if (draft[key] !== previous[key]) next[key] = draft[key];
+      for (const agent of next.agents) {
+        const before = previous.agents.find((row) => row.id === agent.id);
+        const edit = draft.agents.find((row) => row.id === agent.id);
+        if (!before || !edit) continue;
+        for (const key of ["name", "gender", "look"])
+          if ((edit[key] ?? null) !== (before[key] ?? null))
+            agent[key] = edit[key];
+      }
+    }
+    draft = next;
     preview = undefined;
     $("theme-office").value = draft.theme;
     $("name-office").value = draft.name;
-    listDesks(active ?? 1);
-    forgetFile();
+    listDesks(previous ? Number(picker.value) : (active ?? 1));
+    if (!previous) forgetFile();
     feedback();
   }
   function listDesks(desk) {
@@ -88,7 +104,9 @@ export function projectUI({ apply, clear, options, inspect }) {
         "Sin conexión o acceso. Comprueba tu sesión y vuelve a abrir el proyecto.",
       );
     const previous = state;
+    const returning = previous && $("studio").hidden;
     state = next;
+    $("studio").hidden = false;
     if (!previous) {
       $("studio").classList.remove("locked");
       gate.close();
@@ -104,9 +122,11 @@ export function projectUI({ apply, clear, options, inspect }) {
     }
     if (JSON.stringify(previous?.plan) !== JSON.stringify(next.plan)) {
       if (next.canEdit) {
-        reset();
+        reset(returning ? previous.plan : undefined);
         if (previous && !saving)
-          feedback("La oficina ha cambiado. Revisa los datos actuales.");
+          feedback(
+            "La oficina ha cambiado. Revisa los datos antes de guardar.",
+          );
       }
     }
     if (JSON.stringify(previous?.tasks) !== JSON.stringify(next.tasks)) {
@@ -131,7 +151,8 @@ export function projectUI({ apply, clear, options, inspect }) {
     pendingLogin?.abort();
     pendingLogin = undefined;
     link?.close();
-    link = undefined;
+    link = resume = undefined;
+    openFragment = false;
   }
   function lock(message = "") {
     disconnect();
@@ -140,6 +161,8 @@ export function projectUI({ apply, clear, options, inspect }) {
     editor.disabled = false;
     editor.hidden = true;
     $("studio").classList.add("locked");
+    $("studio").hidden = false;
+    if (!local) $("gate-project").value = "";
     options.close();
     clear();
     forgetFile();
@@ -170,7 +193,7 @@ export function projectUI({ apply, clear, options, inspect }) {
     if (!closing) $("gate-project").focus();
   }
   async function enter() {
-    if (!gate.open || closing) return;
+    if (!gate.open || closing || (!local && document.hidden)) return;
     disconnect();
     const ticket = generation;
     const id = $("gate-project").value.trim();
@@ -361,9 +384,30 @@ export function projectUI({ apply, clear, options, inspect }) {
       "Ejemplo local · Elige portal o web para probar la oficina. Los cambios se conservan hasta parar el servidor.";
   const id = new URLSearchParams(location.hash.slice(1)).get("project");
   if (id) history.replaceState(null, "", location.pathname);
-  $("gate-project").value = id ?? (local ? "portal" : "");
   lock();
-  if (id) enter();
+  $("gate-project").value = id ?? (local ? "portal" : "");
+  openFragment = !!id;
+  if (id && (local || !document.hidden)) enter();
+
+  if (!local)
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (pendingLogin || (link && !state)) return lock();
+        if (!link) return;
+        $("studio").hidden = true;
+        resume = link.suspend();
+        link = undefined;
+        // Detener la escena y el sonido sin destruir el formulario.
+        clear();
+        if (saving) {
+          saving = editor.disabled = false;
+          feedback("Comprueba los cambios antes de volver a guardar.");
+        }
+      } else if (resume) {
+        link = resume();
+        resume = undefined;
+      } else if (openFragment) enter();
+    });
   window.addEventListener("offline", () =>
     lock("Sin conexión. Vuelve a abrir la oficina al recuperar la red."),
   );
