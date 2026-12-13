@@ -1618,3 +1618,122 @@ test("el cierre pendiente del panel anterior no desmonta el de la nueva planta",
   await f.add.onclick();
   assert.equal(get("staff-count").textContent, "6/12");
 });
+
+test("la ida y la vuelta permanecen en la suboficina al reducir el máximo y al restablecer la plantilla", async (t) => {
+  const { get, click, jump, roster } = await textGuide(t, true);
+  click("choose-consulting");
+  click("staff-open");
+  const main = panelFields(get("staff-controls"));
+  main.size.value = "2";
+  main.team.value = "Compras";
+  await main.add.onclick();
+  click("staff-done");
+  jump(2);
+  const controls = (name) =>
+    get("story-page").children[2].children.find((n) => n.className === name)
+      .children;
+  for (const [number, name] of [
+    "Desarrollo",
+    "Sistemas",
+    "SOC",
+    "Finanzas",
+  ].entries()) {
+    controls("departments")[number].onclick();
+    for (const i of [0, 2]) {
+      controls("stops")[i].onclick();
+      assert.equal(get("room").textContent, "Planta de " + name);
+      click("staff-open");
+      const f = panelFields(get("staff-controls"));
+      for (const limit of [6, 100, 5, 12, 6]) {
+        f.limit.value = String(limit);
+        await f.save.onclick();
+        assert.equal(
+          get("staff-count").textContent,
+          "5/" + limit,
+          name + " con " + limit,
+        );
+        assert.equal(get("room").textContent, "Planta de " + name);
+        assert.ok(!roster().some((row) => row.includes("Compras")));
+      }
+      f.team.value = "Turno";
+      f.size.value = "1";
+      await f.add.onclick();
+      assert.equal(get("staff-count").textContent, "6/6");
+      click("staff-reset");
+      click("staff-clear");
+      assert.equal(get("staff-count").textContent, "5/12");
+      click("staff-done");
+      controls("stops")[1].onclick();
+      assert.equal(get("staff-count").textContent, "7/12");
+      assert.ok(roster().some((row) => row.includes("Compras")));
+    }
+  }
+});
+test("el cambio de máximo respeta cada cruce de planta en ambos sentidos durante el viaje", async () => {
+  const { shot, chapters } = await guide();
+  const { officeLayout } = await import("../src/view/site.mjs");
+  const { story } = await server();
+  const { frames } = story();
+  const cue = chapters.find((c) => c.id === "floors");
+  const visitor = { id: 9 };
+  const sites = [5, 12, 100].map((n) =>
+    officeLayout("demo/office/consulting", n),
+  );
+  const upper = officeLayout("demo/office/consulting", 12, 2);
+  for (const initial of sites) {
+    const route = visit(1, "both", { main: initial, upper });
+    const stops = [
+      route.enterMain - 0.01,
+      route.enterMain + 0.01,
+      route.meeting + 2.6,
+      route.enterUpper - 0.01,
+      route.enterUpper + 0.01,
+    ];
+    for (const instant of stops) {
+      const scene = shot(frames, cue, 0, true, false, {
+        id: "consulting",
+        floor: "Sistemas",
+      });
+      scene.locate(initial, upper);
+      scene.stop("outbound");
+      // Avanzar con el mismo reloj que la guía, incluso si se alarga el viaje.
+      const delta = scene.remaining - (route.duration - instant) / 1.8;
+      assert.ok(delta >= 0);
+      scene.step(delta);
+      const expected = route.at(instant);
+      assert.equal(scene.sample(visitor).floor, expected.floor);
+      const phase = scene.phase;
+      for (const target of sites.toReversed()) {
+        scene.locate(target, upper);
+        assert.equal(scene.phase, phase);
+        assert.equal(scene.sample(visitor).floor, expected.floor);
+      }
+      scene.locate(initial, upper);
+      const pose = scene.sample(visitor);
+      assert.ok(Math.hypot(pose.x - expected.x, pose.z - expected.z) < 1e-5);
+    }
+  }
+});
+test("la guía automática espera la vuelta a la planta de origen con cien puestos por oficina", async (t) => {
+  const storage = new Map(
+    [-1, 0].map((floor) => [
+      "TheAIOffice:demo:staff:1:dev:" + floor,
+      JSON.stringify({ agentLimit: 100, agentTeams: [] }),
+    ]),
+  );
+  const { get, click, jump, advance, roster } = await textGuide(t, false, {
+    storage,
+  });
+  jump(4);
+  assert.equal(get("staff-count").textContent, "1/100");
+  click("auto");
+  advance(27);
+  assert.equal(get("floors").hidden, false);
+  assert.equal(get("trip-status").textContent, "Vuelta");
+  assert.equal(roster().length, 6);
+  advance(10);
+  assert.equal(get("floors").hidden, false);
+  assert.equal(get("staff-count").textContent, "1/100");
+  advance(10);
+  assert.equal(get("work").hidden, false);
+});

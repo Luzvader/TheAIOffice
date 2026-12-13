@@ -190,6 +190,11 @@ async function start(data, loadStage, mode) {
     const wasUpper = scene.upper;
     let places = staffing.select(story, team, scene, interactive);
     scene.locate(places.main, places.upper);
+    if (scene.mode && !interactive)
+      chapters[playback.index].seconds = Math.max(
+        26,
+        playback.elapsed + scene.remaining + 0.5,
+      );
     if (wasUpper !== scene.upper)
       places = staffing.select(story, team, scene, interactive);
     const { site, extras } = places;

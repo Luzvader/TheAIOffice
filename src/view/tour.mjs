@@ -3,6 +3,8 @@ import { day, rooms, staff } from "./day.mjs";
 import { design } from "./layout.mjs";
 import { subCEO, visit } from "./visit.mjs";
 
+const travelSpeed = 1.8;
+
 export const chapters = [
   { id: "brief", frame: 0, room: "all" },
   { id: "plan", frame: 1, room: "ceo" },
@@ -77,6 +79,28 @@ export function shortcut({ key, target, altKey, ctrlKey, metaKey, shiftKey }) {
   ]).get(key);
 }
 
+// Conservar la fracción de cada tramo, incluidos los cambios de planta.
+// El despacho y la distancia al ascensor cambian de manera independiente.
+function retime(before, after, time) {
+  function marks(route) {
+    return [
+      0,
+      route.enterMain,
+      route.meeting,
+      route.meeting + 5.6,
+      route.enterUpper,
+      route.duration,
+    ];
+  }
+  const old = marks(before);
+  const next = marks(after);
+  if (time <= 0) return 0;
+  const i = old.findIndex((end) => time < end);
+  if (i < 0) return after.duration;
+  const progress = (time - old[i - 1]) / (old[i] - old[i - 1]);
+  return next[i - 1] + progress * (next[i] - next[i - 1]);
+}
+
 // A chapter is self-contained, including when opened out of order or paused.
 export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
   const people = cast(frames[chapter.frame]).map((p) => ({
@@ -118,7 +142,7 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
     visitor,
     floor,
     destination,
-    stopName;
+    stopName = travelling ? (paused ? "meeting" : "outbound") : undefined;
   // Conservar la parada o la fase del trayecto cuando cambia el aforo.
   function locate(main, upper) {
     if (motion && floor === main && destination === upper) return;
@@ -137,24 +161,13 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
     const previous = trip;
     trip = visit(1, "both", main && upper ? { main, upper } : undefined);
     stops = {
-      outbound: 10,
+      outbound: Math.min(10, Math.max(1, trip.enterMain - 2.7)),
       meeting: trip.meeting + 2.6,
       return: trip.duration - 1,
     };
-    if (!previous || stopName)
-      travelTime = stops[stopName ?? (paused ? "meeting" : "outbound")];
-    else if (travelTime < previous.meeting)
-      travelTime *= trip.meeting / previous.meeting;
-    else if (travelTime <= previous.meeting + 5.6)
-      travelTime += trip.meeting - previous.meeting;
-    else {
-      const remaining =
-        (previous.duration - travelTime) /
-        (previous.duration - previous.meeting - 5.6);
-      travelTime =
-        trip.duration -
-        Math.max(0, remaining) * (trip.duration - trip.meeting - 5.6);
-    }
+    travelTime = stopName
+      ? stops[stopName]
+      : retime(previous, trip, travelTime);
     visitor = trip.at(travelTime);
   }
   locate();
@@ -173,6 +186,9 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
             : ["all", "ceo", "sun", "desks", "desks", "break"][chapter.frame]),
     ),
     mode: trip ? "both" : undefined,
+    get remaining() {
+      return trip ? Math.max(0, (trip.duration - travelTime) / travelSpeed) : 0;
+    },
     get phase() {
       if (!trip) return "";
       if (visitor.action === "talk") return "Entrega";
@@ -217,7 +233,7 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
       if (trip) {
         stopName = undefined;
         if (upstairs !== motion) upstairs.step(dt);
-        travelTime += dt * 1.8;
+        travelTime += dt * travelSpeed;
         visitor = trip.at(travelTime);
       }
     },
