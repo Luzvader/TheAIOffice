@@ -133,6 +133,51 @@ test("el boceto y la portada terminada muestran el contenido de cada cliente", (
   }
 });
 
+test("cada web cierra el boceto, la portada y la descarga con su propia oferta y contacto", () => {
+  for (const [variant, offer, mailbox, service] of [
+    [
+      "bakery",
+      "Pan del día",
+      "miga-de-alba@example.invalid",
+      "Lun–sáb, 08:00–13:00",
+    ],
+    [
+      "studio",
+      "Viviendas y reformas",
+      "estudio-umbral@example.invalid",
+      "Con cita previa",
+    ],
+  ]) {
+    for (const version of [1, 2]) {
+      const host = createHost();
+      mountDelivery(host, { type: "site", variant, version });
+      const headings = all(host, (node) => node.tag === "h4");
+      assert.deepEqual(
+        headings.map((node) => node.textContent),
+        [offer, "Contacto"],
+      );
+      const [footer] = all(host, (node) => node.tag === "footer");
+      assert.ok(footer.textContent.includes(mailbox));
+      assert.ok(footer.textContent.includes(service));
+      assert.equal(host.children[0].children.at(-1), footer);
+      assert.equal(
+        all(host, (node) => ["a", "button", "form"].includes(node.tag)).length,
+        0,
+      );
+    }
+
+    const html = siteDocument(variant);
+    const offerStart = html.indexOf(offer + "</h2>");
+    const footerStart = html.indexOf("<footer");
+    assert.ok(offerStart > 0 && footerStart > offerStart);
+    const footer = html.slice(footerStart, html.indexOf("</footer>"));
+    assert.ok(footer.includes(mailbox));
+    assert.ok(footer.includes(service));
+    assert.match(footer, />Contacto<\/h2>/);
+    assert.doesNotMatch(html, /<(?:a|button|form)\b|mailto:/i);
+  }
+});
+
 test("las descargas incluyen su CSS autorizado por hash y carecen de scripts, enlaces y recursos", () => {
   const bakery = siteDocument("bakery");
   const studio = siteDocument("studio");

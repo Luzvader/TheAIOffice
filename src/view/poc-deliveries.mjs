@@ -3,15 +3,21 @@ const sites = {
     name: "Miga de Alba",
     title: "Pan recién hecho",
     description: "Pan de masa madre y fermentación lenta.",
+    offer: "Pan del día",
     detail: "Primera hornada · 08:00",
-    note: "Hogazas, barras y pan de semillas.",
+    note: "Hogazas de masa madre, barras crujientes y pan de semillas.",
+    mailbox: "miga-de-alba@example.invalid",
+    service: "Encargos · Lun–sáb, 08:00–13:00",
   },
   studio: {
     name: "Estudio Umbral",
     title: "Espacios para vivir",
     description: "Reformas y viviendas",
+    offer: "Viviendas y reformas",
     detail: "Casa Patio · Proyecto de muestra",
-    note: "Una vivienda que se abre a un patio interior.",
+    note: "Una reforma que gana luz al abrir la vivienda al patio interior.",
+    mailbox: "estudio-umbral@example.invalid",
+    service: "Primera consulta · Con cita previa",
   },
 };
 
@@ -133,6 +139,7 @@ function mountSignup(host, { version, required }) {
 
 function siteContent(variant, sketch, heading, tag) {
   const site = sites[variant];
+  const subheading = heading === "h1" ? "h2" : "h4";
   return tag(
     "section",
     "delivery-site delivery-site--" +
@@ -148,9 +155,15 @@ function siteContent(variant, sketch, heading, tag) {
         ]),
         tag("div", "delivery-site-art", [], true),
       ]),
-      tag("div", "delivery-site-detail", [
+      tag("section", "delivery-site-detail", [
+        tag(subheading, "delivery-site-subtitle", site.offer),
         tag("strong", "delivery-site-detail-title", site.detail),
         tag("div", "delivery-site-note", site.note),
+      ]),
+      tag("footer", "delivery-site-contact", [
+        tag(subheading, "delivery-site-subtitle", "Contacto"),
+        tag("div", "delivery-site-mailbox", site.mailbox),
+        tag("div", "delivery-site-note", site.service),
       ]),
     ],
   );
@@ -182,7 +195,7 @@ body{margin:0;padding:clamp(.65rem,5vw,4rem)}
 .delivery-site{max-width:65rem;margin:auto;overflow-wrap:anywhere;border:1px solid #c0b9a7}
 .delivery-site--bakery{background:#fff0d6;color:#552a1d;font-family:Georgia,serif;border-radius:1.5rem}
 .delivery-site--studio{background:#e8eee8;color:#193e37}
-.delivery-site-brand,.delivery-site-detail{padding:clamp(.75rem,4vw,2.25rem)}
+.delivery-site-brand,.delivery-site-detail,.delivery-site-contact{padding:clamp(.65rem,2.6vw,1.65rem)}
 .delivery-site-brand{border-bottom:1px solid currentColor;font-size:1.05rem;font-weight:700}
 .delivery-site-hero{display:flex;flex-wrap:wrap;align-items:stretch}
 .delivery-site-copy{box-sizing:border-box;flex:1 1 16rem;min-width:0;padding:clamp(1rem,5vw,3rem);align-self:center}
@@ -191,11 +204,25 @@ body{margin:0;padding:clamp(.65rem,5vw,4rem)}
 .delivery-site-art{flex:1 1 13rem;min-height:clamp(9rem,33vw,22rem)}
 .delivery-site--bakery .delivery-site-art{background:repeating-linear-gradient(124deg,transparent 0 11%,#f6c880 12% 14%,transparent 15% 23%) 52% 43%/43% 38% no-repeat,radial-gradient(ellipse at 42% 42%,#ebb06c 0 22%,#b76334 35%,transparent 36%) center/82% 100% no-repeat,#793e2a}
 .delivery-site--studio .delivery-site-art{order:-1;background:linear-gradient(#215448,#215448) 15% 73%/49% 41% no-repeat,linear-gradient(#77968a,#77968a) 81% 24%/41% 65% no-repeat,repeating-linear-gradient(0deg,#afc3b6 0 1px,transparent 1px 15px),repeating-linear-gradient(90deg,#afc3b6 0 1px,#dbe7db 1px 15px)}
-.delivery-site-detail{border-top:1px solid currentColor}
-.delivery-site-note{margin-top:.25em}
+.delivery-site-detail,.delivery-site-contact{border-top:1px solid currentColor}
+.delivery-site-contact{border-bottom-left-radius:inherit;border-bottom-right-radius:inherit}
+.delivery-site--bakery .delivery-site-contact{background:#f7dfb4}
+.delivery-site--studio .delivery-site-contact{background:#d5e3d8}
+.delivery-site-subtitle{margin:0 0 .22em;font-size:clamp(1.05rem,3vw,1.5rem);line-height:1.2}
+.delivery-site-detail-title,.delivery-site-mailbox{font-weight:700}
+.delivery-site-note{margin-top:.15em}
+@media(max-width:34rem){
+body{padding:.6rem}
+.delivery-site-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,34%)}
+.delivery-site-copy{padding:.7rem}
+.delivery-site-title{font-size:clamp(1.35rem,6vw,2rem)}
+.delivery-site-art{min-height:5rem}
+.delivery-site--studio .delivery-site-hero{grid-template-columns:minmax(0,36%) minmax(0,1fr)}
+.delivery-site--studio .delivery-site-art{grid-area:1/1}
+}
 `;
 
-const downloadStyleHash = "GFLvRT6YhUZQsbdJonMvDS1uNcV1nO6E0/+JEgeg3nE=";
+const downloadStyleHash = "4Z9JRt12wFRf9NdAL4xvD1DlpnU1yp+Y/HvQgHT3L3g=";
 
 function htmlText(value) {
   return value

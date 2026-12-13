@@ -97,7 +97,8 @@
 }
 
 .delivery-site .delivery-site-brand,
-.delivery-site .delivery-site-detail {
+.delivery-site .delivery-site-detail,
+.delivery-site .delivery-site-contact {
   padding: 0.48rem 0.72rem;
 }
 
@@ -165,8 +166,38 @@
     repeating-linear-gradient(90deg, #afc3b6 0 1px, #dbe7db 1px 12px);
 }
 
-.delivery-site .delivery-site-detail {
+.delivery-site .delivery-site-detail,
+.delivery-site .delivery-site-contact {
   border-block-start: 1px solid currentColor;
+}
+
+.delivery-site .delivery-site-contact {
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+}
+
+.delivery-site--bakery .delivery-site-contact {
+  background: #f7dfb4;
+}
+
+.delivery-site--studio .delivery-site-contact {
+  background: #d5e3d8;
+}
+
+.delivery-site--sketch .delivery-site-contact {
+  background: #e0e5dd;
+}
+
+.delivery-site .delivery-site-subtitle {
+  margin: 0 0 0.12em;
+  color: inherit;
+  font: inherit;
+  font-size: 0.96rem;
+  font-weight: 750;
+}
+
+.delivery-site .delivery-site-mailbox {
+  font-weight: 700;
 }
 
 .delivery-site .delivery-site-detail-title {
