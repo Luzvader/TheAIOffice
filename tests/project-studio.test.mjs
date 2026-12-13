@@ -214,3 +214,126 @@ test("solo el inventario exacto de módulos de vista está disponible para el se
   ])
     assert.equal(studioAsset(path), undefined);
 });
+
+test("el editor limpia la vista al salir y envía el CSRF de la sesión que se cierra", async (t) => {
+  const { projectUI } = await import("../src/view/project-ui.mjs");
+  const plan = make();
+  class Element {
+    value = "";
+    textContent = "";
+    hidden = true;
+    classList = { add() {}, remove() {}, toggle() {} };
+    focus() {}
+    replaceChildren(...children) {
+      this.textContent = "";
+      this.children = children;
+    }
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+    }
+  }
+  const nodes = new Map();
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, new Element());
+    return nodes.get(id);
+  };
+  let scene,
+    logout,
+    post,
+    offline = false;
+  const csrf = "c".repeat(43);
+  const globals = {
+    window: { addEventListener() {} },
+    document: { getElementById: get },
+    location: { protocol: "https:", hash: "" },
+    Option: Element,
+    fetch: async (path, options) => {
+      if (path === "/logout") {
+        if (offline) throw new Error("NETWORK");
+        logout = options.headers["X-Office-CSRF"];
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/login" || path === "/session")
+        return Response.json({ csrf });
+      if (path.endsWith("access")) return Response.json({ canEdit: true });
+      if (path.endsWith("tasks")) return Response.json({ tasks: [] });
+      if (options.method === "POST") {
+        post = JSON.parse(options.body);
+        return Response.json(make(post));
+      }
+      return Response.json(plan);
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, name, old);
+      else delete globalThis[name];
+    });
+  }
+  const ui = projectUI({
+    options: { setProject() {}, close() {}, show() {} },
+    clear: () => {
+      scene = null;
+    },
+    apply: (p) => {
+      scene = p;
+    },
+    inspect(desk) {
+      ui.details(scene.agents.find((a) => a.desk === desk));
+    },
+  });
+  t.after(() => get("switch-project").onclick());
+  const submit = () => get("gate-form").onsubmit({ preventDefault() {} });
+  get("gate-project").value = "..";
+  submit();
+  assert.ok(get("gate-project").value);
+  assert.equal(scene, null);
+  get("gate-project").value = "web";
+  get("gate-code").value = "ejemplo";
+  submit();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(scene, plan);
+  assert.equal(get("gate-code").value, "");
+  assert.equal(get("profile-editor").hidden, false);
+  ui.details({ ...plan.agents[2], agentId: plan.agents[2].id });
+  get("edit-desk").onclick();
+  assert.equal(get("pick-desk").value, "3");
+  get("pick-desk").value = "1";
+  get("pick-desk").onchange();
+  get("txt-file").files = [new File(["Mar\nMar\nSol"], "nombres.txt")];
+  await get("txt-file").onchange();
+  assert.match(get("txt-names").textContent, /2 sin repetir/);
+  get("name-mode").value = "exclusive";
+  get("random-team").onclick();
+  assert.match(get("editor-feedback").textContent, /Amplía/);
+  get("randomize").onclick();
+  assert.ok(["Mar", "Sol"].includes(scene.agents[0].name));
+  get("cancel-edit").onclick();
+  assert.deepEqual(scene, plan);
+  for (const value of [plan.agents[1].name, "Tina"]) {
+    get("agent-name").value = value;
+    get("agent-name").oninput();
+    get("preview-edit").onclick();
+    assert.equal(post, undefined);
+  }
+  assert.equal(scene.agents[0].name, "Tina");
+  await get("save-edit").onclick();
+  assert.deepEqual(post, { agents: [{ name: "Tina", desk: 1 }] });
+  await get("leave-project").onclick();
+  assert.equal(scene, null);
+  assert.equal(get("agent-name").value, "");
+  assert.equal(get("txt-names").textContent, "");
+  assert.equal(logout, csrf);
+  assert.match(get("gate-feedback").textContent, /Sesión cerrada/);
+  submit();
+  await new Promise((resolve) => setImmediate(resolve));
+  offline = true;
+  await get("leave-project").onclick();
+  assert.equal(scene, null);
+  assert.match(get("gate-feedback").textContent, /No se pudo confirmar/);
+});
