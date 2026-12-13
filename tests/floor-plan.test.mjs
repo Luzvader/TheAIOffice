@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createOfficePlan, renderOfficePlan } from "../src/floor-plan.ts";
+import { officeLayout } from "../src/view/site.mjs";
 
 test("cada oficina conserva la identidad de su equipo al personalizarla", () => {
   const seed = randomUUID();
@@ -189,36 +190,147 @@ test("el plano rechaza aforos y personalizaciones incompatibles con la ocupació
     assert.throws(() => createOfficePlan("norte", "portal", seed, options));
 });
 
-test("el SVG crece por filas, muestra el último puesto y escapa los equipos también en el texto accesible", () => {
+test("el SVG de un plano v1 reserva doce plazas, con vacantes accesibles y sin personas ficticias", () => {
+  const plan = createOfficePlan("norte", "portal", randomUUID(), {
+    name: "I+D & QA",
+  });
+  const original = structuredClone(plan);
+  const svg = renderOfficePlan(plan);
+  const legacy = structuredClone(plan);
+  delete legacy.agentLimit;
+  delete legacy.agentTeams;
+  assert.equal(renderOfficePlan(legacy), svg);
+  assert.deepEqual(plan, original);
+  assert.equal(plan.agents.length, 5);
+  assert.match(svg, /<title id="office">I\+D &amp; QA<\/title>/);
+  assert.match(
+    svg,
+    /role="img" aria-labelledby="office" aria-describedby="summary"/,
+  );
+  assert.match(
+    svg,
+    /<desc id="summary">Aforo de 12 puestos\. 5 ocupados y 7 libres\. 2 salas de reuniones\./,
+  );
+  assert.match(svg, />6 estancias · 12 puestos</);
+  assert.match(svg, />5 ocupados · 7 libres</);
+  assert.equal(svg.match(/>Libre<\/text>/g)?.length, 7);
+  for (let desk = 6; desk <= 12; desk++) {
+    assert.ok(svg.includes("<title>Puesto " + desk + " libre</title>"));
+  }
+  assert.doesNotMatch(svg, /Agente \d|<script|<foreignObject|href=|onload=/i);
+  assert.throws(() => renderOfficePlan({ ...plan, agentLimit: 101 }));
+});
+
+function geometry(svg, kind) {
+  const pattern = new RegExp(
+    "<g data-" +
+      kind +
+      '="([^"]+)" transform="translate\\(([-.\\d]+) ([-.\\d]+)\\)"',
+    "g",
+  );
+  return Array.from(svg.matchAll(pattern), ([, id, x, y]) => [
+    id,
+    Number(x),
+    Number(y),
+  ]);
+}
+
+test("el SVG comparte todas las salas, pasillos y puestos de la planta 3D con cualquier aforo", () => {
   const seed = randomUUID();
-  for (const n of [0, 1, 4, 5, 7, 95]) {
-    const team = "<QA>&";
-    const p = createOfficePlan("norte", "portal", seed, {
-      agentLimit: 100,
-      agentTeams: Array(n).fill(team),
-      agents: n ? [{ desk: 5 + n, name: "A & B" }] : [],
+  // Al escribir las coordenadas el SVG representa -0 y 0 de forma idéntica.
+  const px = (value) => Number((64 * value).toFixed(3)) || 0;
+  let lastWidth = 0,
+    lastHeight = 0;
+  for (let limit = 5; limit <= 100; limit++) {
+    const plan = createOfficePlan("norte", "portal", seed, {
+      agentLimit: limit,
     });
-    const svg = renderOfficePlan(p);
+    const site = officeLayout(plan.id, limit);
+    const svg = renderOfficePlan(plan);
+    const bounds = svg.match(/viewBox="0 0 ([.\d]+) ([.\d]+)"/);
+    const width = Number(bounds[1]),
+      height = Number(bounds[2]);
+    assert.ok(width > lastWidth && height > lastHeight);
+    lastWidth = width;
+    lastHeight = height;
+    assert.deepEqual(
+      geometry(svg, "room"),
+      site.rooms.map((r) => [
+        r.id,
+        px(r.x - r.w / 2 - site.left),
+        px(r.z - r.d / 2 - site.back),
+      ]),
+    );
+    assert.deepEqual(
+      geometry(svg, "desk"),
+      site.seats.map((s) => [
+        String(s.desk),
+        px(s.x - site.left),
+        px(s.z - site.back),
+      ]),
+    );
+    assert.equal((svg.match(/data-aisle=/g) ?? []).length, site.aisles.length);
+    assert.equal((svg.match(/>Libre<\/text>/g) ?? []).length, limit - 5);
     assert.ok(
       svg.includes(
-        'viewBox="0 0 ' +
-          (p.width * 32 + 104) +
-          " " +
-          ((p.height + Math.ceil(n / 4) * 8) * 32 + 196) +
-          '"',
+        site.meetings === 1
+          ? "1 sala de reuniones"
+          : site.meetings + " salas de reuniones",
       ),
     );
-    assert.ok(svg.includes("6 salas · " + (5 + n) + " puestos"));
-    if (n) {
-      const last = p.agents.at(-1);
-      assert.ok(
-        svg.includes("translate(" + last.x * 32 + " " + last.y * 32 + ")"),
-      );
-      assert.ok(svg.includes("A &amp; B"));
-      assert.doesNotMatch(svg, /<QA>/);
-      assert.equal(svg.split("&lt;QA&gt;&amp;").length - 1, n * 3);
-    }
+    for (const room of site.rooms)
+      assert.ok(svg.includes(">" + room.label + "</text>"));
+    assert.doesNotMatch(
+      svg,
+      /Ampliación de equipos|annex|NaN|Infinity|undefined/,
+    );
+    assert.ok(!svg.includes(seed) && !svg.includes(plan.id));
+    assert.ok(plan.agents.every((p) => !svg.includes(p.id)));
   }
+});
+
+test("ocupar, renombrar o recargar no cambia la superficie ni la posición de las plazas", () => {
+  const seed = randomUUID();
+  for (const limit of [5, 6, 12, 15, 19, 54, 55, 100]) {
+    const plan = createOfficePlan("norte", "portal", seed, {
+      agentLimit: limit,
+    });
+    const empty = renderOfficePlan(plan);
+    const full = renderOfficePlan(
+      createOfficePlan("norte", "portal", seed, {
+        agentLimit: limit,
+        agentTeams: Array(limit - 5).fill("<QA>&"),
+        agents: [{ desk: limit, name: "A & B" }],
+      }),
+    );
+    assert.equal(
+      empty.match(/viewBox="[^"]+"/)[0],
+      full.match(/viewBox="[^"]+"/)[0],
+    );
+    assert.deepEqual(geometry(full, "desk"), geometry(empty, "desk"));
+    assert.deepEqual(geometry(full, "room"), geometry(empty, "room"));
+    assert.ok(full.includes(limit + " ocupados · 0 libres"));
+    assert.ok(full.includes("A &amp; B"));
+    assert.doesNotMatch(full, /<QA>|>Libre</);
+    assert.equal(full.split("&lt;QA&gt;&amp;").length - 1, (limit - 5) * 3);
+    if (limit === 6) assert.match(empty, />5 ocupados · 1 libre</);
+    // El API v1 conserva sus coordenadas históricas, que no gobiernan el SVG.
+    const oldGeometry = {
+      ...plan,
+      rooms: [],
+      width: 0,
+      height: 0,
+      entrance: { x: 1, y: 0 },
+      agents: plan.agents.map((a) => ({ ...a, x: 0, y: 0, roomId: "otra" })),
+    };
+    assert.equal(renderOfficePlan(oldGeometry), empty);
+  }
+  const first = createOfficePlan("norte", "portal", seed);
+  const other = createOfficePlan("norte", "web", seed);
+  assert.notDeepEqual(
+    geometry(renderOfficePlan(first), "room"),
+    geometry(renderOfficePlan(other), "room"),
+  );
 });
 
 test("el simulador admite equipos grandes, aplica parches atómicos y aísla los proyectos", async (t) => {
@@ -350,4 +462,13 @@ test("los nombres de reserva respetan las equivalencias del editor y las persona
     assert.equal(plan.agents[desk - 1].name, name);
   const draft = { ...plan, theme: plan.theme === "sea" ? "iris" : "sea" };
   assert.equal(changeSet(plan, draft).theme, draft.theme);
+});
+
+test("el SVG rechaza números de puesto ambiguos, repetidos o fuera de aforo", () => {
+  const plan = createOfficePlan("norte", "portal", randomUUID());
+  for (const desk of ["1", 1.5, 2, 0, 13]) {
+    const invalid = structuredClone(plan);
+    invalid.agents[0].desk = desk;
+    assert.throws(() => renderOfficePlan(invalid), /INVALID_DESK/);
+  }
 });
