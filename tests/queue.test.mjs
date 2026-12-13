@@ -405,3 +405,168 @@ test("notificar una pérdida tras la caducidad deja bloqueada la adjudicación i
     /STATE/,
   );
 });
+
+// El bloqueo en la afiliación permite invalidar la sesión en mitad de la operación.
+async function revokeWhileWaiting(pool, userId, start, revoke) {
+  const blocker = await pool.connect();
+  let pending;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(
+      "SELECT 1 FROM office.members WHERE user_id=$1 FOR UPDATE",
+      [userId],
+    );
+    pending = Promise.allSettled([start()]);
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const { rows } = await blocker.query(`
+        SELECT 1 FROM pg_locks WHERE NOT granted
+          AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`);
+      if (rows.length) break;
+      assert.ok(
+        Date.now() < deadline,
+        "la operación debe esperar el bloqueo de la fila",
+      );
+    }
+    revoke();
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+  const [result] = await pending;
+  assert.equal(result.status, "rejected");
+  assert.equal(result.reason.message, "DENIED");
+}
+
+test("revocar o sustituir una sesión mientras espera una adjudicación impide entregar el intento", async (t) => {
+  const { pool, queue, job, sessions } = await setup(t);
+  await queue.enqueue(owner, project, (await job("a")).input);
+  const original = { ...sessions.get(owner) };
+  for (const revoke of [
+    () => sessions.delete(owner),
+    () => (sessions.get(owner).userId = "ines"),
+    () => (sessions.get(owner).workspaceId = "otro"),
+  ]) {
+    await revokeWhileWaiting(
+      pool,
+      "leo",
+      () => queue.claim(owner, project),
+      revoke,
+    );
+    sessions.set(owner, { ...original });
+    assert.equal((await queue.list(owner, project))[0].state, "pending");
+  }
+  assert.equal((await queue.claim(owner, project)).state, "running");
+});
+
+test("perder el rol de administrador durante la provisión revierte las cuotas", async (t) => {
+  const { pool, queue, sessions } = await setup(t);
+  await revokeWhileWaiting(
+    pool,
+    "ines",
+    () =>
+      queue.provision(admin, { projectId: project, userId: "ines", ...limits }),
+    () => (sessions.get(admin).role = "member"),
+  );
+  assert.equal(await queue.balance(manager, project), 0);
+});
+
+test("el cambio de rol al evaluar la política revierte la reserva antes de confirmar", async (t) => {
+  const { pool, config, job, sessions, queue } = await setup(t);
+  const changed = createQueue(pool, {
+    ...config,
+    tokensFor() {
+      sessions.get(owner).role = "manager";
+      return 60;
+    },
+  });
+  await assert.rejects(
+    changed.enqueue(owner, project, (await job("a")).input),
+    denied,
+  );
+  assert.deepEqual(await queue.list(owner, project), []);
+  assert.deepEqual(await balances(pool), [100, 100, 100]);
+});
+
+for (const observed of ["list", "settle", "enqueue", "claim"]) {
+  test(
+    "la caducidad observada por " +
+      observed +
+      " se conserva tras restaurar con un reloj atrasado",
+    async (t) => {
+      const { queue, job, pool } = await setup(t);
+      const { input } = await job("a");
+      await queue.enqueue(owner, project, input);
+      const claim = await queue.claim(owner, project);
+      await pool.query(
+        "UPDATE office.queue_attempts SET expires_at = clock_timestamp() - interval '1 second'",
+      );
+      if (observed === "claim")
+        assert.equal(await queue.claim(owner, project), null);
+      if (observed === "list")
+        assert.equal(
+          (await queue.list(manager, project))[0].state,
+          "uncertain",
+        );
+      if (observed === "settle")
+        await assert.rejects(
+          queue.settle(owner, project, receipt(claim)),
+          /STATE/,
+        );
+      if (observed === "enqueue")
+        assert.equal(
+          (await queue.enqueue(owner, project, input)).state,
+          "uncertain",
+        );
+
+      const copy = cluster.database(t, pool);
+      await copy.query(
+        "UPDATE office.queue_attempts SET expires_at = clock_timestamp() + interval '1 minute'",
+      );
+      const resumed = server(copy).queue;
+      await assert.rejects(
+        resumed.settle(owner, project, receipt(claim)),
+        /STATE/,
+      );
+      assert.equal((await resumed.list(owner, project))[0].state, "uncertain");
+      assert.deepEqual(await balances(copy), [40, 40, 40]);
+      await resumed.reconcile(manager, project, {
+        attemptId: "a",
+        used: 45,
+        evidenceId: "revisado",
+      });
+      assert.deepEqual(await balances(copy), [55, 55, 55]);
+    },
+  );
+}
+
+test("una caducidad bloqueada no impide otra adjudicación", async (t) => {
+  const { queue, job, pool } = await setup(t, {
+    workspaceTokens: 200,
+    projectTokens: 200,
+    userTokens: 200,
+  });
+  await queue.enqueue(owner, project, (await job("a")).input);
+  await queue.claim(owner, project);
+  await pool.query(
+    "UPDATE office.queue_attempts SET expires_at = clock_timestamp() - interval '1 second'",
+  );
+  await queue.enqueue(owner, project, (await job("b")).input);
+  const blocker = await pool.connect();
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(
+      "SELECT 1 FROM office.queue_attempts WHERE attempt_id='a' FOR UPDATE",
+    );
+    await pool.query("SET lock_timeout='2s'");
+    assert.equal((await queue.claim(owner, project)).attemptId, "b");
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+  assert.equal(
+    (await queue.list(owner, project)).find((row) => row.attemptId === "a")
+      .state,
+    "uncertain",
+  );
+});
