@@ -1,0 +1,334 @@
+import { readNames, drawNames, changeSet } from "./editor.mjs";
+import { connectProject, login } from "./studio-link.mjs";
+
+const $ = (id) => document.getElementById(id);
+const taskNames = {
+  review: "En revisión",
+  changes: "Cambios solicitados",
+  accepted: "Aceptado",
+};
+const sex = { man: "Hombre", woman: "Mujer", nonbinary: "No binario" };
+
+export function projectUI({ apply, clear, options, inspect }) {
+  const local =
+    location.protocol === "http:" && location.hostname === "127.0.0.1";
+  const gate = $("project-gate"),
+    picker = $("pick-desk"),
+    editor = $("profile-editor");
+  let link,
+    state,
+    draft,
+    preview,
+    active,
+    scope,
+    names = [],
+    upload = 0,
+    saving = false;
+
+  function feedback(text = "", error = false) {
+    $("editor-feedback").textContent = text;
+    $("editor-feedback").classList.toggle("error", error);
+  }
+  function forgetFile() {
+    upload++;
+    names = [];
+    $("txt-file").value = "";
+    $("txt-names").textContent = "";
+    $("name-import").open = false;
+    $("name-mode").value = "combined";
+  }
+  function reset() {
+    draft = structuredClone(state.plan);
+    preview = undefined;
+    $("theme-office").value = draft.theme;
+    $("name-office").value = draft.name;
+    picker.replaceChildren(
+      ...draft.agents.map(
+        (a) => new Option(a.title + " · " + a.name, String(a.desk)),
+      ),
+    );
+    fill(active ?? 1);
+    forgetFile();
+    feedback();
+  }
+  function fill(desk) {
+    picker.value = String(desk);
+    const person = draft.agents.find((a) => a.desk === desk);
+    $("agent-name").value = person.name;
+    $("agent-look").value = person.look;
+    $("agent-gender").value = person.gender ?? "";
+  }
+  function details(person) {
+    active = person?.desk;
+    $("edit-desk").hidden = !(person && state?.canEdit);
+    const task = state?.tasks.find((t) => t.correlationId === state.run);
+    const proof = task?.evidence
+      .filter((e) => e.agentId === person?.agentId)
+      .at(-1);
+    $("evidence").textContent = person
+      ? [sex[person.gender], proof?.result].filter(Boolean).join(" · ")
+      : "";
+  }
+  function paint() {
+    const plan = preview ?? state.plan;
+    $("project-name").textContent = plan.name;
+    $("office-title").textContent =
+      scope + " · " + (preview ? "Vista previa" : plan.name);
+    apply(plan, state.snapshot);
+  }
+  function receive(next) {
+    if (!next)
+      return lock(
+        "Sin conexión o acceso. Comprueba tu sesión y vuelve a abrir el proyecto.",
+      );
+    const previous = state;
+    state = next;
+    if (!previous) {
+      $("studio").classList.remove("locked");
+      gate.close();
+      $("enter-office").disabled = false;
+      options.setProject(scope);
+      $("scope-note").textContent = local
+        ? "Ejemplo local · Cambios en memoria."
+        : next.canEdit
+          ? "Puedes editar la oficina."
+          : "Solo lectura · El manager edita los puestos.";
+      editor.hidden = !next.canEdit;
+      $("office-toggle").focus({ preventScroll: true });
+    }
+    if (JSON.stringify(previous?.plan) !== JSON.stringify(next.plan)) {
+      if (next.canEdit) {
+        reset();
+        if (previous && !saving)
+          feedback("La oficina ha cambiado. Revisa los datos actuales.");
+      }
+    }
+    if (JSON.stringify(previous?.tasks) !== JSON.stringify(next.tasks)) {
+      $("choose-task").replaceChildren(
+        ...next.tasks.map(
+          (t, i) => new Option(i + 1 + " · " + t.summary, t.correlationId),
+        ),
+      );
+    }
+    const task = next.tasks.find((t) => t.correlationId === next.run);
+    $("run-picker").hidden = !task;
+    $("run-empty").hidden = !!task;
+    $("choose-task").value = next.run ?? "";
+    $("run-state").textContent = task
+      ? taskNames[task.state] + " · " + task.summary
+      : "";
+    paint();
+  }
+  function lock(message = "") {
+    link?.close();
+    link = state = preview = draft = active = scope = undefined;
+    saving = false;
+    editor.disabled = false;
+    editor.hidden = true;
+    $("studio").classList.add("locked");
+    options.close();
+    clear();
+    forgetFile();
+    for (const id of [
+      "gate-code",
+      "name-office",
+      "agent-name",
+      "agent-gender",
+      "agent-look",
+      "theme-office",
+    ])
+      $(id).value = "";
+    for (const id of [
+      "pick-desk",
+      "choose-task",
+      "run-state",
+      "office-title",
+      "scope-note",
+      "evidence",
+      "editor-feedback",
+    ])
+      $(id).replaceChildren();
+    $("project-name").textContent = "The AI Office";
+    $("enter-office").disabled = false;
+    $("gate-feedback").textContent = message;
+    if (!gate.open) gate.showModal();
+    $("gate-project").focus();
+  }
+  async function enter() {
+    const id = $("gate-project").value.trim();
+    if (
+      !/^[a-z][a-z0-9-]{0,47}$/.test(id) ||
+      (local && !["portal", "web"].includes(id))
+    ) {
+      $("gate-feedback").textContent = local
+        ? "Elige portal o web."
+        : "Comprueba el identificador de proyecto.";
+      return;
+    }
+    $("enter-office").disabled = true;
+    $("gate-feedback").textContent = "Abriendo oficina…";
+    const code = $("gate-code").value;
+    $("gate-code").value = "";
+    try {
+      if (!local && location.protocol !== "https:") throw new Error();
+      if (!local && code) await login(code);
+      scope = id;
+      link = connectProject(id, receive, { example: local });
+    } catch {
+      lock("No se pudo iniciar la sesión. Revisa el código de acceso.");
+    }
+  }
+  function attempt(action) {
+    return () => {
+      if (!state?.canEdit || saving) return;
+      try {
+        action();
+      } catch (e) {
+        feedback(e.message, true);
+      }
+    };
+  }
+  function test() {
+    changeSet(state.plan, draft);
+    preview = structuredClone(draft);
+    paint();
+    inspect(Number(picker.value));
+    feedback("Vista previa sin guardar.");
+  }
+  function random(team) {
+    const selected = draft.agents.filter(
+      (a) => team || a.desk === Number(picker.value),
+    );
+    const taken = draft.agents
+      .filter((a) => !selected.includes(a))
+      .map((a) => a.name);
+    const chosen = drawNames(
+      names,
+      taken,
+      selected.length,
+      $("name-mode").value === "exclusive",
+    );
+    selected.forEach((a, i) => {
+      a.name = chosen[i];
+      if (!team) a.look = (a.look + 1 + Math.floor(Math.random() * 7)) % 8;
+    });
+    fill(Number(picker.value));
+    test();
+  }
+  for (const id of [
+    "agent-name",
+    "agent-look",
+    "agent-gender",
+    "theme-office",
+    "name-office",
+  ]) {
+    $(id).oninput = () => {
+      if (!draft) return;
+      const person = draft.agents.find((a) => a.desk === Number(picker.value));
+      person.name = $("agent-name")
+        .value.trim()
+        .normalize("NFC")
+        .replace(/\s+/gu, " ");
+      person.look = Number($("agent-look").value);
+      person.gender = $("agent-gender").value || null;
+      draft.theme = $("theme-office").value;
+      draft.name = $("name-office")
+        .value.trim()
+        .normalize("NFC")
+        .replace(/\s+/gu, " ");
+      feedback("Cambios pendientes.");
+    };
+  }
+  $("txt-file").onchange = async () => {
+    const ticket = ++upload;
+    const file = $("txt-file").files[0];
+    names = [];
+    $("txt-names").textContent = "";
+    if (!file) return;
+    try {
+      const list = await readNames(file);
+      if (upload !== ticket) return;
+      names = list;
+      $("txt-names").textContent =
+        list.length + " sin repetir · " + list.join(", ");
+    } catch (e) {
+      if (upload === ticket) $("txt-names").textContent = e.message;
+    }
+  };
+  $("randomize").onclick = attempt(() => random(false));
+  $("random-team").onclick = attempt(() => random(true));
+  $("preview-edit").onclick = attempt(test);
+  $("cancel-edit").onclick = attempt(() => {
+    reset();
+    paint();
+    feedback("Cambios descartados.");
+  });
+  $("save-edit").onclick = async () => {
+    if (!state?.canEdit || saving) return;
+    try {
+      changeSet(state.plan, draft);
+    } catch (e) {
+      feedback(e.message, true);
+      return;
+    }
+    const current = link;
+    saving = editor.disabled = true;
+    feedback("Guardando…");
+    try {
+      await current.save(draft);
+      if (link !== current) return;
+      saving = editor.disabled = false;
+      reset();
+      paint();
+      feedback("Cambios guardados.");
+      $("save-edit").focus({ preventScroll: true });
+    } catch {
+      if (link === current)
+        lock(
+          "No se pudo guardar. Vuelve a abrir la oficina para comprobar los cambios.",
+        );
+    }
+  };
+  $("edit-desk").onclick = () => {
+    fill(active);
+    options.show("project-panel");
+    picker.focus();
+  };
+  picker.onchange = () => {
+    fill(Number(picker.value));
+    inspect(Number(picker.value));
+  };
+  $("choose-task").onchange = () => link.select($("choose-task").value);
+  $("switch-project").onclick = () => lock();
+  $("leave-project").onclick = async () => {
+    const previous = link;
+    lock("Cerrando sesión…");
+    $("enter-office").disabled = true;
+    try {
+      await previous.logout();
+      lock("Sesión cerrada.");
+    } catch {
+      lock("No se pudo confirmar el cierre de sesión.");
+    }
+  };
+  $("gate-form").onsubmit = (e) => {
+    e.preventDefault();
+    enter();
+  };
+  gate.oncancel = (e) => e.preventDefault();
+  $("code-label").hidden = local;
+  $("leave-project").hidden = local;
+  if (local)
+    $("gate-intro").textContent =
+      "Ejemplo local · Elige portal o web para probar la oficina. Los cambios se conservan hasta parar el servidor.";
+  const id = new URLSearchParams(location.hash.slice(1)).get("project");
+  if (id) history.replaceState(null, "", location.pathname);
+  $("gate-project").value = id ?? (local ? "portal" : "");
+  lock();
+  if (id) enter();
+  window.addEventListener("offline", () =>
+    lock("Sin conexión. Vuelve a abrir la oficina al recuperar la red."),
+  );
+  window.addEventListener("pagehide", () => lock());
+  return { details };
+}

@@ -116,6 +116,13 @@ GEMINI.md
 !/src/view/link.mjs
 !/src/view/settings.mjs
 !/src/view/visit.mjs
+!/src/view/editor.mjs
+!/src/view/project.mjs
+!/src/view/project-ui.mjs
+!/src/view/project-model.mjs
+!/src/view/project.css
+!/src/view/studio-link.mjs
+!/examples/studio-assets.mjs
 !/examples/office-run.mjs
 
 !/tests/project-studio.test.mjs

@@ -100,13 +100,16 @@ function mergeOptions(
 async function office(request: ProjectRequest) {
   const { db, workspaceId, projectId, post, input, userId, route, role } =
     request;
-  if (post) {
-    if (role !== "manager" || route !== "office") throw new Error("DENIED");
+  if (post && (role !== "manager" || route !== "office"))
+    throw new Error("DENIED");
+  if (post || route === "office/access") {
+    if (role !== "manager") return { json: { canEdit: false } };
     const manager = await db.query(
       `
       SELECT 1 FROM office.projects WHERE workspace_id=$1 AND project_id=$2 AND manager_id=$3 FOR SHARE`,
       [workspaceId, projectId, userId],
     );
+    if (!post) return { json: { canEdit: !!manager.rowCount } };
     if (!manager.rowCount) throw new Error("DENIED");
   }
   const plan = await projectPlan(
@@ -271,7 +274,8 @@ async function advance(
 
 async function projectRoute(request: ProjectRequest) {
   const { route, post } = request;
-  if (route === "office" || route === "office.svg") return office(request);
+  if (route === "office" || route === "office.svg" || route === "office/access")
+    return office(request);
   if (route === "previews" && post) return { json: await prepare(request) };
   const match = /^tasks(?:\/([^/]+)(?:\/(object|correct|accept))?)?$/.exec(
     route,

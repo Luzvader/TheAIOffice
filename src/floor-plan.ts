@@ -17,6 +17,7 @@ export const officeOptions = z.strictObject({
         desk: z.int().min(1).max(5),
         name: label.max(18).optional(),
         look: z.int().min(0).max(7).optional(),
+        gender: z.enum(["woman", "man", "nonbinary"]).nullish(),
       }),
     )
     .max(5)
@@ -156,6 +157,7 @@ export function createOfficePlan(
           .slice(0, 24),
       name: item?.name ?? fallback,
       look: item?.look ?? defaultLook,
+      ...(item?.gender && { gender: item.gender }),
     };
   });
   const theme =

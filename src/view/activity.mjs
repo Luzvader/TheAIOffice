@@ -163,7 +163,7 @@ function destinations(people, seats, visiting, directors) {
 
 // Each route starts on the shared aisle. Retrace the points already walked
 // before taking another door, even if an event arrives midway through a leg.
-function actor(destination) {
+export function actor(destination) {
   let target = destination;
   let route = [],
     trail = [...target.path];

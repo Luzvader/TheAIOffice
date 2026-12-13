@@ -8,9 +8,9 @@
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <title>The AI Office</title>
-    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="studio.css" />
     <link rel="stylesheet" href="office.css" />
+    <link rel="stylesheet" href="project.css" />
     <script type="module" src="office.mjs"></script>
   </head>
   <body>
@@ -84,6 +84,35 @@
       </defs>
     </svg>
     <main id="studio" aria-label="Oficina 3D" hidden>
+      <dialog id="project-gate" aria-labelledby="gate-title">
+        <form id="gate-form" autocomplete="off">
+          <h2 id="gate-title">
+            <svg aria-hidden="true"><use href="#i-all" /></svg>The AI Office
+          </h2>
+          <p id="gate-intro">
+            Abre un proyecto con tu sesión actual o introduce un código de
+            acceso de un solo uso.
+          </p>
+          <label
+            >Proyecto<input
+              id="gate-project"
+              maxlength="48"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="none"
+              required
+          /></label>
+          <label id="code-label"
+            >Código de acceso<input
+              id="gate-code"
+              type="password"
+              maxlength="2048"
+              autocomplete="one-time-code"
+          /></label>
+          <p id="gate-feedback" role="status"></p>
+          <button id="enter-office" type="submit">Abrir oficina</button>
+        </form>
+      </dialog>
       <canvas
         id="view"
         aria-label="Maqueta interactiva de la oficina. Usa los botones de sala y equipo para recorrerla."
@@ -104,7 +133,7 @@
               d="m9 21 4 2v5l-4-2zm7 4 4 2v5l-4-2zm12 3 4-2v5l-4 2zm7-4 4-2v5l-4 2zm-6 18v-6l6-3v6z"
             />
           </svg>
-          The AI Office
+          <span id="project-name">The AI Office</span>
         </h1>
         <button class="live" id="live" aria-label="Actividad de la oficina">
           Simulación
@@ -163,6 +192,14 @@
           </button>
         </div>
         <div id="sections" role="group" aria-label="Ajustes de oficina">
+          <button
+            id="manage-project"
+            aria-controls="project-panel"
+            aria-pressed="false"
+            hidden
+          >
+            Proyecto
+          </button>
           <button aria-controls="design-panel" aria-pressed="true">
             Diseño
           </button>
@@ -172,6 +209,96 @@
           <button aria-controls="run-panel" aria-pressed="false">
             Actividad
           </button>
+        </div>
+        <div id="project-panel" hidden>
+          <div class="paired">
+            <button id="switch-project">Cambiar proyecto</button
+            ><button id="leave-project">Cerrar sesión</button>
+          </div>
+          <p role="status" id="scope-note"></p>
+          <label id="run-picker"
+            >Encargo compartido<select id="choose-task"></select
+          ></label>
+          <p id="run-empty">Sin encargos compartidos.</p>
+          <p id="run-state"></p>
+          <fieldset id="profile-editor" hidden>
+            <h2>Identidad de la oficina</h2>
+            <div class="paired">
+              <label
+                >Nombre de oficina<input
+                  id="name-office"
+                  maxlength="28"
+                  autocomplete="off"
+              /></label>
+              <label
+                >Tema<select id="theme-office">
+                  <option value="sea">Mar</option>
+                  <option value="grove">Bosque</option>
+                  <option value="sun">Sol</option>
+                  <option value="iris">Lila</option>
+                </select></label
+              >
+            </div>
+            <label>Puesto<select id="pick-desk"></select></label>
+            <div class="paired">
+              <label
+                >Nombre del agente<input
+                  id="agent-name"
+                  maxlength="18"
+                  autocomplete="off"
+              /></label>
+              <label
+                >Género opcional<select id="agent-gender">
+                  <option value="">Sin indicar</option>
+                  <option value="woman">Mujer</option>
+                  <option value="man">Hombre</option>
+                  <option value="nonbinary">No binario</option>
+                </select></label
+              >
+            </div>
+            <label
+              >Aspecto<select id="agent-look">
+                <option value="0">Coral · Pendientes</option>
+                <option value="1">Verde · Barba</option>
+                <option value="2">Miel · Horquillas</option>
+                <option value="3">Azul · Rizos y gafas</option>
+                <option value="4">Lila · Moño y gafas</option>
+                <option value="5">Marino · Auriculares</option>
+                <option value="6">Rosa · Moño alto</option>
+                <option value="7">Oliva · Gafas y auriculares</option>
+              </select></label
+            >
+            <div class="paired">
+              <button id="randomize">Puesto al azar</button
+              ><button id="random-team">Repartir nombres</button>
+            </div>
+            <details id="name-import">
+              <summary>Importar nombres desde TXT</summary>
+              <label
+                >Un nombre por línea<input
+                  type="file"
+                  id="txt-file"
+                  accept=".txt,text/plain"
+              /></label>
+              <p>
+                UTF-8 · 64 KiB · Hasta 500 nombres de 18 caracteres. El archivo
+                queda en esta pestaña. Solo se guardan los nombres asignados.
+              </p>
+              <p id="txt-names" role="status"></p>
+              <label
+                >Lista para el sorteo<select id="name-mode">
+                  <option value="combined">Combinar con los de ejemplo</option>
+                  <option value="exclusive">Solo los del TXT</option>
+                </select></label
+              >
+            </details>
+            <div class="paired">
+              <button id="preview-edit">Vista previa</button
+              ><button id="save-edit" class="primary">Guardar cambios</button>
+            </div>
+            <button id="cancel-edit">Descartar cambios</button>
+            <p id="editor-feedback" role="status"></p>
+          </fieldset>
         </div>
         <div id="design-panel">
           <h2>Mesas por equipo</h2>
@@ -289,6 +416,8 @@
           <strong id="who"></strong>
           <p id="activity"></p>
           <small id="task"></small>
+          <p id="evidence"></p>
+          <button id="edit-desk" hidden>Editar puesto</button>
         </div>
         <button id="unfollow" aria-label="Dejar de seguir">
           <svg><use href="#i-close" /></svg>
