@@ -62,12 +62,9 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   return result.data;
 }
 
-// Una adjudicación caducada nunca vuelve a estar pendiente, ni siquiera al reiniciar.
 const fields = `attempt_id AS "attemptId", user_id AS "userId",
     correlation_id AS "correlationId", task_id AS "taskId", version, tokens,
-    expires_at AS "expiresAt", used, evidence_id AS "evidenceId",
-    CASE WHEN state = 'running' AND expires_at <= clock_timestamp()
-      THEN 'uncertain' ELSE state END AS state`;
+    expires_at AS "expiresAt", used, evidence_id AS "evidenceId", state`;
 
 async function membership(
   db: PoolClient,
@@ -111,13 +108,28 @@ export function createQueue(pool: Pool, config: Config) {
   const identify = createIdentity(config);
   const { workspaceId, tokensFor } = config;
 
+  // El servidor puede revocar o sustituir la sesión durante una espera en PostgreSQL.
+  function inSession<T>(
+    sessionId: string,
+    work: (db: PoolClient, actor: ReturnType<typeof identify>) => Promise<T>,
+  ) {
+    return transaction(pool, async (db) => {
+      const actor = identify(sessionId);
+      const result = await work(db, actor);
+      // identify también verifica la instalación y la vigencia del usuario.
+      const current = identify(sessionId);
+      if (current.userId !== actor.userId || current.role !== actor.role)
+        throw new Error("DENIED");
+      return result;
+    });
+  }
+
   function inProject<T>(
     sessionId: string,
     projectId: string,
     work: (db: PoolClient, actor: Actor) => Promise<T>,
   ) {
-    return transaction(pool, async (db) => {
-      const actor = identify(sessionId);
+    return inSession(sessionId, async (db, actor) => {
       if (!accessId.safeParse(projectId).success) throw new Error("DENIED");
       const managerId = await membership(db, {
         workspaceId,
@@ -132,8 +144,8 @@ export function createQueue(pool: Pool, config: Config) {
   }
 
   function provision(sessionId: string, input: unknown) {
-    return transaction(pool, async (db) => {
-      if (identify(sessionId).role !== "admin") throw new Error("DENIED");
+    return inSession(sessionId, async (db, actor) => {
+      if (actor.role !== "admin") throw new Error("DENIED");
       const limits = parse(quotas, input);
       const scope = {
         workspaceId,
@@ -171,8 +183,40 @@ export function createQueue(pool: Pool, config: Config) {
     });
   }
 
+  // Registrar la caducidad impide que un reloj atrasado reactive una adjudicación.
+  // Al reclamar trabajo solo se examinan las filas libres del propio ejecutor.
+  async function expire(
+    db: PoolClient,
+    projectId: string,
+    actor: Actor,
+    target: { attemptId: string } | "claim" | "list",
+  ) {
+    const { rowCount } = await db.query(
+      `
+      WITH expired AS (
+        SELECT attempt_id FROM office.queue_attempts
+        WHERE workspace_id=$1 AND project_id=$2 AND (user_id=$3 OR $4)
+          AND ($5::text IS NULL OR attempt_id=$5)
+          AND state='running' AND expires_at <= clock_timestamp()
+        ORDER BY attempt_id FOR UPDATE ${target === "claim" ? "SKIP LOCKED" : ""}
+      )
+      UPDATE office.queue_attempts SET state='uncertain'
+      WHERE workspace_id=$1 AND project_id=$2 AND attempt_id IN (SELECT attempt_id FROM expired)`,
+      [
+        workspaceId,
+        projectId,
+        actor.userId,
+        actor.manager && target !== "claim",
+        typeof target === "string" ? null : target.attemptId,
+      ],
+    );
+    return rowCount;
+  }
+
   function list(sessionId: string, projectId: string) {
-    return inProject(sessionId, projectId, async (db, { userId, manager }) => {
+    return inProject(sessionId, projectId, async (db, actor) => {
+      await expire(db, projectId, actor, "list");
+      const { userId, manager } = actor;
       const { rows } = await db.query<Attempt>(
         `
         SELECT ${fields} FROM office.queue_attempts
@@ -185,7 +229,8 @@ export function createQueue(pool: Pool, config: Config) {
   }
 
   function enqueue(sessionId: string, projectId: string, input: unknown) {
-    return inProject(sessionId, projectId, async (db, { userId }) => {
+    return inProject(sessionId, projectId, async (db, actor) => {
+      const { userId } = actor;
       const request = parse(job, input);
       const { correlationId, taskId, version, attemptId } = request;
       const task = [workspaceId, projectId, correlationId, taskId, version];
@@ -202,7 +247,7 @@ export function createQueue(pool: Pool, config: Config) {
       const previous = await db.query<Attempt>(
         `
         SELECT ${fields} FROM office.queue_attempts
-        WHERE workspace_id=$1 AND project_id=$2 AND attempt_id=$3`,
+        WHERE workspace_id=$1 AND project_id=$2 AND attempt_id=$3 FOR UPDATE`,
         [workspaceId, projectId, attemptId],
       );
       const prior = previous.rows[0];
@@ -214,6 +259,11 @@ export function createQueue(pool: Pool, config: Config) {
           prior.version !== version
         )
           throw new Error("IDEMPOTENCY_CONFLICT");
+        if (
+          prior.state === "running" &&
+          (await expire(db, projectId, actor, prior))
+        )
+          prior.state = "uncertain";
         return prior;
       }
       if (!current.rows[0]) throw new Error("INVALID_TASK");
@@ -237,7 +287,9 @@ export function createQueue(pool: Pool, config: Config) {
   }
 
   function claim(sessionId: string, projectId: string) {
-    return inProject(sessionId, projectId, async (db, { userId }) => {
+    return inProject(sessionId, projectId, async (db, actor) => {
+      await expire(db, projectId, actor, "claim");
+      const { userId } = actor;
       const { rows } = await db.query<Job & { tokens: number }>(
         `
         SELECT q.attempt_id AS "attemptId", q.correlation_id AS "correlationId",
@@ -266,24 +318,21 @@ export function createQueue(pool: Pool, config: Config) {
     });
   }
 
-  function finish(
+  async function finish(
     sessionId: string,
     projectId: string,
     kind: string,
     input: unknown,
   ) {
-    return inProject(sessionId, projectId, async (db, actor) => {
+    const failure = await inProject(sessionId, projectId, async (db, actor) => {
       const op = parse(operation, { kind, input });
       const key = [workspaceId, projectId, op.input.attemptId];
       const { rows } = await db.query<
         Attempt & { leaseId: string | null; resolution: string | null }
       >(
         `
-        WITH locked AS MATERIALIZED (
-          SELECT * FROM office.queue_attempts
-          WHERE workspace_id=$1 AND project_id=$2 AND attempt_id=$3 FOR UPDATE
-        )
-        SELECT ${fields}, lease_id AS "leaseId",resolution FROM locked`,
+        SELECT ${fields}, lease_id AS "leaseId",resolution FROM office.queue_attempts
+        WHERE workspace_id=$1 AND project_id=$2 AND attempt_id=$3 FOR UPDATE`,
         key,
       );
       const attempt = rows[0];
@@ -297,7 +346,6 @@ export function createQueue(pool: Pool, config: Config) {
       } else if (!actor.manager) throw new Error("DENIED");
 
       if (op.kind === "lost") {
-        // La caducidad proyecta incertidumbre. Una pérdida confirmada debe persistirla.
         if (attempt.state !== "running" && attempt.state !== "uncertain")
           throw new Error("INVALID_STATE");
         await db.query(
@@ -308,9 +356,16 @@ export function createQueue(pool: Pool, config: Config) {
         return;
       }
 
+      // Comprobar el plazo tras tomar el bloqueo. Si venció, confirmar únicamente
+      // su paso a incierto aunque se deba rechazar el cobro solicitado.
+      if (
+        attempt.state === "running" &&
+        (await expire(db, projectId, actor, attempt))
+      )
+        attempt.state = "uncertain";
       const { used, evidenceId } =
         op.kind === "cancel" ? { used: 0, evidenceId: null } : op.input;
-      if (used > attempt.tokens) throw new Error("INVALID_USAGE");
+      if (used > attempt.tokens) return new Error("INVALID_USAGE");
       if (attempt.resolution) {
         if (
           attempt.resolution !== op.kind ||
@@ -326,7 +381,7 @@ export function createQueue(pool: Pool, config: Config) {
         cancel: ["pending", "revoked"],
       };
       if (!allowed[op.kind].includes(attempt.state))
-        throw new Error("INVALID_STATE");
+        return new Error("INVALID_STATE");
 
       await adjust(
         db,
@@ -348,6 +403,7 @@ export function createQueue(pool: Pool, config: Config) {
         ],
       );
     });
+    if (failure) throw failure;
   }
 
   return {
