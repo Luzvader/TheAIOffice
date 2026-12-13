@@ -342,7 +342,37 @@ article,
 .team-heading {
   margin: 1.1rem 0 0.65rem;
 }
+#occupancy {
+  margin-left: 0.4rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 20px;
+  background: #e2ebe4;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+#team-settings {
+  margin-top: 0.9rem;
+  border-radius: 12px;
+  background: #f2f6f1;
+  border: 1px solid var(--line);
+}
+#team-settings summary {
+  min-height: 44px;
+  padding: 0.75rem;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--green);
+  cursor: pointer;
+}
+#staffing {
+  padding: 0.15rem 0.75rem 1rem;
+}
 #agents {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 5px;
+  margin: -5px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
@@ -352,7 +382,7 @@ article,
   text-align: left;
   align-items: center;
   gap: 0.08rem 0.5rem;
-  grid-template-columns: 1.8rem 1fr;
+  grid-template-columns: 1.8rem minmax(0, 1fr);
   border-color: var(--line);
   padding: 0.6rem;
   line-height: 1.25;
@@ -412,6 +442,10 @@ article,
   max-height: calc(clamp(430px, 55vh, 710px) + 205px);
   overflow: auto;
   scrollbar-gutter: stable;
+}
+#results {
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 #tasks #heading {
   font-size: 2rem;
@@ -696,6 +730,9 @@ dialog .buttons {
   .floor small {
     font-size: 0.71rem;
   }
+  #agents {
+    max-height: min(32rem, 60vh);
+  }
   .agent {
     padding: 0.52rem;
   }
@@ -739,7 +776,7 @@ dialog .buttons {
     min-height: 44px;
   }
   .agent {
-    grid-template-columns: 1.5rem 1fr;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
     font-size: 0.79rem;
     gap: 0.05rem 0.42rem;
   }

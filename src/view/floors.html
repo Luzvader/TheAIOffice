@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Plantas · TheAIOffice</title>
     <link rel="stylesheet" href="/floors.css" />
+    <link rel="stylesheet" href="/staffing.css" />
     <script type="module" src="/building.mjs"></script>
   </head>
   <body>
@@ -66,7 +67,7 @@
               </div>
             </div>
             <div class="team-heading">
-              <h2>Agentes</h2>
+              <h2>Agentes <span id="occupancy"></span></h2>
               <span>Elige un agente para ver sus tareas</span>
             </div>
             <div
@@ -82,6 +83,10 @@
             </div>
             <h2 tabindex="-1" id="heading"></h2>
             <p id="boss"></p>
+            <details id="team-settings" hidden>
+              <summary>Gestionar equipo y capacidad</summary>
+              <div id="staffing"></div>
+            </details>
             <div class="toolbar">
               <button id="assign">Asignar objetivo</button>
               <button id="new" class="primary">+ Nueva tarea</button>
