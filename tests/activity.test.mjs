@@ -777,6 +777,34 @@ test("RRHH conserva puesto y título al recuperar el flujo, incluso sin silla li
   stop();
 });
 
+test("volver al recorrido desde Portal también reinicia cuando la URL ya lleva #tour", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get, adapters } = studioDOM(t);
+  location.hash = "#tour";
+  location.hostname = "127.0.0.1";
+  location.reload = t.mock.fn();
+  get("view").getContext = () => ({});
+  adapters.stage = () => ({
+    configure() {},
+    location() {},
+    draw() {},
+    invalidate() {},
+  });
+  const project = {
+    online: () => true,
+    snapshot: () =>
+      snapshot("planned", "running", "planned", "planned", "draft"),
+  };
+  await studio(project, {}, adapters);
+  assert.equal(get("tour").hidden, true);
+  get("to-project").click();
+  get("back").click();
+  assert.equal(get("tour").hidden, false);
+  assert.equal(get("next-scene").hidden, true);
+  get("tour").click();
+  assert.equal(location.reload.mock.callCount(), 1);
+});
+
 test("una sola mezcla sigue las poses dibujadas y exige una planta confirmada", async (t) => {
   const { studio } = await import("../src/view/studio.mjs");
   const { get, stream, tick } = studioDOM(t);
