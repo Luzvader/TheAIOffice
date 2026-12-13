@@ -103,7 +103,7 @@ async function setup(t, pool = cluster.database(t), workspaceId = "studio") {
 }
 
 test("dos usuarios conservan sus referencias y valores cifrados al reiniciar y restaurar", async (t) => {
-  const { pool, vault, ana, leo, code, keys, reopen, migrateVault } =
+  const { pool, vault, ana, leo, code, keys, reopen, proof, migrateVault } =
     await setup(t);
   const value = sample();
   const a = await vault.seal(ana, value);
@@ -124,13 +124,25 @@ test("dos usuarios conservan sus referencias y valores cifrados al reiniciar y r
     ["-h", host, "-p", String(port), "-U", user, "-w", database],
     { encoding: "utf8" },
   );
-  for (const secret of [value, ana, keys.get(1).export().toString("hex")])
+  for (const secret of [
+    value,
+    Buffer.from(value).toString("hex"),
+    ana,
+    keys.get(1).export().toString("hex"),
+  ])
     assert.equal(dump.includes(secret), false);
+  const pending = await proof(leo, "list");
   const copy = cluster.database(t, pool);
   await migrateVault(copy);
+  await copy.query(
+    "UPDATE office.web_sessions SET revoked=true WHERE workspace_id='studio'; DELETE FROM office.vault_challenges WHERE workspace_id='studio'",
+  );
+  await assert.rejects(reopen(copy).list(leo, pending), denied);
+  const fresh = await setup(t, copy);
+  await assert.rejects(reopen(copy).list(fresh.leo, pending), denied);
   for (const [user, token, entry] of [
-    ["ana", ana, a],
-    ["leo", leo, b],
+    ["ana", fresh.ana, a],
+    ["leo", fresh.leo, b],
   ]) {
     assert.deepEqual(await reopen(copy).list(token), [entry]);
     assert.ok(
@@ -143,8 +155,11 @@ test("dos usuarios conservan sus referencias y valores cifrados al reiniciar y r
     generateKeySync("aes", { length: 128 }),
   ]) {
     const unavailable = reopen(copy, { keyFor: () => key });
-    await assert.rejects(unavailable.reveal(ana, a.id, code("ana")), denied);
-    await assert.rejects(unavailable.seal(ana, value), denied);
+    await assert.rejects(
+      unavailable.reveal(fresh.ana, a.id, code("ana")),
+      denied,
+    );
+    await assert.rejects(unavailable.seal(fresh.ana, value), denied);
   }
 });
 
@@ -401,4 +416,102 @@ test("caducidad y revocación durante la reautenticación impiden leer y dejan e
   );
   assert.equal(rows.length, 5);
   assert.equal(JSON.stringify(rows).includes(secret), false);
+});
+
+test("la pérdida de permiso durante la reautenticación o una espera de SQL impide publicar valores", async (t) => {
+  const { pool, vault, ana, eva, code, permissions, reopen } = await setup(t);
+  const a = await vault.seal(ana, sample());
+  const waiting = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  const delayed = reopen(pool, {
+    async reauthenticate() {
+      waiting.resolve();
+      return response.promise;
+    },
+  });
+  const read = delayed.reveal(eva, a.id, code("eva"));
+  await waiting.promise;
+  permissions.get("eva").permissions = [];
+  response.resolve({
+    workspaceId: "studio",
+    userId: "eva",
+    mfa: false,
+    authenticatedAt: Date.now(),
+  });
+  await assert.rejects(read, denied);
+
+  permissions.get("eva").permissions = ["api:read-all"];
+  const lock = await pool.connect();
+  let pending;
+  try {
+    await lock.query("BEGIN");
+    await lock.query(
+      "LOCK TABLE office.vault_entries IN ACCESS EXCLUSIVE MODE",
+    );
+    pending = assert.rejects(vault.reveal(eva, a.id, code("eva")), denied);
+    const deadline = Date.now() + 5000;
+    while (true) {
+      const blocked =
+        await pool.query(`SELECT 1 FROM pg_locks WHERE relation='office.vault_entries'::regclass
+        AND database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND NOT granted`);
+      if (blocked.rowCount) break;
+      assert.ok(Date.now() < deadline, "la lectura no llegó al bloqueo");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    permissions.get("eva").permissions = [];
+  } finally {
+    await lock.query("ROLLBACK");
+    lock.release();
+  }
+  await pending;
+  const { rows } = await pool.query(
+    "SELECT allowed FROM office.vault_audit WHERE action='reveal'",
+  );
+  assert.deepEqual(rows, [{ allowed: false }, { allowed: false }]);
+});
+
+test("un fallo de SQL deja una denegación sin reutilizar la prueba y sin auditoría no se escribe ni se revela", async (t) => {
+  const { pool, vault, ana, leo, proof, code } = await setup(t);
+  const a = await vault.seal(ana, sample());
+  const signed = await proof(leo, "reveal", a.id);
+  await pool.query(
+    "ALTER TABLE office.vault_entries RENAME TO unavailable_entries",
+  );
+  await assert.rejects(vault.reveal(leo, a.id, code("leo"), signed), denied);
+  await pool.query(
+    "ALTER TABLE office.unavailable_entries RENAME TO vault_entries",
+  );
+  const { rows } = await pool.query(
+    "SELECT actor_id,entry_id,authority,allowed FROM office.vault_audit WHERE action='reveal'",
+  );
+  assert.deepEqual(rows, [
+    { actor_id: "leo", entry_id: a.id, authority: "recovery", allowed: false },
+  ]);
+  await assert.rejects(vault.reveal(leo, a.id, code("leo"), signed), denied);
+  await pool.query(
+    "ALTER TABLE office.vault_audit RENAME TO unavailable_audit",
+  );
+  await assert.rejects(vault.seal(ana, sample()), denied);
+  await assert.rejects(vault.reveal(ana, a.id, code("ana")), denied);
+  assert.equal(
+    (await pool.query("SELECT id FROM office.vault_entries")).rowCount,
+    1,
+  );
+});
+
+test("la auditoría conserva el actor de sesiones revocadas o caducadas sin volver a autorizarlas", async (t) => {
+  const { pool, vault, ana, leo } = await setup(t);
+  await revokeSessions(pool, "studio", "ana");
+  await pool.query(
+    "UPDATE office.web_sessions SET expires_at=clock_timestamp() WHERE user_id='leo'",
+  );
+  for (const token of [ana, leo, randomBytes(32).toString("base64url")])
+    await assert.rejects(vault.list(token), denied);
+  const { rows } = await pool.query(
+    "SELECT actor_id FROM office.vault_audit WHERE NOT allowed ORDER BY position",
+  );
+  assert.deepEqual(
+    rows.map((row) => row.actor_id),
+    ["ana", "leo", null],
+  );
 });
