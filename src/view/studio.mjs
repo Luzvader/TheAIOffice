@@ -177,8 +177,7 @@ export async function studio(project, labels, adapters = {}) {
           sit: 1,
         }
       );
-    if (tasks() && !(trip && person.id === 1 && !person.desk))
-      return main.pose(person.id);
+    if (tasks()) return main.pose(person.id);
     if (person.id >= 10) {
       const { x, z, angle, roomId } = seatFor(site, person);
       return { x, z, angle, place: roomId, action: "stand", sit: 1 };
@@ -191,7 +190,7 @@ export async function studio(project, labels, adapters = {}) {
     return guided(person, trip ? 53.4 : t);
   }
   function cards() {
-    if (visitor?.card)
+    if (visitor?.card && staff.some((p) => p.id === 1))
       return [
         {
           to: 9,
@@ -273,7 +272,7 @@ export async function studio(project, labels, adapters = {}) {
     }
     options.displayFloor(floor, !tasks() && !trip);
     const style = options.style(floor);
-    guided = (adapters.day ?? day)(style, site);
+    if (!tasks()) guided = (adapters.day ?? day)(style, site);
     if (rebuild || ground !== mainSite) {
       mainSite = ground;
       actors = floorPlan ? roster : eventActors(roster, ground);
@@ -287,9 +286,6 @@ export async function studio(project, labels, adapters = {}) {
       ? [lead, ...(tasks() ? [] : demo.slice(1))]
       : [...(tasks() ? actors : demo), ...(trip ? [lead] : [])];
     if (!tasks()) staff.push(...extraStaff(8, options.staffing(floor)));
-    // A project may delegate before the selected run has published a CEO desk.
-    if (!floor && trip && !staff.some((p) => p.id === 1))
-      staff.unshift({ ...demo[0], name: "CEO", title: "Dirección principal" });
     view.configure({
       site,
       staff,

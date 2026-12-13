@@ -176,18 +176,19 @@ export function projectStaff(plan, snapshot) {
   });
 }
 
-// Cada recorrido arranca en el pasillo que comunica las bandas. Al cambiar de
-// destino, actor() desanda la ruta hasta el último tramo compartido.
-function approach(site, room) {
-  return [
-    [site.lane, room.aisle],
+// Al cambiar de destino, actor() desanda la ruta hasta el tramo compartido.
+// Solo hay que llegar al pasillo lateral si se cambia de banda.
+function approach(lane, room) {
+  const path = [
     [room.x, room.aisle],
     [room.x, room.door],
   ];
+  if (lane !== undefined) path.unshift([lane, room.aisle]);
+  return path;
 }
 
-function workplace(site, room, seat) {
-  const path = approach(site, room);
+function workplace(lane, room, seat) {
+  const path = approach(lane, room);
   const { x, z, angle } = seat;
   if (room.kind === "ceo") {
     const side = x - 2.35;
@@ -204,8 +205,8 @@ function workplace(site, room, seat) {
   return { place: room.id, path, angle, sit: 1 };
 }
 
-function meeting(site, room, index) {
-  const path = approach(site, room);
+function meeting(lane, room, index) {
+  const path = approach(lane, room);
   const { x, z } = room;
   const side = index % 2 ? -1 : 1;
   path.push([x, z + 1.88]);
@@ -234,11 +235,14 @@ export function projectActivity(site) {
   function update(staff, instant = false) {
     for (const p of staff) {
       const seat = seatFor(site, p);
+      const office = rooms.get(seat.roomId);
+      const conference = meetings.get(Math.ceil(p.desk / 6));
+      const lane = office.aisle === conference.aisle ? undefined : site.lane;
       const dest =
         p.state === "planned"
-          ? meeting(site, meetings.get(Math.ceil(p.desk / 6)), (p.desk - 1) % 6)
+          ? meeting(lane, conference, (p.desk - 1) % 6)
           : {
-              ...workplace(site, rooms.get(seat.roomId), seat),
+              ...workplace(lane, office, seat),
               action:
                 p.state === "running"
                   ? "type"
