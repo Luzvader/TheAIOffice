@@ -335,7 +335,19 @@ async function projectFloors(
       requireAccess(manager && !level.expired);
       // El bloqueo del proyecto precede a la lectura de la plantilla. Cada
       // alta debe conservar todas las plazas de la última escritura confirmada.
-      const next = capacity(baseStaff, action, level);
+      let next;
+      try {
+        next = capacity(baseStaff, action, level);
+      } catch (error) {
+        if (
+          !(error instanceof RangeError && error.message === "INVALID_STAFFING")
+        )
+          throw error;
+        // Solo dos plantillas válidas por separado pueden discrepar en el prefijo.
+        capacity(baseStaff, level);
+        capacity(baseStaff, action);
+        return "CONFLICT" as const;
+      }
       const updated = await db.query(
         `UPDATE office.floors SET agent_limit=$4, agent_teams=$5
          WHERE ${project} AND floor=$3 AND (expires_at IS NULL OR expires_at>clock_timestamp())`,
@@ -477,10 +489,7 @@ async function projectFloors(
     await change({ ...cmd, action: "delegate", floor: destination });
     return { changed: true, floor: destination };
   }
-  if (cmd) {
-    await change(cmd);
-    return { changed: true };
-  }
+  if (cmd) return (await change(cmd)) ?? { changed: true };
 
   const { rows: items } = await db.query<Item>(
     `SELECT i.id,i.floor,i.title,i.author,i.objective,i.kind,i.worker,i.reviewer,i.note,i.state,i.version,
@@ -553,16 +562,19 @@ export function createFloorSessions(
   ...args: Parameters<typeof createSessions>
 ) {
   const sessions = createSessions(...args);
-  function floors(token: string, project: string, input?: unknown) {
-    return sessions.authorized(
+  async function floors(token: string, project: string, input?: unknown) {
+    const result = await sessions.authorized(
       token,
       accessId.parse(project),
       async (db, scope, role, verifyRole) => {
-        const result = await projectFloors(db, scope, role, input);
+        const board = await projectFloors(db, scope, role, input);
         await verifyRole();
-        return result;
+        return board;
       },
     );
+    // No revelar un conflicto de plantilla si el rol o la sesión han caducado.
+    if (result === "CONFLICT") throw new Error("CONFLICT");
+    return result;
   }
   return { ...sessions, floors };
 }
