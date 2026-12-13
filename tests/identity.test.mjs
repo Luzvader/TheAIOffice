@@ -511,3 +511,121 @@ test("el plazo del rol deniega el inicio aunque el proveedor no responda", async
     0,
   );
 });
+test("HTTPS filters floors, rejects forged commands and shares only the approved task", async (t) => {
+  const { pool, serve, repo } = await setup(t);
+  const { migrateFloors } = await import("../src/floors.ts");
+  await migrateFloors(pool);
+  const { login, call } = await serve();
+  const a = await login(alice),
+    b = await login(bob);
+  const path = "/projects/portal/floors";
+  const send = (status, who, data) => call(status, path, who, data);
+  const everyone = await send(200, b);
+  assert.equal(everyone.headers["x-office-csrf"], b.csrf);
+  const updated = await login(alice);
+  const page = await send(200, updated);
+  assert.equal(page.headers["x-office-csrf"], updated.csrf);
+  assert.notEqual(
+    page.headers["x-office-csrf"],
+    everyone.headers["x-office-csrf"],
+  );
+  assert.equal(
+    (
+      await send(
+        403,
+        { ...updated, csrf: b.csrf },
+        { action: "open", name: "Stale" },
+      )
+    ).headers["x-office-csrf"],
+    undefined,
+  );
+  assert.deepEqual(
+    everyone.body.floors.map((f) => f.number),
+    [0],
+  );
+  const cmd = { action: "open", name: "UX" };
+  await send(403, { ...a, csrf: b.csrf }, cmd);
+  await send(403, b, cmd);
+  await send(403, a, { ...cmd, role: "manager" });
+  await send(200, a, cmd);
+  await send(200, a, {
+    action: "delegate",
+    floor: 1,
+    title: "Small screens",
+    id: randomUUID(),
+  });
+  assert.deepEqual((await send(200, b)).body, everyone.body);
+  await send(200, a, {
+    action: "grant",
+    member: "bob",
+    floor: 1,
+    rights: ["work"],
+  });
+  const [item] = (await send(200, b)).body.floors[1].items;
+  assert.equal(item.title, "Small screens");
+  const start = { action: "start", floor: 1, id: item.id, version: 1 };
+  await send(200, b, start);
+  await send(409, b, start);
+  assert.equal((await send(200, a)).body.floors[1].items[0].worker, "bob");
+  await repo.removeMember("alice", "portal", "bob");
+  await send(403, b);
+});
+
+for (const method of ["GET", "POST"]) {
+  test(`HTTPS floors ${method} refuses a member revoked while waiting on the project`, async (t) => {
+    const { pool, serve, roles } = await setup(t);
+    const { migrateFloors } = await import("../src/floors.ts");
+    await migrateFloors(pool);
+    const { login, call } = await serve();
+    const manager = await login(alice);
+    const member = await login(bob);
+    const path = "/projects/portal/floors";
+    await call(200, path, manager, {
+      action: "open",
+      name: "Design",
+      member: "bob",
+    });
+    const before = await call(200, path, member);
+    assert.ok(before.body.floors[1].rights.includes("create"));
+    const id = randomUUID();
+    const command =
+      method === "POST"
+        ? { action: "create", floor: 1, title: "Blocked", id }
+        : undefined;
+    const blocker = await pool.connect();
+    let pending;
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(
+        "SELECT 1 FROM office.projects WHERE workspace_id=$1 AND project_id=$2 FOR UPDATE",
+        [workspaceId, "portal"],
+      );
+      pending = Promise.allSettled([call(403, path, member, command)]);
+      // Wait until the first role lookup has completed and this request is blocked.
+      const deadline = Date.now() + 4000;
+      for (;;) {
+        const lock =
+          await blocker.query(`SELECT 1 FROM pg_locks WHERE NOT granted
+       AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`);
+        if (lock.rowCount) break;
+        assert.ok(
+          Date.now() < deadline,
+          "expected the project lock to block the request",
+        );
+        await wait(10);
+      }
+      roles.delete("bob");
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+    const [result] = await pending;
+    const stored = await pool.query(
+      "SELECT 1 FROM office.floor_items WHERE id=$1",
+      [id],
+    );
+    assert.equal(stored.rowCount, 0);
+    if (result.status === "rejected") throw result.reason;
+    assert.equal(result.value.headers["x-office-csrf"], undefined);
+  });
+}

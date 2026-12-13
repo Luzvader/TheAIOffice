@@ -104,31 +104,50 @@ export function watchFloors(
   schedule = setTimeout,
 ) {
   const projectBoard = delegations(project);
-  const controller = new AbortController();
-  let timer, session;
+  const page = globalThis.document;
+  let timer, session, pending;
+  function cancel() {
+    clearTimeout(timer);
+    pending?.abort();
+  }
+  function stop() {
+    cancel();
+    page?.removeEventListener("visibilitychange", visibility);
+  }
+  function visibility() {
+    cancel();
+    if (page?.hidden) publish({ suspended: true });
+    else read();
+  }
   async function read() {
+    const controller = new AbortController();
+    pending = controller;
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(8000),
+    ]);
     try {
       const response = await request("/projects/" + project + "/floors", {
         cache: "no-store",
         redirect: "error",
-        signal: controller.signal,
+        signal,
       });
       if (!response.ok) throw new Error("DENIED");
       const csrf = response.headers.get("X-Office-CSRF");
       if (!csrf || (session !== undefined && session !== csrf))
         throw new Error("DENIED");
+      const board = await response.json();
+      signal.throwIfAborted();
       session = csrf;
-      const state = projectBoard(await response.json());
-      if (controller.signal.aborted) return;
-      publish(state);
-      timer = schedule(read, 1000);
+      publish(projectBoard(board));
+      if (!controller.signal.aborted) timer = schedule(read, 1000);
     } catch {
-      if (!controller.signal.aborted) publish(null);
+      if (controller.signal.aborted) return;
+      stop();
+      publish(null);
     }
   }
-  read();
-  return () => {
-    clearTimeout(timer);
-    controller.abort();
-  };
+  page?.addEventListener("visibilitychange", visibility);
+  visibility();
+  return stop;
 }

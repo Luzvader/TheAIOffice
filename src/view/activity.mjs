@@ -4,6 +4,7 @@ import { bossRoute } from "./visit.mjs";
 
 const titles = {
   ceo: "CEO",
+  hr: "RRHH",
   leader: "Team Leader",
   specialist: "Especialista",
   auditor: "Auditoría",

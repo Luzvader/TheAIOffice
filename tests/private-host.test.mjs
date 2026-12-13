@@ -210,7 +210,22 @@ test("arranque repetible, alta de un uso, roles vigentes y dos proyectos indepen
   const expired = code(env, "leo");
   await pool.query("UPDATE office.host_codes SET expires_at=now()");
   const { call, login, stop } = await serve(t, env);
-  assert.match(await call("/"), /código/i);
+  const welcome = await call("/");
+  assert.match(welcome, /código/i);
+  assert.match(welcome, /href="\/studio"/);
+  assert.match(await call("/studio"), /id="sound-toggle"/);
+  for (const asset of [
+    "/office.mjs",
+    "/project-model.mjs",
+    "/project-ui.mjs",
+    "/audio-panel.mjs",
+    "/audio.css",
+    "/node_modules/three/build/three.module.js",
+  ]) {
+    assert.ok((await call(asset)).length, asset);
+  }
+  for (const path of ["/index.html", "/floors.html", "/local/events"])
+    await call(path, {}, undefined, 403);
   await call("/", {}, undefined, 200, {}, "HEAD");
   for (const route of ["/", "/health"]) {
     await call(route, {}, undefined, 403, { host: "127.0.0.1:0" });
@@ -238,6 +253,8 @@ test("arranque repetible, alta de un uso, roles vigentes y dos proyectos indepen
   const member = await login("leo");
   assert.notEqual(manager.csrf, member.csrf);
   const route = "/projects/portal/office";
+  assert.deepEqual(await call(route + "/access", manager), { canEdit: true });
+  assert.deepEqual(await call(route + "/access", member), { canEdit: false });
   const portal = await call(route, manager, { name: "Estudio" });
   assert.deepEqual(await call(route, member), portal);
   assert.match(await call(route + ".svg", member), /<svg/);
@@ -246,6 +263,7 @@ test("arranque repetible, alta de un uso, roles vigentes y dos proyectos indepen
   await pool.query(
     "UPDATE office.host_profiles SET role='member' WHERE user_id='ines'",
   );
+  assert.deepEqual(await call(route + "/access", manager), { canEdit: false });
   await call(route, manager, { name: "Cambio" }, 403);
   await pool.query(
     "UPDATE office.members SET active=false WHERE user_id='leo' AND project_id='portal'",
@@ -273,6 +291,28 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   const ines = await host.login("ines");
   const leo = await host.login("leo");
   const project = "/projects/portal";
+  const floors = project + "/floors";
+  const saved = await host.call(project + "/office", ines, {
+    name: "Prisma",
+    theme: "grove",
+    agents: [{ desk: 3, name: "Mar", look: 2, gender: "woman" }],
+  });
+  assert.equal(saved.agents[2].gender, "woman");
+  const task = {
+    action: "delegate",
+    floor: 1,
+    title: "Teclado",
+    id: randomUUID(),
+  };
+  await host.call(floors, ines, {
+    action: "open",
+    name: "Diseño",
+    member: "leo",
+  });
+  await host.call(floors, ines, task);
+  const initial = await host.call(floors, leo);
+  assert.equal(initial.floors[1].items[0].id, task.id);
+  assert.equal((await host.call("/projects/web/floors", leo)).floors.length, 1);
   const text = randomUUID();
   const { threadId } = await host.call(
     project + "/threads",
@@ -294,6 +334,7 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   const accepted = await host.call(route + "/accept", leo, { version: 3 });
   await host.stop();
   const restart = await serve(t, env);
+  assert.deepEqual(await restart.call(floors, leo), initial);
   assert.deepEqual(
     await restart.call(project + "/tasks", ines, approved),
     accepted,
@@ -348,7 +389,28 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   const restored = await serve(t, restore);
   await restored.call("/session", ines, undefined, 403);
   await restored.call("/login", {}, { code: pending }, 403);
+  await restored.call(floors, leo, undefined, 403);
   const fresh = await restored.login("ines");
+  const reader = await restored.login("leo");
+  assert.deepEqual(await restored.call(project + "/office", reader), saved);
+  assert.deepEqual(await restored.call(project + "/office/access", fresh), {
+    canEdit: true,
+  });
+  assert.deepEqual(await restored.call(project + "/office/access", reader), {
+    canEdit: false,
+  });
+  assert.deepEqual(await restored.call(floors, reader), initial);
+  await restored.call(floors, reader, { action: "open", name: "Otro" }, 403);
+  await restored.call(floors, reader, {
+    action: "start",
+    floor: 1,
+    id: task.id,
+    version: 1,
+  });
+  assert.equal(
+    (await restored.call(floors, fresh)).floors[1].items[0].worker,
+    "leo",
+  );
   assert.deepEqual(await restored.call(route, fresh), accepted);
   await restored.call(project + "/threads/" + threadId, fresh, undefined, 403);
   assert.equal(

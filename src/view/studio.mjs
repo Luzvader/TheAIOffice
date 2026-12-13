@@ -11,6 +11,7 @@ import { activity, cast } from "./activity.mjs";
 import { runPath, subscribe, watchFloors } from "./link.mjs";
 import { settings, floorName } from "./settings.mjs";
 import { visit, subCEO } from "./visit.mjs";
+import { mountAudio } from "./audio-panel.mjs";
 
 const actions = {
   walk: "En camino",
@@ -40,7 +41,7 @@ function caption(tag, text) {
   return element;
 }
 
-export async function studio(project, labels) {
+export async function studio(project, labels, adapters = {}) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const speeds = [1, 1.5, 2, 0.5];
   let speed = 0,
@@ -95,6 +96,43 @@ export async function studio(project, labels) {
     },
     invite,
   });
+  const followsFloors = !projectMode && remote && query.get("floors") === "1";
+  let authorized = [],
+    poses = [];
+  const audio = (adapters.mountAudio ?? mountAudio)(
+    $("studio"),
+    () => ({
+      poses,
+      focus:
+        poses[staff.findIndex((person) => person.id === selected?.id)]?.place ??
+        current.id,
+    }),
+    () => {
+      menu(false);
+      options.close();
+    },
+  );
+  function silence(reset = false) {
+    poses = [];
+    audio.update({ active: false, paused, reset });
+  }
+  function syncAudio() {
+    audio.update({
+      active:
+        online() &&
+        !noGPU &&
+        !$("studio").hidden &&
+        (!followsFloors || authorized.includes(floor)),
+      paused,
+    });
+  }
+  // A live view without a floor poll cannot confirm the session on resume.
+  if (remote && !followsFloors && location.protocol === "https:") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) silence(true);
+      else syncAudio();
+    });
+  }
   function sample(person, t) {
     if (person.id === 9)
       return (
@@ -160,6 +198,7 @@ export async function studio(project, labels) {
     }
   }
   function configure(rebuild = true) {
+    poses = [];
     floor = visitor?.floor ?? options.active();
     options.displayFloor(floor);
     const style = options.style(floor);
@@ -296,6 +335,7 @@ export async function studio(project, labels) {
     setNext();
     icon($("pause"), stopped ? "play" : "pause");
     label($("pause"), stopped ? "Reproducir" : "Pausar");
+    syncAudio();
     const rate = String(speeds[speed]).replace(".", ",") + "×";
     $("tempo").querySelector("span").textContent = rate;
     label($("tempo"), "Cambiar velocidad · " + rate);
@@ -336,8 +376,12 @@ export async function studio(project, labels) {
     select(current, person);
   }
   function reset() {
+    if (noGPU && !selected) return;
+    const target = noGPU
+      ? $("members").children[staff.indexOf(selected)]
+      : $("rooms").firstElementChild;
     select(rooms[0]);
-    $("rooms").firstElementChild.focus({ preventScroll: true });
+    target.focus({ preventScroll: !noGPU });
   }
   function navigation() {
     $("rooms").replaceChildren();
@@ -367,7 +411,6 @@ export async function studio(project, labels) {
       title.append(line);
       button.append(mark, title);
       button.onclick = () => follow(person);
-      if (noGPU && !projectMode) button.disabled = true;
       $("members").append(button);
     }
     const extras = floor ? [] : roster.filter((p) => !p.id);
@@ -384,6 +427,13 @@ export async function studio(project, labels) {
     renderDetails();
   }
 
+  function draw(dt, instant) {
+    try {
+      poses = view.draw(time, dt, instant) ?? poses;
+    } catch {
+      fallback();
+    }
+  }
   let lastDetail = 0;
   function loop(now) {
     if ($("studio").hidden || (projectMode && !connected)) return;
@@ -401,11 +451,12 @@ export async function studio(project, labels) {
       renderDetails();
       lastDetail = now;
     }
-    view.draw(time, dt, reduced.matches);
+    draw(dt, reduced.matches);
     frame = requestAnimationFrame(loop);
   }
   function portal() {
     cancelAnimationFrame(frame);
+    silence();
     $("studio").hidden = true;
     $("project").hidden = false;
     $("back").focus();
@@ -419,8 +470,10 @@ export async function studio(project, labels) {
     frame = requestAnimationFrame(loop);
   }
   function fallback() {
+    noGPU = true;
+    silence();
+    $("sound-toggle").hidden = true;
     if (live) {
-      noGPU = true;
       $("studio").classList.add("no-gpu");
       $("team-menu").hidden = false;
       view = { configure() {}, location() {}, draw() {}, invalidate() {} };
@@ -438,7 +491,7 @@ export async function studio(project, labels) {
   try {
     if (!$("view").getContext("webgl2", { antialias: true, alpha: true }))
       throw new Error("NO_WEBGL");
-    const { stage } = await import("./stage.mjs");
+    const stage = adapters.stage ?? (await import("./stage.mjs")).stage;
     view = stage($("view"), $("speeches"), follow, () => {
       selected = null;
       editor?.details(null);
@@ -451,7 +504,8 @@ export async function studio(project, labels) {
   }
   if (!projectMode) {
     configure();
-    view.draw(time, 0, true);
+    draw(0, true);
+    if (!live && noGPU) return;
   }
   $("view").onclick = (e) => {
     if (
@@ -494,7 +548,7 @@ export async function studio(project, labels) {
   $("studio").addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!$("office-menu").hidden) $("close-office").click();
-      else if (!$("team-menu").hidden) $("close-team").click();
+      else if (!noGPU && !$("team-menu").hidden) $("close-team").click();
       else reset();
     }
   });
@@ -538,8 +592,13 @@ export async function studio(project, labels) {
   });
   function update(snapshot) {
     if (!snapshot) {
+      connected = false;
+      authorized = [];
+      silence();
       stopEvents?.();
       stopFloors?.();
+      audio.dispose();
+      $("sound-toggle").hidden = true;
       $("journey-label").textContent = "";
       $("project-key").value = $("run-key").value = "";
       guests = [];
@@ -621,6 +680,7 @@ export async function studio(project, labels) {
       clear() {
         cancelAnimationFrame(frame);
         connected = false;
+        silence(true);
         plan = floorPlan = undefined;
         roster = [];
         rooms = defaults;
@@ -656,37 +716,50 @@ export async function studio(project, labels) {
         if (first) {
           $("view").hidden = false;
           $("speeches").hidden = false;
-          view.draw(time, 0, true);
+          draw(0, true);
           open();
         }
       },
     });
   } else if (live) {
+    window.addEventListener("offline", () => update(null));
     try {
       if (remote && location.protocol !== "https:")
         throw new Error("HTTPS_REQUIRED");
       const path = example ? "/local/events" : runPath(scope, query.get("run"));
       stopEvents = subscribe(path, (snapshot) => {
         update(snapshot);
-        if (connected && remote && query.get("floors") === "1" && !stopFloors)
-          startWatching();
+        if (connected && followsFloors && !stopFloors) startWatching();
       });
       function startWatching() {
         stopFloors = watchFloors(scope, (board) => {
           if (!board) {
             $("floor-message").textContent = "Plantas no disponibles.";
-            board = { levels: [0], visits: [] };
+            update(null);
+            return;
           }
-          guests = guests.filter((n) => board.levels.includes(n));
-          if (
-            trip &&
-            (!board.levels.includes(0) || !board.levels.includes(trip.level))
-          ) {
+          if (board.suspended) {
+            authorized = [];
+            silence();
+            return;
+          }
+          const { levels, visits } = board;
+          const cancelTrip =
+            trip && (!levels.includes(0) || !levels.includes(trip.level));
+          const revoked =
+            cancelTrip || (options.has(floor) && !levels.includes(floor));
+          // The fallback floor is only a display choice. Wait for a fresh
+          // confirmation before playing there after a revocation.
+          authorized = revoked ? [] : levels;
+          if (revoked) silence();
+          guests = guests.filter((n) => levels.includes(n));
+          if (cancelTrip) {
             guests = [];
             finish();
           }
-          options.setLevels(board.levels);
-          if (connected) for (const level of board.visits) invite(level);
+          options.setLevels(levels);
+          if (connected) for (const level of visits) invite(level);
+          syncAudio();
         });
       }
     } catch {
@@ -694,9 +767,9 @@ export async function studio(project, labels) {
     }
   }
   window.addEventListener("hashchange", () => location.reload());
-  window.addEventListener("pagehide", () => {
-    stopEvents?.();
-    stopFloors?.();
+  window.addEventListener("pagehide", (e) => {
+    if (live && !projectMode) update(null);
+    if (!e.persisted) audio.dispose();
   });
   window.addEventListener("pageshow", (e) => {
     if (live && e.persisted) location.reload();

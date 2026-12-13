@@ -115,12 +115,31 @@ GEMINI.md
 # Vista local con datos ficticios.
 !/src/view/
 /src/view/*
+!/src/view/floor-scene.mjs
+!/src/view/floor-team.mjs
+!/tests/floor-scene.test.mjs
+!/tests/floors.test.mjs
+!/src/delegation.ts
+!/src/floors.ts
+!/src/floor-schema.ts
+!/src/view/floors.mjs
+!/examples/floors.mjs
+!/src/view/building.mjs
+!/src/view/floors.html
+!/src/view/floors.css
+
 !/src/view/index.html
 !/src/view/office.css
 !/src/view/office.mjs
 !/tests/view.test.mjs
 
 !/tests/scene.test.mjs
+!/tests/audio.test.mjs
+!/src/view/audio.css
+!/src/view/audio-panel.mjs
+!/src/view/audio.mjs
+!/src/view/score.mjs
+!/src/view/sounds.mjs
 !/examples/office.mjs
 !/src/view/day.mjs
 !/src/view/shapes.mjs

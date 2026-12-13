@@ -309,7 +309,8 @@ test("el escenario actualiza encuadre, actores y fondo tras cambiar de planta si
       shadowMap: {},
       setDrawingBufferSize() {},
       setRenderTarget() {},
-      render(_, camera) {
+      render(scene, camera) {
+        scene.updateMatrixWorld();
         size = camera.right;
       },
     },
@@ -328,6 +329,15 @@ test("el escenario actualiza encuadre, actores y fondo tras cambiar de planta si
   assert.deepEqual(view.draw(0, 0, true), [trip.at(0)]);
   assert.equal(bubbles.size, 1);
   assert.ok(size > previous);
+  assert.ok(view.atConnection(820, 430));
+  canvas.getBoundingClientRect = () => ({
+    left: 200,
+    top: -50,
+    width: 480,
+    height: 400,
+  });
+  assert.ok(view.atConnection(610, 165));
+  assert.equal(view.atConnection(820, 430), false);
   view.configure({ style: design(), staff: [] });
   view.draw(0, 0, true);
   assert.equal(bubbles.size, 0);
@@ -438,14 +448,12 @@ test("dos líderes aprovechan ambos grupos y una planificación simultánea empi
   }
   assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
 });
-function mockView(t) {
-  const errors = t.mock.method(console, "error", () => {});
-  const contexts = [];
-
+function studioDOM(t, contexts = []) {
+  let focused;
   class Element {
     children = [];
     value = "";
-    hidden = true;
+    hidden = false;
     showModal() {
       this.open = true;
     }
@@ -460,7 +468,9 @@ function mockView(t) {
     style = {};
     classList = { add() {}, toggle() {}, remove() {} };
     setAttribute() {}
-    addEventListener() {}
+    addEventListener(name, fn) {
+      this["on" + name] = fn;
+    }
     replaceChildren(...items) {
       this.children = items;
     }
@@ -473,7 +483,12 @@ function mockView(t) {
     querySelector() {
       return new Element();
     }
-    focus() {}
+    focus() {
+      if (!this.disabled && !this.hidden) focused = this;
+    }
+    click() {
+      if (!this.disabled) this.onclick();
+    }
     getContext(type) {
       contexts.push(type);
       return null;
@@ -484,7 +499,7 @@ function mockView(t) {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   }
-  let source;
+  let source, frame;
   const globals = {
     matchMedia: () => ({ matches: false }),
     Option: Element,
@@ -498,19 +513,20 @@ function mockView(t) {
         this.closed = true;
       }
     },
-    requestAnimationFrame: () => {},
-    cancelAnimationFrame: () => {},
+    requestAnimationFrame: (fn) => {
+      frame = fn;
+    },
+    cancelAnimationFrame() {},
     location: {
       protocol: "http:",
       hash: "#project=example&run=49352346-c810-4e27-acbf-149e65a5d19c",
     },
-    document: {
+    document: Object.assign(new EventTarget(), {
       getElementById: get,
       querySelectorAll: () => [],
       createElementNS: () => new Element(),
       createElement: () => new Element(),
-      addEventListener() {},
-    },
+    }),
   };
   for (const [name, value] of Object.entries(globals)) {
     const old = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -520,39 +536,89 @@ function mockView(t) {
       else delete globalThis[name];
     });
   }
-  return { errors, contexts, get, source: () => source };
+  return {
+    get,
+    adapters: { mountAudio: () => ({ update() {}, dispose() {} }) },
+    focused: () => focused,
+    stream: () => source,
+    tick: () => frame(100),
+  };
 }
-test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+async function textStudio(t) {
   const { studio } = await import("../src/view/studio.mjs");
-  const { errors, contexts, get, source } = mockView(t);
+  const errors = t.mock.method(console, "error", () => {});
+  const contexts = [];
+  const { get, stream, focused } = studioDOM(t, contexts);
+  const calls = [];
+  const adapters = {
+    mountAudio: () => ({ update: (state) => calls.push(state), dispose() {} }),
+  };
   const labels = { draft: "Borrador", running: "En curso" };
-  await studio({}, labels);
-  assert.equal(source(), undefined);
+  await studio({}, labels, adapters);
+  assert.equal(stream(), undefined);
   location.protocol = "https:";
-  await studio({}, labels);
+  await studio({}, labels, adapters);
+  const source = stream();
   const roles = ["ceo", "leader", ...Array(5).fill("specialist")];
   const emit = (state, version) =>
-    source().onmessage({
+    source.onmessage({
       data: JSON.stringify(
         roles.map((role, i) => ({ desk: i + 1, state, role, version })),
       ),
     });
   emit("draft", 1);
+  return { get, emit, source, focused, calls, errors, contexts };
+}
+test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+  const { get, emit, source, calls, errors, contexts } = await textStudio(t);
   assert.match(get("members").children.at(-1).textContent, /Borrador/);
   emit("running", 2);
   assert.match(get("members").children.at(-1).textContent, /En curso/);
-  source().onerror();
-  assert.ok(source().closed);
+  source.onerror();
+  assert.ok(source.closed);
+  assert.equal(calls.at(-1)?.active, false);
+  assert.equal(
+    calls.some((state) => state.active),
+    false,
+  );
   assert.equal(get("members").children.length, 0);
   assert.equal(get("live").textContent, "Sin conexión");
   assert.equal(errors.mock.callCount(), 0);
   assert.deepEqual(contexts, ["webgl2", "webgl2"]);
 });
-
+test("sin WebGL, dejar de seguir y Escape devuelven el foco al miembro sin cerrar la lista", async (t) => {
+  const { get, focused } = await textStudio(t);
+  const member = get("members").children[2];
+  const escape = () => get("studio").onkeydown({ key: "Escape" });
+  get("office-menu").hidden = true;
+  get("close-team").onclick = () => assert.fail("la lista es permanente");
+  for (const exit of [() => get("unfollow").click(), escape]) {
+    member.focus();
+    member.click();
+    assert.equal(focused(), get("unfollow"));
+    exit();
+    assert.equal(get("following").hidden, true);
+    assert.equal(get("team-menu").hidden, false);
+    assert.equal(focused(), member);
+    escape();
+    assert.equal(focused(), member);
+  }
+  member.click();
+  get("office-menu").hidden = false;
+  escape();
+  assert.equal(get("office-menu").hidden, true);
+  assert.equal(get("following").hidden, false);
+  assert.equal(focused(), get("office-toggle"));
+});
 test("la lista de la oficina comparte selección y evidencia del encargo, incluso al cambiar y perder acceso sin WebGL", async (t) => {
   const { studio } = await import("../src/view/studio.mjs");
   const { createOfficePlan } = await import("../src/floor-plan.ts");
-  const { get, source } = mockView(t);
+  const { get, stream: source, adapters } = studioDOM(t);
+  const changes = [];
+  adapters.mountAudio = () => ({
+    update: (state) => changes.push(state),
+    dispose() {},
+  });
   location.protocol = "https:";
   location.pathname = "/studio";
   location.hash = "";
@@ -575,7 +641,7 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
             : office,
     ),
   );
-  await studio(null, { review: "En revisión", running: "En curso" });
+  await studio(null, { review: "En revisión", running: "En curso" }, adapters);
   get("gate-project").value = "web";
   get("gate-form").onsubmit({ preventDefault() {} });
   await new Promise((resolve) => setImmediate(resolve));
@@ -583,6 +649,12 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   assert.equal(get("profile-editor").hidden, true);
   assert.equal(get("members").children.length, 5);
   assert.equal(get("rooms").children.length, 7);
+  changes.length = 0;
+  document.hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  const resetOnHide = changes.some((state) => !state.active && state.reset);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
   const first = source();
   const emit = (channel, state) =>
     channel.onmessage({
@@ -615,6 +687,7 @@ test("la lista de la oficina comparte selección y evidencia del encargo, inclus
   assert.equal(get("following").hidden, true);
   get("members").children[2].onclick();
   source().onerror();
+  assert.ok(resetOnHide);
   assert.equal(get("project-gate").open, true);
   assert.equal(get("members").children.length, 0);
   assert.equal(get("choose-task").children.length, 0);
@@ -668,10 +741,278 @@ test("el ejemplo local comparte las acciones entre pestañas y solo permite camb
   assert.equal(a.messages.length, b.messages.length + 1);
 });
 
+test("RRHH conserva puesto y título al recuperar el flujo, incluso sin silla libre", async () => {
+  const { cast } = await import("../src/view/activity.mjs");
+  const { subscribe } = await import("../src/view/link.mjs");
+  const hire = { desk: 6, role: "hr", state: "running", version: 3 };
+  const roles = ["ceo", "leader", "specialist", "specialist", "auditor"];
+  const team = roles.map((role, i) => ({
+    desk: i + 1,
+    role,
+    state: "planned",
+    version: 2,
+  }));
+  const [person] = cast([hire]);
+  assert.equal(person.title, "RRHH");
+  let source, members;
+  const connect = () =>
+    subscribe(
+      "/events",
+      (rows) => {
+        members = cast(rows ?? []);
+      },
+      class {
+        constructor() {
+          source = this;
+        }
+        close() {}
+      },
+    );
+  const emit = (rows) => source.onmessage({ data: JSON.stringify(rows) });
+  connect();
+  emit([...team, hire]);
+  const selected = members.find((p) => p.desk === hire.desk);
+  assert.ok(selected.id);
+  assert.equal(selected.title, "RRHH");
+  source.onerror();
+  assert.deepEqual(members, []);
+  const stop = connect();
+  emit([{ ...hire, state: "review", version: 4 }, ...team]);
+  assert.deepEqual(members.at(-1), {
+    ...selected,
+    state: "review",
+    version: 4,
+  });
+  emit([...team, hire, ...[7, 8].map((desk) => ({ ...hire, desk }))]);
+  assert.equal(members.at(-1).title, "RRHH");
+  assert.equal(members.at(-1).id, undefined);
+  stop();
+});
+
+test("volver al recorrido desde Portal también reinicia cuando la URL ya lleva #tour", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get, adapters } = studioDOM(t);
+  location.hash = "#tour";
+  location.hostname = "127.0.0.1";
+  location.reload = t.mock.fn();
+  get("view").getContext = () => ({});
+  adapters.stage = () => ({
+    configure() {},
+    location() {},
+    draw() {},
+    invalidate() {},
+  });
+  const project = {
+    online: () => true,
+    snapshot: () =>
+      snapshot("planned", "running", "planned", "planned", "draft"),
+  };
+  await studio(project, {}, adapters);
+  assert.equal(get("tour").hidden, true);
+  get("to-project").click();
+  get("back").click();
+  assert.equal(get("tour").hidden, false);
+  assert.equal(get("next-scene").hidden, true);
+  get("tour").click();
+  assert.equal(location.reload.mock.callCount(), 1);
+});
+
+test("una sola mezcla sigue las poses dibujadas y exige una planta confirmada", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get, stream, tick } = studioDOM(t);
+  location.protocol = "https:";
+  get("view").getContext = () => ({});
+  location.hash += "&floors=1";
+  let poll,
+    session = "one",
+    levels = [0];
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    poll = fn;
+  });
+  t.mock.method(globalThis, "fetch", async () => ({
+    ok: true,
+    headers: { get: () => session },
+    json: async () => ({
+      project: "example",
+      user: "leo",
+      floors: levels.map((number) => ({ number, items: [] })),
+    }),
+  }));
+  let inspect,
+    disposed = false,
+    draw,
+    staff;
+  const calls = [];
+  const adapters = {
+    stage: () => ({
+      configure(options) {
+        staff = options.staff;
+      },
+      location() {},
+      invalidate() {},
+      draw() {
+        return draw;
+      },
+    }),
+    mountAudio(root, read) {
+      assert.equal(root, get("studio"));
+      assert.equal(inspect, undefined);
+      inspect = read;
+      return {
+        update(state) {
+          calls.push(state);
+        },
+        dispose() {
+          disposed = true;
+        },
+      };
+    },
+  };
+  await studio({}, { running: "En curso" }, adapters);
+  assert.equal(typeof inspect, "function");
+  const active = () => calls.at(-1).active;
+  const emit = (version) =>
+    stream().onmessage({
+      data: JSON.stringify([
+        { desk: 17, role: "hr", state: "running", version },
+      ]),
+    });
+  assert.equal(active(), false);
+  emit(1);
+  assert.equal(active(), false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(active(), true);
+  assert.equal(staff.length, 1);
+  get("members").children[0].onclick();
+  assert.equal(get("who").textContent, "Puesto 17 · RRHH");
+  draw = [{ place: "sun", action: "type" }];
+  tick();
+  assert.equal(inspect().poses, draw);
+  assert.equal(inspect().focus, "sun");
+  draw = undefined;
+  tick();
+  assert.equal(inspect().focus, "sun");
+  get("pause").onclick();
+  assert.deepEqual(calls.at(-1), { active: true, paused: true });
+  levels = [0, 1];
+  await poll();
+  get("floors").children[1].onclick();
+  assert.deepEqual(inspect().poses, []);
+  draw = [{ place: "moon", action: "talk" }];
+  tick();
+  assert.equal(inspect().poses, draw);
+  levels = [0];
+  await poll();
+  assert.equal(active(), false);
+  assert.deepEqual(inspect().poses, []);
+  await poll();
+  assert.equal(active(), true);
+  const visible = (value) => {
+    document.hidden = !value;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  const stale = poll();
+  visible(false);
+  assert.equal(active(), false);
+  assert.deepEqual(inspect().poses, []);
+  await stale;
+  assert.equal(active(), false);
+  visible(true);
+  assert.equal(active(), false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(active(), true);
+  visible(false);
+  session = "two";
+  visible(true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(stream().closed);
+  emit(2);
+  get("pause").onclick();
+  assert.equal(active(), false);
+  assert.deepEqual(inspect().poses, []);
+  assert.ok(disposed);
+  window.dispatchEvent(new Event("pagehide"));
+});
+
+test("una petición de plantas sin respuesta cierra el acceso al vencer el plazo", async (t) => {
+  const { watchFloors } = await import("../src/view/link.mjs");
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => deadline.signal);
+  const seen = [];
+  const stop = watchFloors(
+    "example",
+    (state) => seen.push(state),
+    (_, { signal }) =>
+      new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  t.after(stop);
+  deadline.abort();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, [null]);
+});
+
+for (const reason of ["events", "gpu", "offline", "draw"]) {
+  test(
+    "la sesión sin plantas corta el audio ante un fallo de " + reason,
+    async (t) => {
+      const { studio } = await import("../src/view/studio.mjs");
+      const { get, stream, tick } = studioDOM(t);
+      location.protocol = "https:";
+      get("view").getContext = () => ({});
+      let active,
+        failed = false;
+      await studio(
+        {},
+        {},
+        {
+          stage: () => ({
+            configure() {},
+            location() {},
+            draw() {
+              if (failed) throw new Error("RENDER_FAILED");
+              return [{ place: "sun", action: "type" }];
+            },
+            invalidate() {},
+          }),
+          mountAudio: () => ({
+            update(state) {
+              active = state.active;
+            },
+            dispose() {},
+          }),
+        },
+      );
+      stream().onmessage({ data: "[]" });
+      assert.equal(active, true);
+      if (reason === "events") stream().onerror();
+      else if (reason === "gpu") get("view").onwebglcontextlost();
+      else if (reason === "offline") window.dispatchEvent(new Event("offline"));
+      else {
+        failed = true;
+        tick();
+        assert.equal(get("team-menu").hidden, false);
+        assert.equal(get("sound-toggle").hidden, true);
+      }
+      get("pause").onclick();
+      assert.equal(active, false);
+      if (reason === "offline") assert.ok(stream().closed);
+    },
+  );
+}
+
 test("la reconexión ignora aperturas tardías y espera la retirada de la cookie antes del siguiente código", async (t) => {
   const { studio } = await import("../src/view/studio.mjs");
   const { createOfficePlan } = await import("../src/floor-plan.ts");
-  const { get } = mockView(t);
+  const { get, adapters } = studioDOM(t);
+  let resets = 0;
+  adapters.mountAudio = () => ({
+    update(state) {
+      if (state.reset) resets++;
+    },
+    dispose() {},
+  });
   location.protocol = "https:";
   location.pathname = "/studio";
   location.hash = "";
@@ -722,7 +1063,7 @@ test("la reconexión ignora aperturas tardías y espera la retirada de la cookie
               : portal,
     );
   });
-  await studio(null, {});
+  await studio(null, {}, adapters);
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   async function enter(id, code = "") {
     get("gate-project").value = id;
@@ -732,7 +1073,9 @@ test("la reconexión ignora aperturas tardías y espera la retirada de la cookie
   }
   for (const ok of [true, false]) {
     await enter("portal", "ejemplo");
+    const before = resets;
     window.dispatchEvent(new Event("offline"));
+    assert.equal(resets, before + 1);
     await enter("web");
     assert.equal(get("project-name").textContent, web.name);
     if (ok) pending.resolve(Response.json({}));

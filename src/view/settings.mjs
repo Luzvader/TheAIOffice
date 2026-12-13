@@ -230,7 +230,8 @@ export function settings({
   };
   $("tour").hidden = !(example || remote);
   $("tour").onclick = () => {
-    location.hash = "tour";
+    if (location.hash === "#tour") location.reload();
+    else location.hash = "tour";
   };
   $("retry").onclick = () => location.reload();
   $("run-link").onclick = () => {
