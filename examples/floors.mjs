@@ -6,8 +6,7 @@ import { readFileSync } from "node:fs";
 import https from "node:https";
 import { createIdentityHandler, migrateIdentity } from "../src/identity.ts";
 import { createPostgresOffice } from "../src/postgres.ts";
-import { createSessions } from "../src/sessions.ts";
-import { migrateFloors } from "../src/floors.ts";
+import { createFloorSessions, migrateFloors } from "../src/floors.ts";
 import { startCluster } from "../tests/postgres-cluster.mjs";
 
 const workspaceId = "demo";
@@ -34,7 +33,7 @@ async function seed(pool) {
     }),
     isActiveUser: (_, userId) => roles.has(userId),
   });
-  const api = createSessions(pool, workspaceId, provider);
+  const api = createFloorSessions(pool, workspaceId, provider);
   const manager = await api.login("ines", 60);
   const leo = await api.login("leo", 60);
   for (const project of ["portal", "atlas"])

@@ -37,3 +37,12 @@ export function actionsFor(board, rights, item) {
   }
   return actions;
 }
+
+export function membersFor(board, floor) {
+  const assigned = new Set(
+    board.grants.filter((g) => g.floor === floor).map((g) => g.member),
+  );
+  return board.members.toSorted(
+    (a, b) => Number(assigned.has(b)) - Number(assigned.has(a)),
+  );
+}

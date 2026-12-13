@@ -1,4 +1,4 @@
-import { actionsFor } from "./floors.mjs";
+import { actionsFor, membersFor } from "./floors.mjs";
 const $ = (selector) => document.querySelector(selector);
 const dialog = $("dialog");
 const form = $("form");
@@ -143,6 +143,16 @@ function render() {
   $("#level").textContent = "Planta " + f.number;
   $("#heading").textContent = f.name;
   $("#boss").textContent = boss(f) + (f.rights.length ? "" : " · Solo lectura");
+  if (board.manager) {
+    const audience = f.number
+      ? board.grants
+          .filter((g) => g.floor === f.number)
+          .map((g) => name(g.member))
+      : board.members.map(name);
+    $("#boss").textContent += audience.length
+      ? " · Con " + audience.join(", ")
+      : " · Solo tú";
+  }
   $("#new").hidden = !f.rights.includes("create");
   $("#open").hidden = $("#assign").hidden = !board.manager;
   $("#access").hidden = !board.manager || !board.members.length;
@@ -183,6 +193,10 @@ async function request(path, data) {
 const endpoint = () => "/projects/" + project.value + "/floors";
 function clear() {
   dialog.close();
+  $("#hint").textContent =
+    $("#boss").textContent =
+    $("#heading").textContent =
+      "";
   $("#office").hidden = true;
   $("#fields").replaceChildren();
   $("#items").replaceChildren();
@@ -205,6 +219,7 @@ async function refresh() {
               f.number === selected &&
               JSON.stringify(f.rights) === JSON.stringify(current().rights),
           ) ||
+          JSON.stringify(board.members) !== JSON.stringify(next.members) ||
           JSON.stringify(board.grants) !== JSON.stringify(next.grants))
       )
         dialog.close();
@@ -315,8 +330,8 @@ function ask(title, hint, submit, build) {
   };
   dialog.showModal();
 }
-function members() {
-  return board.members.map((id) => [id, name(id)]);
+function members(list = board.members) {
+  return list.map((id) => [id, name(id)]);
 }
 function openFloor() {
   ask(
@@ -346,7 +361,7 @@ function permissions() {
       : "Todos los miembros del proyecto pueden ver la planta principal.",
     "Guardar permisos",
     () => {
-      const member = field("Persona", members());
+      const member = field("Persona", members(membersFor(board, floor)));
       const boxes = new Map();
       function check(id, text) {
         const label = node("label");
@@ -444,14 +459,27 @@ function transition(action, { floor, id, version, title }) {
 }
 $("#open").onclick = $("#split").onclick = openFloor;
 $("#access").onclick = permissions;
+dialog.onclose = () => {
+  $("#hint").textContent = $("#dialogTitle").textContent = "";
+  $("#fields").replaceChildren();
+  form.onsubmit = null;
+};
 $("#cancel").onclick = () => dialog.close();
 $("#assign").onclick = () => add(true);
 $("#new").onclick = () => add(false);
 profile.onchange = () => enter(true);
 project.onchange = () => enter(false);
 await enter(false);
-setInterval(() => {
-  if (!busy && !document.hidden) refresh();
+let polling = false;
+setInterval(async () => {
+  if (!busy && !polling && !document.hidden) {
+    polling = true;
+    try {
+      await refresh();
+    } finally {
+      polling = false;
+    }
+  }
 }, 2000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !busy) refresh();

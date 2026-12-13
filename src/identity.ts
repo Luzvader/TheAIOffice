@@ -5,7 +5,8 @@ import { TLSSocket } from "node:tls";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { accessId } from "./access.ts";
-import { createSessions, type Provider } from "./sessions.ts";
+import type { Provider } from "./sessions.ts";
+import { createFloorSessions } from "./floors.ts";
 
 export { migrateIdentity, revokeSessions } from "./sessions.ts";
 
@@ -63,7 +64,11 @@ export function createIdentityHandler(pool: Pool, config: Config) {
   if (url.protocol !== "https:" || url.origin !== origin)
     throw new Error("INVALID_ORIGIN");
   z.int().positive().max(86400).parse(ttlSeconds);
-  const sessions = createSessions(pool, accessId.parse(workspaceId), config);
+  const sessions = createFloorSessions(
+    pool,
+    accessId.parse(workspaceId),
+    config,
+  );
 
   async function stream(
     res: ServerResponse,

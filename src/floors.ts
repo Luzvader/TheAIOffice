@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { z } from "zod";
+import { createSessions } from "./sessions.ts";
 import { accessId } from "./access.ts";
 
 import {
@@ -137,7 +138,6 @@ function advance(
           cmd.target !== item.floor,
       );
       item.floor = cmd.target;
-
       break;
     case "start":
       requireAccess(rights.includes("work") && item.state === "pending");
@@ -181,7 +181,7 @@ function advance(
 }
 
 // Se ejecuta dentro de la transacción autenticada. El cliente solo aporta la orden.
-export async function projectFloors(
+async function projectFloors(
   db: PoolClient,
   scope: string[],
   role: string,
@@ -487,4 +487,22 @@ export async function projectFloors(
     providers: providers.rows,
     suggestion: pending >= 3 ? { pending } : null,
   };
+}
+
+export function createFloorSessions(
+  ...args: Parameters<typeof createSessions>
+) {
+  const sessions = createSessions(...args);
+  function floors(token: string, project: string, input?: unknown) {
+    return sessions.authorized(
+      token,
+      accessId.parse(project),
+      async (db, scope, role, verifyRole) => {
+        const result = await projectFloors(db, scope, role, input);
+        if (role === "manager") await verifyRole();
+        return result;
+      },
+    );
+  }
+  return { ...sessions, floors };
 }

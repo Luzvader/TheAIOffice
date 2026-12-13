@@ -1,9 +1,11 @@
+import https from "node:https";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { startCluster } from "./postgres-cluster.mjs";
 import { createPostgresOffice, migrate } from "../src/postgres.ts";
-import { createSessions, migrateIdentity } from "../src/sessions.ts";
+import { createFloorSessions } from "../src/floors.ts";
+import { migrateIdentity } from "../src/sessions.ts";
 
 let cluster;
 before(() => {
@@ -40,7 +42,7 @@ async function setup(t, solo = false) {
   if (!solo)
     for (const id of ["leo", "sol", "eva"])
       await repo.addMember("ines", "portal", id);
-  const api = createSessions(pool, workspaceId, provider);
+  const api = createFloorSessions(pool, workspaceId, provider);
   const tokens = {};
   for (const user of roles.keys()) tokens[user] = await api.login(user, 600);
   const floors = await import("../src/floors.ts");
@@ -460,7 +462,7 @@ test("the project manager can run parallel floors alone and confirm a CEO sugges
   const restored = cluster.database(t, pool);
   const { migrateFloors } = await import("../src/floors.ts");
   await migrateFloors(restored);
-  const copy = await createSessions(restored, "studio", provider).floors(
+  const copy = await createFloorSessions(restored, "studio", provider).floors(
     tokens.ines,
     "portal",
   );
@@ -526,6 +528,7 @@ test("a reviewer can request changes and a manager can free abandoned work", asy
   await api.logout(tokens.leo);
   await deny(board("leo"));
 });
+
 test("board shows only valid controls for the viewer, worker, manager and reviewer", async () => {
   const { actionsFor } = await import("../src/view/floors.mjs");
   const item = { state: "pending", floor: 0, worker: null, note: null };
@@ -550,6 +553,7 @@ test("board shows only valid controls for the viewer, worker, manager and review
   item.state = "done";
   assert.deepEqual(actionsFor(lead, rights, item), []);
 });
+
 test("a hidden floor cannot be discovered by submitting a matching title", async (t) => {
   const { manager, send, board } = await setup(t);
   await manager(open("Private"));
@@ -563,6 +567,7 @@ test("a hidden floor cannot be discovered by submitting a matching title", async
     /CONFLICT/,
   );
 });
+
 test("a solo manager can withdraw a submission without self approval", async (t) => {
   const { manager, board } = await setup(t, true);
   await manager(add("Prepare"));
@@ -578,7 +583,6 @@ test("a solo manager can withdraw a submission without self approval", async (t)
   }
   assert.equal(list(await board())[0].reviewer, null);
 });
-import https from "node:https";
 
 test("the local building serves its board and never exposes files outside the demo", async (t) => {
   const { startDemo } = await import("../examples/floors.mjs");
@@ -605,4 +609,25 @@ test("the local building serves its board and never exposes files outside the de
   assert.equal((await get("/floors.mjs")).status, 200);
   assert.equal((await get("/package.json")).status, 403);
   assert.equal((await get("/projects/portal/floors")).status, 403);
+});
+
+test("a manager downgrade during a request rolls back the new floor", async (t) => {
+  const { provider, manager, board } = await setup(t);
+  const original = provider.resolveRole;
+  let calls = 0;
+  provider.resolveRole = async () => (++calls === 1 ? "manager" : "member");
+  await deny(manager(open("Unexpected")));
+  provider.resolveRole = original;
+  assert.equal((await board()).floors.length, 1);
+});
+
+test("permissions start with the people already assigned to this floor", async () => {
+  const { membersFor } = await import("../src/view/floors.mjs");
+  const board = {
+    members: ["eva", "leo"],
+    grants: [{ floor: 1, member: "leo", rights: [] }],
+  };
+  assert.deepEqual(membersFor(board, 1), ["leo", "eva"]);
+  assert.deepEqual(membersFor(board, 0), ["eva", "leo"]);
+  assert.deepEqual(board.members, ["eva", "leo"]);
 });

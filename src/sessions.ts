@@ -2,7 +2,6 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { projectFloors } from "./floors.ts";
 import { accessId } from "./access.ts";
 import { sceneDesk } from "./postgres.ts";
 import { migrateModule, transaction } from "./migrations.ts";
@@ -84,8 +83,8 @@ export function createSessions(
   workspaceId: string,
   provider: Provider,
 ) {
-  async function checkRole(userId: string, mfa: boolean) {
-    const signal = AbortSignal.timeout(2000);
+  async function checkRole(userId: string, mfa: boolean, timeout = 2000) {
+    const signal = AbortSignal.timeout(timeout);
     const value = await Promise.race([
       provider.resolveRole(workspaceId, userId, signal),
       once(signal, "abort"),
@@ -135,7 +134,12 @@ export function createSessions(
   async function authorized<T>(
     token: string,
     project: string | null,
-    work: (db: PoolClient, scope: string[], role: string) => Promise<T>,
+    work: (
+      db: PoolClient,
+      scope: [string, string, string, string],
+      profile: z.infer<typeof role>,
+      verifyRole: () => Promise<void>,
+    ) => Promise<T>,
     publish?: (result: T, revision: string) => void,
   ) {
     const digest = hash(token);
@@ -171,6 +175,12 @@ export function createSessions(
         db,
         [workspaceId, project ?? "", user, digest],
         currentRole,
+        async () => {
+          // Solo para confirmar cambios privilegiados tras una espera en SQL.
+          // Acotar la espera del proveedor mientras se retiene la conexión.
+          if ((await checkRole(user, mfa, 250)) !== currentRole)
+            throw new Error("DENIED");
+        },
       );
       // Una espera de SQL puede haber agotado el plazo. Antes de publicar o
       // confirmar, descartar lecturas caducadas y revertir posibles escrituras.
@@ -258,10 +268,5 @@ export function createSessions(
     );
   }
 
-  function floors(token: string, project: string, input?: unknown) {
-    return authorized(token, accessId.parse(project), (db, scope, role) =>
-      projectFloors(db, scope, role, input),
-    );
-  }
-  return { login, logout, check, list, read, write, publish, floors };
+  return { login, logout, check, list, read, write, publish, authorized };
 }
