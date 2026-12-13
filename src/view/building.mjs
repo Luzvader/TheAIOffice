@@ -371,7 +371,10 @@ function render() {
   $("#office").hidden = false;
   $("#viewport").dataset.floor = String(f.number % 3);
   renderWork(f);
-  scene.update(f.number, projection.scene, focused, projection.roster);
+  scene.update(f.number, projection.scene, focused, projection.roster, {
+    project: board.project,
+    limit: projection.settings.agentLimit,
+  });
   if (focus)
     ($('[data-key="' + focus + '"]') ?? $("#heading")).focus({
       preventScroll: true,
