@@ -116,7 +116,7 @@ function route(task: Task, models: Policy["models"]) {
   return match.id;
 }
 
-type Allocation = { task: Task; available: number };
+type Allocation = { task: Task; parent?: Allocation; available: number };
 
 // La identidad y la política proceden del servidor. La propuesta solo contiene trabajo compartido.
 export function planWork(policy: unknown, actor: string, proposal: unknown) {
@@ -146,16 +146,8 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   if (!checked.success) throw new Error("INVALID_PLAN");
   const tasks = checked.data;
 
-  // Si el plan llena la oficina, solo cabe reutilizar lo ya instalado.
-  const atLimit =
-    tasks.length === project.agentLimit
-      ? planHiring(tasks, project.staffing)
-      : undefined;
-  if (atLimit?.hires.length) throw new Error("AGENT_LIMIT");
-
-  // Validar también la ruta antes de descontar saldo en las ampliaciones.
   const allocations = new Map<string, Allocation>();
-  const allocate = (task: Task) => {
+  function authorize(task: Task): Allocation {
     if (allocations.has(task.id)) throw new Error("DUPLICATE");
     const parent =
       task.parentId === null ? undefined : allocations.get(task.parentId);
@@ -173,7 +165,19 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
       (task.role === "auditor" && task.permissions.includes("draft"))
     )
       throw new Error("PERMISSION");
+    return { task, parent, available: task.limit };
+  }
 
+  // El catálogo solo puede intervenir cuando se ha autorizado todo el plan.
+  for (const task of tasks) allocations.set(task.id, authorize(task));
+  const atLimit =
+    allocations.size === project.agentLimit
+      ? planHiring(tasks, project.staffing)
+      : undefined;
+  if (atLimit?.hires.length) throw new Error("AGENT_LIMIT");
+
+  function allocate(slot: Allocation) {
+    const { task, parent } = slot;
     // El límite de un hijo incluye todo su subárbol. No puede gastarse en otro hermano.
     if (
       task.tokens > task.limit ||
@@ -183,22 +187,25 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
     }
     const model = route(task, project.models);
     if (parent) parent.available -= task.limit;
-    allocations.set(task.id, { task, available: task.limit - task.tokens });
+    slot.available -= task.tokens;
     return { ...task, model };
-  };
-  const planned = tasks.map(allocate);
+  }
+  const planned = [...allocations.values()].map(allocate);
   function reserveHiring(count: number) {
     if (!count) return;
     // Cada lote añade un puesto de RRHH. Los recursos se asignan a puestos existentes.
     if (allocations.size >= project.agentLimit) throw new Error("AGENT_LIMIT");
     if (!project.staffing?.tokensPerHire) throw new Error("BUDGET");
-    return allocate(
+    const slot = authorize(
       hiringTask(
         planned[0]!.id,
         new Set(allocations.keys()),
         count * project.staffing.tokensPerHire,
       ),
     );
+    const assignment = allocate(slot);
+    allocations.set(slot.task.id, slot);
+    return assignment;
   }
   const { resources, hires } = atLimit ?? planHiring(tasks, project.staffing);
   const hr = reserveHiring(hires.length);
