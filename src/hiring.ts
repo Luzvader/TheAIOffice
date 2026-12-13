@@ -21,10 +21,34 @@ type Vacancy = {
   matches: Resource[];
 };
 
-// El catálogo y el resultado de las pruebas sintéticas proceden de la política.
-// Una vacante nunca desplaza a un recurso ya disponible en el proyecto.
+type Request = {
+  task: Task;
+  requestedBy: string;
+  needs: NonNullable<Task["requires"]>;
+};
+
 export function planHiring(tasks: Task[], staffing: Policy["staffing"]) {
-  const installed = new Set(staffing?.inventory.installed);
+  const requests: Request[] = [];
+  for (const task of tasks) {
+    if (task.requires) {
+      if (!task.parentId) throw new Error("HIERARCHY");
+      requests.push({ task, requestedBy: task.parentId, needs: task.requires });
+    }
+    if (task.teamRequest) {
+      if (task.role !== "leader") throw new Error("HIERARCHY");
+      requests.push({ task, requestedBy: task.id, needs: task.teamRequest });
+    }
+  }
+  return selectResources(requests, staffing);
+}
+
+// Primero lo instalado, luego lo que está en revisión y por último las altas nuevas.
+export function selectResources(
+  requests: Request[],
+  staffing: Policy["staffing"],
+  installed: ReadonlySet<string> = new Set(staffing?.inventory.installed),
+  pending: ReadonlySet<string> = new Set(),
+) {
   const resources = new Map<string, string[]>();
   const hires: Hire[] = [];
   const coverage = new Map<Resource, Set<Vacancy>>();
@@ -35,35 +59,26 @@ export function planHiring(tasks: Task[], staffing: Policy["staffing"]) {
     resources.set(taskId, ids);
   }
 
-  for (const task of tasks) {
-    if (!task.requires && !task.teamRequest) continue;
-    if (!task.parentId || (task.teamRequest && task.role !== "leader"))
-      throw new Error("HIERARCHY");
+  for (const { task, requestedBy, needs } of requests) {
     if (!staffing) throw new Error("NO_CAPABILITY");
-
     const candidates = staffing.catalog.filter((r) => compatible(r, task));
-    // El CEO o el líder reparte el encargo. El líder también puede pedir
-    // refuerzo para su propio equipo antes de tener especialistas a cargo.
-    for (const [requestedBy, needs] of [
-      [task.parentId, task.requires],
-      [task.id, task.teamRequest],
-    ] as const) {
-      for (const { capability, kind } of needs ?? []) {
-        const matches = candidates.filter(
-          (r) =>
-            (!kind || kind === r.kind) && r.capabilities.includes(capability),
-        );
-        if (!matches.length) throw new Error("NO_CAPABILITY");
-        const ready = matches.find((r) => installed.has(r.id));
-        if (ready) {
-          assign(task.id, ready.id);
-          continue;
-        }
-        const vacancy = { taskId: task.id, requestedBy, matches };
-        for (const match of matches) {
-          if (!coverage.has(match)) coverage.set(match, new Set());
-          coverage.get(match)!.add(vacancy);
-        }
+    for (const { capability, kind } of needs) {
+      const matches = candidates.filter(
+        (r) =>
+          (!kind || kind === r.kind) && r.capabilities.includes(capability),
+      );
+      if (!matches.length) throw new Error("NO_CAPABILITY");
+      const existing =
+        matches.find((r) => installed.has(r.id)) ??
+        matches.find((r) => pending.has(r.id));
+      if (existing) {
+        assign(task.id, existing.id);
+        continue;
+      }
+      const vacancy = { taskId: task.id, requestedBy, matches };
+      for (const match of matches) {
+        if (!coverage.has(match)) coverage.set(match, new Set());
+        coverage.get(match)!.add(vacancy);
       }
     }
   }

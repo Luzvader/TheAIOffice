@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { hiringTask, planHiring } from "./hiring.ts";
+import { hiringTask, planHiring, selectResources } from "./hiring.ts";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 const tokens = z.int().positive().max(1_000_000_000);
@@ -62,7 +62,7 @@ export const taskRole = z.enum([
   "specialist",
   "auditor",
 ]);
-const requirements = z
+export const requirements = z
   .array(z.strictObject({ capability: id, kind: kind.optional() }))
   .min(1)
   .max(20);
@@ -113,6 +113,11 @@ type Allocation = { task: Task; available: number };
 
 // La identidad y la política proceden del servidor. La propuesta solo contiene trabajo compartido.
 export function planWork(policy: unknown, actor: string, proposal: unknown) {
+  return prepareWork(policy, actor, proposal).plan;
+}
+
+// Una ejecución conserva su política validada y las reservas de los subárboles.
+export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   const config = policySchema.safeParse(policy);
   if (!config.success) throw new Error("INVALID_POLICY");
   const project = config.data;
@@ -130,13 +135,13 @@ export function planWork(policy: unknown, actor: string, proposal: unknown) {
   )
     throw new Error("FORBIDDEN");
 
-  // Un padre debe existir antes que sus hijos. El mapa es local y se descarta al fallar.
+  // Validar también la ruta antes de descontar saldo en las ampliaciones.
   const allocations = new Map<string, Allocation>();
-  const allocate = (task: Task, index: number) => {
+  const allocate = (task: Task) => {
     if (allocations.has(task.id)) throw new Error("DUPLICATE");
     const parent =
       task.parentId === null ? undefined : allocations.get(task.parentId);
-    if (index === 0) {
+    if (allocations.size === 0) {
       if (task.role !== "ceo" || task.parentId !== null)
         throw new Error("HIERARCHY");
     } else if (!parent || !reports[parent.task.role].includes(task.role)) {
@@ -158,27 +163,32 @@ export function planWork(policy: unknown, actor: string, proposal: unknown) {
     ) {
       throw new Error("BUDGET");
     }
+    const model = route(task, project.models);
     if (parent) parent.available -= task.limit;
     allocations.set(task.id, { task, available: task.limit - task.tokens });
-    return { ...task, model: route(task, project.models) };
+    return { ...task, model };
   };
   const planned = plan.tasks.map(allocate);
-  const { resources, hires } = planHiring(plan.tasks, project.staffing);
-  if (hires.length && project.staffing) {
-    if (planned.length >= 100) throw new Error("INVALID_PLAN");
-    const hr = hiringTask(
-      planned[0]!.id,
-      new Set(allocations.keys()),
-      hires.length * project.staffing.tokensPerHire,
+  function reserveHiring(count: number) {
+    if (!count || !project.staffing) return;
+    if (allocations.size >= 100) throw new Error("INVALID_PLAN");
+    return allocate(
+      hiringTask(
+        planned[0]!.id,
+        new Set(allocations.keys()),
+        count * project.staffing.tokensPerHire,
+      ),
     );
-    planned.splice(1, 0, allocate(hr, 1));
   }
+  const { resources, hires } = planHiring(plan.tasks, project.staffing);
+  const hr = reserveHiring(hires.length);
+  if (hr) planned.splice(1, 0, hr);
   const assignments = planned.map((task) => ({
     ...task,
     ...(resources.has(task.id) && { resources: resources.get(task.id) }),
   }));
 
-  return {
+  const initial = {
     assignments,
     hires,
     inventory,
@@ -189,4 +199,25 @@ export function planWork(policy: unknown, actor: string, proposal: unknown) {
       state: "planned",
     })),
   };
+
+  function requestHire(
+    task: Task,
+    requestedBy: string,
+    needs: z.infer<typeof requirements>,
+    installed: ReadonlySet<string>,
+    pending: ReadonlySet<string>,
+  ) {
+    const selection = selectResources(
+      [{ task, requestedBy, needs }],
+      project.staffing,
+      installed,
+      pending,
+    );
+    return {
+      resources: selection.resources.get(task.id)!,
+      hires: selection.hires,
+      hr: reserveHiring(selection.hires.length),
+    };
+  }
+  return { plan: initial, requestHire };
 }

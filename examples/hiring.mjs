@@ -24,11 +24,12 @@ function entry(id, kind, capability, action) {
 
 const staffing = {
   inventory: { workspaceId, projectId, installed: [] },
-  tokensPerHire: 150,
+  tokensPerHire: 125,
   catalog: [
     entry("contraste-v1", "skill", "contraste", "install"),
     entry("visor-v1", "plugin", "vista-movil", "install"),
     entry("diseno-movil-v1", "agent", "prototipos", "create"),
+    entry("teclado-v1", "skill", "navegacion-teclado", "install"),
   ],
 };
 const policy = { ...project, staffing };
@@ -81,6 +82,25 @@ console.log(
   "CEO → UX → Diseño en cola con",
   assignments.find((a) => a.id === design.id).resources.join(", "),
 );
+
+const active = { attemptId: "ux-en-curso" };
+send(ux.id, "start", active);
+const [, vacancy] = send(ux.id, "request-hire", {
+  ...active,
+  requires: [{ capability: "navegacion-teclado" }],
+});
+console.log("UX en curso → CEO → RRHH · Solicitud de navegación por teclado");
+send(vacancy.taskId, "plan");
+send(vacancy.taskId, "queue");
+send(vacancy.taskId, "start", { attemptId: "prueba-teclado" });
+send(vacancy.taskId, "submit", {
+  attemptId: "prueba-teclado",
+  evidenceId: "teclado-ok",
+});
+send(vacancy.taskId, "accept", {}, "leo");
+const [result] = send(ux.id, "submit", { ...active, evidenceId: "ux-ok" });
+console.log("UX entrega con el mismo intento", result.attemptId);
+staffing.inventory = run.inventory("ines");
 console.log(
   "Siguiente encargo ·",
   planWork(policy, "ines", proposal).hires.length,
