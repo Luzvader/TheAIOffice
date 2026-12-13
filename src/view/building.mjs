@@ -188,6 +188,12 @@ async function request(path, data) {
     });
   const res = await fetch(path, options);
   if (!res.ok) throw new Error(String(res.status));
+  if (!data && path === endpoint()) {
+    return {
+      snapshot: await res.json(),
+      token: res.headers.get("X-Office-CSRF"),
+    };
+  }
   return res.json();
 }
 const endpoint = () => "/projects/" + project.value + "/floors";
@@ -207,8 +213,12 @@ function clear() {
 async function refresh() {
   const ticket = ++generation;
   try {
-    const next = await request(endpoint());
+    const { snapshot: next, token } = await request(endpoint());
     if (ticket !== generation) return;
+    if (!token) throw new Error("Missing session");
+    // Una pestaña puede haber cambiado la sesión compartida entre dos sondeos.
+    if (csrf !== token) dialog.close();
+    csrf = token;
     if (JSON.stringify(board) !== JSON.stringify(next)) {
       if (
         dialog.open &&

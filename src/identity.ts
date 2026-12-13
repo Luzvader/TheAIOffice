@@ -145,6 +145,7 @@ export function createIdentityHandler(pool: Pool, config: Config) {
           accessId.parse(floors[1]),
           post ? await body(req) : undefined,
         );
+        if (!post) res.setHeader("X-Office-CSRF", csrf(token));
         return reply(res, 200, result);
       } catch (error) {
         if (error instanceof Error && error.message === "CONFLICT")
