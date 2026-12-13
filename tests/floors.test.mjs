@@ -244,3 +244,55 @@ test("a reviewer can request changes and a manager can free abandoned work", asy
   await api.logout(tokens.leo);
   await deny(board("leo"));
 });
+test("board shows only valid controls for the viewer, worker, manager and reviewer", async () => {
+  const { actionsFor } = await import("../src/view/floors.mjs");
+  const item = { state: "pending", floor: 0, worker: null, note: null };
+  const board = { user: "leo", manager: false, floors: [{}, {}] };
+  const rights = ["create", "work", "review"];
+  assert.deepEqual(actionsFor(board, [], item), []);
+  assert.deepEqual(actionsFor(board, rights, item), ["start"]);
+  const lead = { ...board, manager: true };
+  assert.deepEqual(actionsFor(lead, rights, item), ["start", "transfer"]);
+  item.state = "running";
+  item.worker = "leo";
+  assert.deepEqual(actionsFor(board, rights, item), ["submit", "release"]);
+  assert.deepEqual(actionsFor(lead, rights, item), [
+    "submit",
+    "finish",
+    "release",
+  ]);
+  item.state = "review";
+  assert.deepEqual(actionsFor(lead, rights, item), ["withdraw"]);
+  item.worker = "ines";
+  assert.deepEqual(actionsFor(board, ["review"], item), ["accept", "correct"]);
+  item.state = "done";
+  assert.deepEqual(actionsFor(lead, rights, item), []);
+});
+test("a hidden floor cannot be discovered by submitting a matching title", async (t) => {
+  const { manager, send, board } = await setup(t);
+  await manager(open("Private"));
+  await manager(add("New service", 1, "delegate"));
+  await manager(grant(0, "leo", ["create"]));
+  await send("leo", add("New service"));
+  assert.equal(list(await board("leo")).length, 1);
+  assert.equal(list(await board(), 1).length, 1);
+  await assert.rejects(
+    manager(step(list(await board())[0], "transfer", { target: 1 })),
+    /CONFLICT/,
+  );
+});
+test("a solo manager can withdraw a submission without self approval", async (t) => {
+  const { manager, board } = await setup(t, true);
+  await manager(add("Prepare"));
+  for (const action of ["start", "submit", "withdraw", "finish"]) {
+    const [item] = list(await board());
+    await manager(
+      step(
+        item,
+        action,
+        ["submit", "finish"].includes(action) ? { note: "Result" } : {},
+      ),
+    );
+  }
+  assert.equal(list(await board())[0].reviewer, null);
+});
