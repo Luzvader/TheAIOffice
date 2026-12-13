@@ -109,6 +109,15 @@ test("cada planta de la consultora identifica a su visitante y a los profesional
     assert.equal(upper.upper, true);
     assert.ok(upper.staff.length > 1);
     assert.ok(upper.staff.some((p) => p.title === unit.roles[2]));
+    const teamRoles = upper.staff.slice(1).map((p) => p.title);
+    upper.stop("meeting");
+    assert.ok(upper.staff.every((p) => !teamRoles.includes(p.title)));
+    assert.equal(upper.staff[0].title, "Dirección");
+    upper.stop("return");
+    assert.deepEqual(
+      upper.staff.slice(1).map((p) => p.title),
+      teamRoles,
+    );
     upper.stop("meeting");
     assert.equal(upper.staff.length, 6);
     assert.equal(upper.staff.filter((p) => p.id === 9).length, 1);

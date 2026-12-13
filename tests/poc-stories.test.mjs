@@ -87,6 +87,7 @@ for (const caseId of ids) {
 }
 
 test("el ensayo de recuperación contrasta objetivos y medidas antes de cerrar", () => {
+  assert.match(step("sysadmin", "prepare").text, /mantenimiento/);
   const rehearsal = step("sysadmin", "verify");
   const [objectiveTime, measuredTime] = numbers(rehearsal.rows[0]);
   const [objectiveLoss, measuredLoss] = numbers(rehearsal.rows[1]);
@@ -98,7 +99,10 @@ test("el ensayo de recuperación contrasta objetivos y medidas antes de cerrar",
 });
 
 test("el SOC concilia los eventos sintéticos y entrega la alerta al analista", () => {
-  const [events] = numbers(step("soc", "intake").rows[0]);
+  const intake = step("soc", "intake");
+  assert.match(intake.text, /da de alta|incorpora/);
+  assert.match(intake.text, /recepción de los 12|recibe los 12/);
+  const [events] = numbers(intake.rows[0]);
   const [routine, expected, escalated] = step("soc", "classify").rows.map(
     ([key, value]) => Number(value),
   );

@@ -553,3 +553,28 @@ test("cambiar de caso limpia el ejercicio, los roles y el avance automático", a
   assert.equal(activity().children[1].getAttribute("aria-pressed"), "false");
   assert.ok(roster().includes("Control financiero"));
 });
+
+test("el cierre distingue un intento fallido de la entrega y permite corregirlo", async (t) => {
+  const { get, click, jump, key } = await textGuide(t, true);
+  const item = (name) =>
+    get("story-page").children[2].children.find((n) => n.className === name);
+  for (const [id, index, answer] of [
+    ["sysadmin", 3, /120 de 120/],
+    ["soc", 3, /EV-12/],
+    ["finance", 2, /24.000/],
+    ["personal", 3, /560/],
+  ]) {
+    click("choose-" + id);
+    key("End");
+    assert.equal(item("correction"), undefined);
+    jump(index);
+    item("activity-buttons").children[0].onclick();
+    key("End");
+    assert.match(item("correction")?.textContent ?? "", answer);
+    click("back");
+    assert.match(item("prompt").textContent, /Tu prueba/);
+    item("activity-buttons").children[1].onclick();
+    key("End");
+    assert.equal(item("correction"), undefined);
+  }
+});
