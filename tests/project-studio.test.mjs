@@ -1417,6 +1417,7 @@ test("el editor usa la semilla del plano y conserva la selección al ampliar y p
   checkStudio(scene, site, 7);
   assert.equal(scene.current.id, last.dataset.room);
   get("members").children[6].onclick();
+  get("edit-desk").onclick();
   get("agent-name").value = "Luz";
   get("agent-name").oninput();
   get("preview-edit").onclick();

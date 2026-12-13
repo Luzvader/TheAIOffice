@@ -1,5 +1,5 @@
 import { capacity, extraStaff } from "./staffing.mjs";
-import { wingLayout, wingPose } from "./expansion.mjs";
+import { seatFor } from "./site.mjs";
 import { actor, cast } from "./activity.mjs";
 import { mergeScene } from "./office.mjs";
 import { rooms, staff } from "./day.mjs";
@@ -22,7 +22,7 @@ const text = (name, size) =>
   name.length <= size &&
   !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(name);
 
-// Una sola transformación del plano v1 para cámaras, mobiliario y agentes.
+// Conserva el contrato y las comprobaciones del plano v1 almacenado.
 export function projectLayout(plan, previous) {
   const limits = capacity(5, plan);
   if (previous) capacity(5, limits, previous);
@@ -114,8 +114,7 @@ export function projectLayout(plan, previous) {
     )
       bad();
     if (a.desk > 5) {
-      // Las coordenadas del anexo pertenecen al plano 2D. La maqueta
-      // comparte el cálculo de puestos con el resto de la oficina.
+      // El formato v1 conserva estas coordenadas, independientes de la vista actual.
       const i = a.desk - 6;
       if (
         a.roomId !== "annex" ||
@@ -177,62 +176,88 @@ export function projectStaff(plan, snapshot) {
   });
 }
 
-// Mantener el movimiento del motor original y calcular cada recorrido desde el pasillo real.
-export function projectActivity(floor) {
-  const actors = new Map();
-  const extra = new Map();
-  const meeting = floor.rooms.find((r) => r.id === "meet");
-  const update = (staff, instant = false) => {
-    const wing = wingLayout(staff);
-    extra.clear();
-    for (const p of staff) {
-      if (p.id >= 10) {
-        extra.set(p.id, wingPose(wing, p));
-        continue;
-      }
-      const seat = floor.seats.find((s) => s.desk === p.desk);
-      const room = floor.rooms.find((r) => r.id === seat.roomId);
-      const meet = p.state === "planned";
-      const target = meet ? meeting : room;
-      const side = target.z > floor.aisle ? 1 : -1;
-      const offset = meet
-        ? [-1.8, -0.9, 0, 0.9, 1.8][p.desk - 1]
-        : seat.x - room.x;
-      const path = [
-        [target.x, floor.aisle],
-        [target.x, target.door + side * 0.56],
-        [target.x + offset, target.door + side * 0.56],
-        [
-          meet ? target.x + offset : seat.x,
-          meet ? target.z - side * 1.1 : seat.z,
-        ],
-      ];
-      const action = meet
-        ? "talk"
-        : p.state === "running"
-          ? "type"
-          : p.state && p.state !== "accepted"
-            ? "check"
-            : "stand";
-      const dest = {
-        place: target.id,
-        action,
-        path,
-        sit: meet ? 0 : 1,
-        angle: meet && side < 0 ? Math.PI : 0,
-      };
-      if (!actors.has(p.id)) actors.set(p.id, actor(dest));
-      actors.get(p.id).go(dest, 0, instant);
-      if (instant) actors.get(p.id).step(1);
-    }
+// Cada recorrido arranca en el pasillo que comunica las bandas. Al cambiar de
+// destino, actor() desanda la ruta hasta el último tramo compartido.
+function approach(site, room) {
+  return [
+    [site.lane, room.aisle],
+    [room.x, room.aisle],
+    [room.x, room.door],
+  ];
+}
+
+function workplace(site, room, seat) {
+  const path = approach(site, room);
+  const { x, z, angle } = seat;
+  if (room.kind === "ceo") {
+    const side = x - 2.35;
+    path.push([x, room.door - 0.8], [side, room.door - 0.8], [side, z]);
+  } else {
+    const near = room.z - 2.3;
+    path.push([room.x, near]);
+    if (angle) {
+      const side = room.x + (x < room.x ? -3.2 : 3.2);
+      path.push([side, near], [side, room.z + 2.3], [x, room.z + 2.3]);
+    } else path.push([x, near]);
+  }
+  path.push([x, z]);
+  return { place: room.id, path, angle, sit: 1 };
+}
+
+function meeting(site, room, index) {
+  const path = approach(site, room);
+  const { x, z } = room;
+  const side = index % 2 ? -1 : 1;
+  path.push([x, z + 1.88]);
+  if (index === 0) {
+    path.push([x - 2.85, z + 1.88], [x - 2.85, z - 1.1], [x, z - 1.1]);
+  } else if (index < 3) {
+    path.push([x + side * 2.03, z + 1.88], [x + side * 2.03, z + 0.15]);
+  } else {
+    path.push([x + (index - 4) * 1.2, z + 1.6]);
+  }
+  return {
+    place: room.id,
+    path,
+    action: "talk",
+    sit: index < 3 ? 1 : 0,
+    angle: index === 0 ? 0 : index < 3 ? -side * 1.32 : Math.PI,
   };
+}
+
+export function projectActivity(site) {
+  const actors = new Map();
+  const rooms = new Map(site.rooms.map((r) => [r.id, r]));
+  const meetings = new Map(
+    site.rooms.filter((r) => r.kind === "meeting").map((r) => [r.number, r]),
+  );
+  function update(staff, instant = false) {
+    for (const p of staff) {
+      const seat = seatFor(site, p);
+      const dest =
+        p.state === "planned"
+          ? meeting(site, meetings.get(Math.ceil(p.desk / 6)), (p.desk - 1) % 6)
+          : {
+              ...workplace(site, rooms.get(seat.roomId), seat),
+              action:
+                p.state === "running"
+                  ? "type"
+                  : p.state && p.state !== "accepted"
+                    ? "check"
+                    : "stand",
+            };
+      if (!actors.has(p.id)) actors.set(p.id, actor(dest));
+      const person = actors.get(p.id);
+      person.go(dest, 0, instant);
+      if (instant) person.step(1);
+    }
+  }
   return {
     update,
     step: (dt) => {
       for (const a of actors.values()) a.step(dt);
     },
     pose(id) {
-      if (extra.has(id)) return extra.get(id);
       const pose = actors.get(id).pose();
       return {
         ...pose,
