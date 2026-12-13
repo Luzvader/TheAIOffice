@@ -1,0 +1,772 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const snapshot = (...states) =>
+  states.map((state, i) => ({
+    desk: i + 1,
+    state,
+    role: ["ceo", "leader", "specialist", "specialist", "auditor"][i],
+    version: 2,
+  }));
+test("el flujo de sesión solo publica la escena validada, sin revivir una conexión cerrada", async () => {
+  const { subscribe, runPath } = await import("../src/view/link.mjs");
+  const id = "49352346-c810-4e27-acbf-149e65a5d19c";
+  const path = runPath("portal", id);
+  assert.equal(path, "/projects/portal/runs/" + id + "/events");
+  for (const bad of ["../", "a/b", "a?", "", "https://a"])
+    assert.throws(() => runPath(bad, id));
+  assert.throws(() => runPath("portal", "wrong"));
+  const results = [];
+  let source;
+  class Stream {
+    constructor(url) {
+      assert.equal(url, path);
+      source = this;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const connect = () => subscribe(path, (scene) => results.push(scene), Stream);
+  const stop = connect();
+  const emit = (data) => source.onmessage({ data: JSON.stringify(data) });
+  emit([]);
+  const work = snapshot("running");
+  emit(work);
+  emit(work);
+  emit([{ ...work[0], state: "draft", version: 1 }]);
+  assert.deepEqual(results, [[], work]);
+  emit([{ ...work[0], title: "ignored" }]);
+  assert.ok(source.closed);
+  assert.equal(results.at(-1), null);
+  const late = source.onmessage;
+  stop();
+  connect();
+  emit(work);
+  source.onerror();
+  late({ data: JSON.stringify(work) });
+  assert.equal(results.at(-1), null);
+});
+test("el ejemplo local recorre el motor de tareas y emite estados públicos", async () => {
+  const { officeRun } = await import("../examples/office-run.mjs");
+  const run = officeRun();
+  assert.throws(() => run.advance("work"));
+  for (const [command, i, state] of [
+    ["meet", 1, "planned"],
+    ["assign", 3, "planned"],
+    ["work", 3, "running"],
+    ["review", 3, "review"],
+    ["finish", 3, "accepted"],
+  ]) {
+    run.advance(command);
+    assert.equal(run.snapshot()[i].state, state);
+    assert.deepEqual(Object.keys(run.snapshot()[i]).sort(), [
+      "desk",
+      "role",
+      "state",
+      "version",
+    ]);
+  }
+  assert.ok(run.snapshot().every((s) => s.state === "accepted"));
+});
+test("cada planta conserva sus formas y decoración, y descarta preferencias corruptas", async () => {
+  const { design, saveLayout, loadLayout } = await import(
+    "../src/view/layout.mjs"
+  );
+  const cache = new Map();
+  const storage = {
+    getItem: (k) => cache.get(k),
+    setItem: (k, v) => cache.set(k, v),
+  };
+  const style = design({
+    sun: "circle",
+    moon: "square",
+    wood: "#20cb5e",
+    plant: false,
+    lamp: true,
+    secret: "x",
+  });
+  assert.equal(style.secret, undefined);
+  assert.ok(saveLayout(storage, "portal", 2, style));
+  assert.deepEqual(loadLayout(storage, "portal", 2), style);
+  assert.deepEqual(loadLayout(storage, "portal", 0), design());
+  assert.deepEqual(loadLayout(storage, "next", 2), design());
+  assert.deepEqual(design({ sun: "weird", wood: "red", plant: 1 }), design());
+  assert.deepEqual(loadLayout({ getItem: () => "/" }, "portal", 2), design());
+  assert.equal(saveLayout(null, "portal", 2, style), false);
+});
+test("las tres formas agrupan los puestos, sus rutas rodean las mesas y el editor modifica la geometría", async () => {
+  const { layout, design } = await import("../src/view/layout.mjs");
+  const { buildOffice } = await import("../src/view/model.mjs");
+  const { staff, day } = await import("../src/view/day.mjs");
+  for (const sun of ["square", "rectangle", "circle"]) {
+    const style = design({
+      sun,
+      wood: "#bb2266",
+      plant: false,
+      art: false,
+      lamp: false,
+      rug: false,
+    });
+    const { tables, seats } = layout(style);
+    const scene = buildOffice(style, "both");
+    assert.ok(scene.world.getObjectByName("stairs"));
+    assert.ok(scene.world.getObjectByName("lift"));
+    for (const name of ["plant", "art", "lamp", "rug"])
+      assert.ok(!scene.world.getObjectByName(name));
+    const top = scene.world.getObjectByName("sun-top");
+    assert.equal(top.material.color.getHex(), 0xbb2266);
+    assert.equal(
+      top.geometry.type,
+      sun === "circle" ? "CylinderGeometry" : "BoxGeometry",
+    );
+    assert.equal(top.scale.x === top.scale.z, sun !== "rectangle");
+    assert.ok(
+      seats.get(3)[0] < seats.get(2)[0] && seats.get(4)[0] > seats.get(2)[0],
+    );
+    const frame = day(style);
+    for (let t = 0; t < 118; t += 0.1)
+      for (const person of staff) {
+        const { x, z, action } = frame(person, t);
+        if (action === "walk")
+          for (const table of tables) {
+            const dx = Math.abs(table.x - x),
+              dz = Math.abs(table.z - z);
+            assert.ok(
+              Math.hypot(
+                Math.max(0, dx - table.w / 2),
+                Math.max(0, dz - table.d / 2),
+              ) >= 0.39,
+              person.name + " " + t,
+            );
+          }
+      }
+  }
+});
+test("el reparto se activa por cambios del motor, se mantiene sin reloj cíclico y responde al cierre", async () => {
+  const { activity, cast } = await import("../src/view/activity.mjs");
+  const scene = activity();
+  const update = (...states) => scene.update(cast(snapshot(...states)));
+  const tick = (t) => {
+    for (let i = 0; i < 20 * t; i++) scene.step(0.05);
+  };
+  update("draft", "draft", "draft");
+  tick(3);
+  assert.equal(scene.pose(3).place, "break");
+  update("planned", "planned", "draft");
+  tick(18);
+  assert.equal(scene.pose(2).place, "ceo");
+  assert.equal(scene.pose(1).action, "talk");
+  update("running", "running", "planned");
+  tick(18);
+  assert.equal(scene.pose(2).place, "sun");
+  assert.equal(scene.pose(3).place, "sun");
+  update("running", "running", "running");
+  tick(135);
+  assert.equal(scene.pose(3).action, "type");
+  update("running", "running", "review");
+  tick(14);
+  assert.equal(scene.pose(3).action, "check");
+  update("accepted", "accepted", "accepted");
+  tick(25);
+  for (const id of [1, 2, 3]) assert.equal(scene.pose(id).place, "break");
+  scene.update([]);
+  assert.equal(scene.pose(3), undefined);
+});
+test("agentes reasignados por rol y cortes de trayecto sin saltos ni cruces de tabiques", async () => {
+  const { activity, cast } = await import("../src/view/activity.mjs");
+  const roster = cast([
+    { desk: 11, role: "ceo", state: "running", version: 5 },
+    { desk: 1, role: "leader", state: "running", version: 4 },
+  ]);
+  assert.equal(roster.find((p) => p.id === 1).desk, 11);
+  assert.equal(roster.find((p) => p.id === 2).desk, 1);
+  const scene = activity();
+  let prev;
+  for (let i = 0; i < 1200; i++) {
+    if (i === 0 || i === 33 || i === 165 || i === 554)
+      scene.update(
+        cast(
+          snapshot(
+            "planned",
+            "planned",
+            i === 0
+              ? "draft"
+              : i === 33
+                ? "planned"
+                : i === 165
+                  ? "running"
+                  : "cancelled",
+          ),
+        ),
+      );
+    scene.step(0.04);
+    const pos = scene.pose(3);
+    if (prev) assert.ok(Math.hypot(pos.x - prev.x, pos.z - prev.z) < 0.16);
+    if (Math.abs(pos.z + 1.6) < 0.2) assert.ok(Math.abs(pos.x) < 1.4);
+    prev = pos;
+  }
+  assert.equal(prev.place, "break");
+});
+test("solo una delegación nueva a una planta visible convoca al SubCEO, sin copiar títulos ni notas", async () => {
+  const { delegations } = await import("../src/view/link.mjs");
+  const check = delegations("portal");
+  const item = {
+    id: "a",
+    objective: true,
+    title: "private",
+    state: "pending",
+    version: 1,
+  };
+  const floor = (number, items = []) => ({ number, items });
+  const board = (...floors) => ({ project: "portal", floors });
+  const main = floor(0);
+  assert.deepEqual(check(board(main, floor(1, [item]))).visits, []);
+  const next = board(
+    main,
+    floor(1, [item, { ...item, id: "b", objective: false }]),
+    floor(2),
+  );
+  assert.deepEqual(check(next).visits, []);
+  next.floors[2].items.push({ ...item, id: "c" });
+  assert.deepEqual(check(next), { levels: [0, 1, 2], visits: [2] });
+  assert.deepEqual(check(next).visits, []);
+  assert.deepEqual(check(board(floor(2, [item]))), { levels: [2], visits: [] });
+  assert.throws(() => check({ project: "other", floors: [] }));
+});
+test("el SubCEO sale de su despacho, baja, recibe el encargo delante del CEO y regresa", async () => {
+  const { visit } = await import("../src/view/visit.mjs");
+  for (const mode of ["stairs", "lift", "both"]) {
+    const trip = visit(2, mode);
+    const frames = Array.from(
+      { length: Math.ceil(trip.duration * 20) + 1 },
+      (_, i) => trip.at(i / 20),
+    );
+    assert.equal(frames[0].floor, 2);
+    assert.equal(frames[0].x, -7.6);
+    assert.equal(frames.at(-1).floor, 2);
+    assert.equal(frames.at(-1).x, -7.6);
+    const arrive = frames.findIndex((f) => f.card > 0);
+    assert.ok(arrive > 0);
+    assert.equal(frames[arrive].floor, 0);
+    assert.ok(
+      Math.abs(frames[arrive].x + 7.6) < 1.4 && frames[arrive].z < -2.4,
+    );
+    assert.ok(
+      frames
+        .slice(0, arrive)
+        .some(
+          (f) =>
+            f.x > 11.5 &&
+            f.y > 0.3 &&
+            f.via === (mode === "stairs" ? "stairs" : "lift"),
+        ),
+    );
+    for (let i = 1; i < frames.length; i++) {
+      const a = frames[i - 1],
+        b = frames[i];
+      assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 0.2);
+      if (Math.abs(b.z + 1.6) < 0.2 && b.x < 11.5)
+        assert.ok(Math.abs(b.x + 7.6) < 1.4);
+    }
+    if (mode === "both")
+      assert.ok(
+        frames.slice(arrive).some((f) => f.via === "stairs" && f.y > 0.3),
+      );
+  }
+});
+test("el escenario actualiza encuadre, actores y fondo tras cambiar de planta sin dejar bocadillos antiguos", async () => {
+  const { stage } = await import("../src/view/stage.mjs");
+  const { subCEO, visit } = await import("../src/view/visit.mjs");
+  const { design } = await import("../src/view/layout.mjs");
+  const canvas = {
+    clientWidth: 960,
+    clientHeight: 800,
+    classList: { toggle() {} },
+    style: {},
+  };
+  const bubbles = new Set();
+  const speeches = {
+    ownerDocument: {
+      createElement: () => ({
+        style: {},
+        remove() {
+          bubbles.delete(this);
+        },
+      }),
+    },
+    append(b) {
+      bubbles.add(b);
+    },
+  };
+  let size = 0;
+  const view = stage(
+    canvas,
+    speeches,
+    () => {},
+    () => {},
+    {
+      shadowMap: {},
+      setDrawingBufferSize() {},
+      setRenderTarget() {},
+      render(_, camera) {
+        size = camera.right;
+      },
+    },
+  );
+  assert.equal(bubbles.size, 0, "el montaje espera a recibir el reparto");
+  view.draw(0, 0, true);
+  const previous = size;
+  const trip = visit(1, "both");
+  view.configure({
+    style: design(),
+    mode: "both",
+    staff: [subCEO],
+    sample: (_, t) => trip.at(t),
+    cards: () => [],
+  });
+  assert.deepEqual(view.draw(0, 0, true), [trip.at(0)]);
+  assert.equal(bubbles.size, 1);
+  assert.ok(size > previous);
+  view.configure({ style: design(), staff: [] });
+  view.draw(0, 0, true);
+  assert.equal(bubbles.size, 0);
+});
+test("el inicio distingue el ejemplo y la sesión y permite elegir planta, conexión y formas de equipo", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(
+    new URL("../src/view/index.html", import.meta.url),
+    "utf8",
+  );
+  for (const id of [
+    "office-toggle",
+    "floors",
+    "connection-type",
+    "sun-shape",
+    "moon-shape",
+    "run-link",
+    "advance",
+    "delegate",
+  ])
+    assert.ok(html.includes('id="' + id + '"'), id);
+  assert.match(html, /connect-src 'self'/);
+  assert.doesNotMatch(html, /unsafe-inline|unsafe-eval/);
+});
+test("un cambio de sesión o el vencimiento de la planta no reanuda visitas", async () => {
+  const { delegations, watchFloors } = await import("../src/view/link.mjs");
+  const check = delegations("portal");
+  const board = {
+    project: "portal",
+    user: "a",
+    floors: [
+      { number: 0, items: [] },
+      { number: 1, items: [] },
+    ],
+  };
+  check(board);
+  board.user = "b";
+  board.floors[1].items = [{ id: "one", objective: true, state: "pending" }];
+  assert.deepEqual(check(board).visits, []);
+  board.floors[1].expired = true;
+  assert.deepEqual(check(board).levels, [0]);
+  const observed = [];
+  let next;
+  const stop = watchFloors(
+    "portal",
+    (value) => observed.push(value),
+    async (url) => {
+      assert.equal(url, "/projects/portal/floors");
+      return {
+        ok: true,
+        headers: { get: () => (observed.length ? "new" : "first") },
+        json: async () => board,
+      };
+    },
+    (callback) => {
+      next = callback;
+    },
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  await next();
+  assert.deepEqual(observed, [{ levels: [0], visits: [] }, null]);
+  stop();
+});
+test("el flujo no admite puestos y versiones fuera del contrato de publicación", async () => {
+  const { subscribe } = await import("../src/view/link.mjs");
+  for (const data of [
+    [{ ...snapshot("draft")[0], desk: 101 }],
+    [{ ...snapshot("draft")[0], version: 2147483648 }],
+    Array(101).fill(snapshot("draft")[0]),
+  ]) {
+    let source, result;
+    subscribe(
+      "/local/events",
+      (r) => {
+        result = r;
+      },
+      class {
+        constructor() {
+          source = this;
+        }
+        close() {}
+      },
+    );
+    source.onmessage({ data: JSON.stringify(data) });
+    assert.equal(result, null);
+  }
+});
+test("dos líderes aprovechan ambos grupos y una planificación simultánea empieza en Dirección", async () => {
+  const { cast, activity } = await import("../src/view/activity.mjs");
+  const group = [
+    "ceo",
+    "leader",
+    "leader",
+    "specialist",
+    "specialist",
+    "specialist",
+    "specialist",
+  ].map((role, i) => ({ desk: i + 1, state: "planned", role, version: 2 }));
+  const people = cast(group);
+  assert.equal(people.filter((p) => p.id).length, 7);
+  const scene = activity();
+  scene.update(cast(group.map((p) => ({ ...p, state: "draft" }))));
+  scene.update(people);
+  const recipients = new Set();
+  for (let i = 0; i < 1300; i++) {
+    scene.step(0.04);
+    for (const { to } of scene.cards) recipients.add(to);
+  }
+  assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
+});
+function mockView(t) {
+  const errors = t.mock.method(console, "error", () => {});
+  const contexts = [];
+
+  class Element {
+    children = [];
+    value = "";
+    hidden = true;
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+    }
+    get firstElementChild() {
+      return this.children[0];
+    }
+    textContent = "";
+    dataset = {};
+    style = {};
+    classList = { add() {}, toggle() {}, remove() {} };
+    setAttribute() {}
+    addEventListener() {}
+    replaceChildren(...items) {
+      this.children = items;
+    }
+    append(...items) {
+      this.children.push(...items);
+    }
+    add(item) {
+      this.children.push(item);
+    }
+    querySelector() {
+      return new Element();
+    }
+    focus() {}
+    getContext(type) {
+      contexts.push(type);
+      return null;
+    }
+  }
+  const elements = new Map();
+  function get(id) {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  }
+  let source;
+  const globals = {
+    matchMedia: () => ({ matches: false }),
+    Option: Element,
+    window: new EventTarget(),
+    EventSource: class {
+      constructor(path) {
+        this.path = path;
+        source = this;
+      }
+      close() {
+        this.closed = true;
+      }
+    },
+    requestAnimationFrame: () => {},
+    cancelAnimationFrame: () => {},
+    location: {
+      protocol: "http:",
+      hash: "#project=example&run=49352346-c810-4e27-acbf-149e65a5d19c",
+    },
+    document: {
+      getElementById: get,
+      querySelectorAll: () => [],
+      createElementNS: () => new Element(),
+      createElement: () => new Element(),
+      addEventListener() {},
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, name, old);
+      else delete globalThis[name];
+    });
+  }
+  return { errors, contexts, get, source: () => source };
+}
+test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { errors, contexts, get, source } = mockView(t);
+  const labels = { draft: "Borrador", running: "En curso" };
+  await studio({}, labels);
+  assert.equal(source(), undefined);
+  location.protocol = "https:";
+  await studio({}, labels);
+  const roles = ["ceo", "leader", ...Array(5).fill("specialist")];
+  const emit = (state, version) =>
+    source().onmessage({
+      data: JSON.stringify(
+        roles.map((role, i) => ({ desk: i + 1, state, role, version })),
+      ),
+    });
+  emit("draft", 1);
+  assert.match(get("members").children.at(-1).textContent, /Borrador/);
+  emit("running", 2);
+  assert.match(get("members").children.at(-1).textContent, /En curso/);
+  source().onerror();
+  assert.ok(source().closed);
+  assert.equal(get("members").children.length, 0);
+  assert.equal(get("live").textContent, "Sin conexión");
+  assert.equal(errors.mock.callCount(), 0);
+  assert.deepEqual(contexts, ["webgl2", "webgl2"]);
+});
+
+test("la lista de la oficina comparte selección y evidencia del encargo, incluso al cambiar y perder acceso sin WebGL", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { createOfficePlan } = await import("../src/floor-plan.ts");
+  const { get, source } = mockView(t);
+  location.protocol = "https:";
+  location.pathname = "/studio";
+  location.hash = "";
+  const office = createOfficePlan("norte", "web", crypto.randomUUID());
+  const reports = ["Alta", "Baja"].map((summary, i) => ({
+    officeId: office.id,
+    summary,
+    state: "review",
+    correlationId: crypto.randomUUID(),
+    evidence: [{ agentId: office.agents[2].id, result: "Evidencia " + i }],
+  }));
+  t.mock.method(globalThis, "fetch", async (path) =>
+    Response.json(
+      path === "/session"
+        ? { csrf: "a".repeat(43) }
+        : path.endsWith("access")
+          ? { canEdit: false }
+          : path.endsWith("tasks")
+            ? { tasks: reports }
+            : office,
+    ),
+  );
+  await studio(null, { review: "En revisión", running: "En curso" });
+  get("gate-project").value = "web";
+  get("gate-form").onsubmit({ preventDefault() {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(get("project-gate").open, false);
+  assert.equal(get("profile-editor").hidden, true);
+  assert.equal(get("members").children.length, 5);
+  assert.equal(get("rooms").children.length, 7);
+  const first = source();
+  const emit = (channel, state) =>
+    channel.onmessage({
+      data: JSON.stringify(
+        office.agents.map(({ desk, role }) => ({
+          desk,
+          role,
+          state,
+          version: 1,
+        })),
+      ),
+    });
+  emit(first, "review");
+  get("members").children[2].onclick();
+  assert.equal(get("task").textContent, "En revisión");
+  assert.equal(get("who").textContent, office.agents[2].name + " · Diseño");
+  assert.equal(get("evidence").textContent, "Evidencia 0");
+  assert.equal(get("edit-desk").hidden, true);
+  get("office-toggle").onclick();
+  get("choose-task").value = reports[1].correlationId;
+  get("choose-task").onchange();
+  assert.ok(first.closed);
+  emit(first, "review");
+  assert.doesNotMatch(get("task").textContent, /En revisión/);
+  emit(source(), "running");
+  assert.equal(get("task").textContent, "En curso");
+  assert.equal(get("evidence").textContent, "Evidencia 1");
+  get("close-office").onclick();
+  get("unfollow").onclick();
+  assert.equal(get("following").hidden, true);
+  get("members").children[2].onclick();
+  source().onerror();
+  assert.equal(get("project-gate").open, true);
+  assert.equal(get("members").children.length, 0);
+  assert.equal(get("choose-task").children.length, 0);
+  assert.equal(get("who").textContent, "");
+  assert.equal(get("evidence").textContent, "");
+  assert.equal(get("view").hidden, true);
+});
+test("el ejemplo local comparte las acciones entre pestañas y solo permite cambios desde su origen", async () => {
+  const { localEvents } = await import("../examples/office-run.mjs");
+  const origin = "http://127.0.0.1:4173";
+  const handler = localEvents(origin);
+  function call(url, method = "GET", headers = {}) {
+    const res = {
+      messages: [],
+      setHeader() {},
+      writeHead(status) {
+        this.status = status;
+        return this;
+      },
+      write(text) {
+        this.messages.push(JSON.parse(text.slice(6)));
+        return true;
+      },
+      end() {},
+      on(_, close) {
+        this.close = close;
+      },
+    };
+    handler({ url, method, headers }, res);
+    return res;
+  }
+  const a = call("/local/events"),
+    b = call("/local/events");
+  const headers = { origin, "x-office-example": "1" };
+  assert.equal(call("/local/meet", "POST", { origin }).status, 404);
+  assert.equal(
+    call("/local/meet", "POST", { ...headers, origin: "https://other.invalid" })
+      .status,
+    404,
+  );
+  assert.equal(call("/local/reset", "POST", headers).status, 409);
+  assert.equal(a.messages.length, 1);
+  for (const command of ["meet", "assign", "work", "review", "finish", "reset"])
+    assert.equal(call("/local/" + command, "POST", headers).status, 204);
+  assert.deepEqual(a.messages, b.messages);
+  assert.equal(a.messages[3][2].state, "running");
+  assert.deepEqual(a.messages.at(-2), []);
+  assert.deepEqual(a.messages.at(-1), a.messages[0]);
+  b.close();
+  call("/local/meet", "POST", headers);
+  assert.equal(a.messages.length, b.messages.length + 1);
+});
+
+test("la reconexión ignora aperturas tardías y espera la retirada de la cookie antes del siguiente código", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { createOfficePlan } = await import("../src/floor-plan.ts");
+  const { get } = mockView(t);
+  location.protocol = "https:";
+  location.pathname = "/studio";
+  location.hash = "";
+  const web = createOfficePlan("norte", "web", crypto.randomUUID());
+  const portal = createOfficePlan("norte", "portal", crypto.randomUUID());
+  let pending,
+    loginSignal,
+    session = "w".repeat(43);
+  const credentials = [];
+  const verified = [];
+  const timers = new Map();
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    timers.set(fn, fn);
+    return fn;
+  });
+  t.mock.method(globalThis, "clearTimeout", (fn) => timers.delete(fn));
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path === "/login") {
+      const { code } = JSON.parse(options.body);
+      credentials.push(code);
+      if (code === "segundo") {
+        session = "s".repeat(43);
+        return Response.json({ csrf: session });
+      }
+      loginSignal = options.signal;
+      pending = Promise.withResolvers();
+      return pending.promise;
+    }
+    if (path === "/logout") {
+      assert.equal(options.headers["X-Office-CSRF"], session);
+      pending = Promise.withResolvers();
+      const response = await pending.promise;
+      // El navegador aplica Set-Cookie al recibir la respuesta, antes del código de la vista.
+      if (response.status === 204) session = null;
+      return response;
+    }
+    if (!session) return new Response(null, { status: 403 });
+    if (path === "/session") verified.push(session);
+    return Response.json(
+      path === "/session"
+        ? { csrf: session }
+        : path.endsWith("access")
+          ? { canEdit: false }
+          : path.endsWith("tasks")
+            ? { tasks: [] }
+            : path.startsWith("/projects/web/")
+              ? web
+              : portal,
+    );
+  });
+  await studio(null, {});
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  async function enter(id, code = "") {
+    get("gate-project").value = id;
+    get("gate-code").value = code;
+    get("gate-form").onsubmit({ preventDefault() {} });
+    await flush();
+  }
+  for (const ok of [true, false]) {
+    await enter("portal", "ejemplo");
+    window.dispatchEvent(new Event("offline"));
+    await enter("web");
+    assert.equal(get("project-name").textContent, web.name);
+    if (ok) pending.resolve(Response.json({}));
+    else pending.reject(new Error("NETWORK"));
+    await flush();
+    assert.equal(get("project-name").textContent, web.name);
+    assert.ok(loginSignal.aborted);
+    assert.equal(timers.size, 1);
+    get("switch-project").onclick();
+    assert.equal(timers.size, 0);
+  }
+  await enter("web");
+  const logout = get("leave-project").onclick();
+  window.dispatchEvent(new Event("offline"));
+  await enter("portal", "segundo");
+  assert.deepEqual(credentials, ["ejemplo", "ejemplo"]);
+  assert.equal(get("enter-office").disabled, true);
+  assert.equal(get("gate-code").disabled, true);
+  assert.equal(timers.size, 0);
+  pending.resolve(new Response(null, { status: 204 }));
+  await logout;
+  assert.equal(session, null);
+  assert.equal(get("enter-office").disabled, false);
+  assert.equal(get("gate-code").disabled, false);
+  await enter("portal", "segundo");
+  assert.deepEqual(credentials, ["ejemplo", "ejemplo", "segundo"]);
+  assert.equal(get("project-name").textContent, portal.name);
+  assert.equal(timers.size, 1);
+  const refresh = [...timers.keys()][0];
+  const before = verified.length;
+  await refresh();
+  assert.ok(verified.length > before);
+  assert.equal(verified.at(-1), "s".repeat(43));
+  assert.equal(get("project-name").textContent, portal.name);
+  get("switch-project").onclick();
+  assert.equal(timers.size, 0);
+});
