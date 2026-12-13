@@ -1089,6 +1089,10 @@ test("el panel solo aparece en la jornada y el HTML carga los controles comparti
   );
   for (const id of ["floor-staffing", "project-staffing", "project-occupancy"])
     assert.ok(page.includes('id="' + id + '"'));
+  assert.match(
+    page,
+    /<p id="floor-team-status" role="status"><\/p>\s*<div id="floor-staffing"/,
+  );
   assert.ok(page.includes('href="staffing.css"'));
   for (const hash of ["#local", "#project=web&run=invalid"])
     await t.test(hash, async (t) => {
@@ -1164,7 +1168,7 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
   stale.limit.value = "14";
   await stale.save.onclick();
   assert.deepEqual(data, persisted);
-  assert.match(b.get("settings-status").textContent, /otra pestaña/);
+  assert.match(b.get("floor-team-status").textContent, /otra pestaña/);
   assert.equal(b.staff[8].team, "Web");
   assert.match(b.panel().count.textContent, /9 de 12/);
   assert.notEqual(b.panel().save, stale.save);
@@ -1173,6 +1177,7 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
   b.panel().limit.value = "14";
   await b.panel().save.onclick();
   assert.match(b.panel().count.textContent, /9 de 14/);
+  assert.equal(b.get("floor-team-status").textContent, "");
   await t.test(
     "la recarga conserva cada equipo en su planta",
     async (other) => {
