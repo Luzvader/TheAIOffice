@@ -102,3 +102,10 @@ GEMINI.md
 !/src/view/studio.css
 !/src/view/studio.mjs
 !/src/view/stage.mjs
+!/tests/activity.test.mjs
+!/src/view/layout.mjs
+!/src/view/activity.mjs
+!/src/view/link.mjs
+!/src/view/settings.mjs
+!/src/view/visit.mjs
+!/examples/office-run.mjs
