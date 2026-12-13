@@ -515,3 +515,23 @@ test("la auditoría conserva el actor de sesiones revocadas o caducadas sin volv
     ["ana", "leo", null],
   );
 });
+
+test("los valores deben admitir una conversión reversible entre UTF-16 y UTF-8 antes de cifrarse", async (t) => {
+  const { vault, ana, code } = await setup(t);
+  const input = sample();
+  const valid = input + String.fromCodePoint(0x1f512);
+  const a = await vault.seal(ana, valid);
+  assert.ok((await vault.reveal(ana, a.id, code("ana"))) === valid);
+  for (const suffix of [0xd800, 0xdc00]) {
+    const invalid = input + String.fromCharCode(suffix);
+    await assert.rejects(vault.seal(ana, invalid), denied);
+  }
+  assert.deepEqual(await vault.list(ana), [a]);
+});
+
+test("la clave de recuperación configurada debe ser pública", async (t) => {
+  const { reopen } = await setup(t);
+  assert.throws(() => reopen(undefined, { recoveryKey: master() }), {
+    message: "INVALID_VAULT",
+  });
+});
