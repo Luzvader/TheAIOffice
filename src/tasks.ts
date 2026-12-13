@@ -69,6 +69,7 @@ type Task = View & {
   attemptId?: string;
   worker?: string;
   pendingCancel: boolean;
+  afterCancel: "cancelled" | "failed";
 };
 
 export type TaskEvent = Readonly<
@@ -174,6 +175,7 @@ export function createTaskRun({
       version: 0,
       attempts: 0,
       pendingCancel: false,
+      afterCancel: "cancelled",
     };
     tasks.set(id, task);
     record(task, "draft", "created", creator, correlationId);
@@ -200,7 +202,7 @@ export function createTaskRun({
   function settle(task: Task, author: string, commandId: string) {
     if (task.pendingCancel || children(task).some((child) => !closed(child)))
       return;
-    record(task, "cancelled", "confirm-cancel", author, commandId);
+    record(task, task.afterCancel, "confirm-cancel", author, commandId);
     const parent = task.parentId && tasks.get(task.parentId);
     if (parent && parent.state === "cancelling")
       settle(parent, author, commandId);
@@ -219,6 +221,22 @@ export function createTaskRun({
     if ("attemptId" in cmd && action !== "start") {
       if (task.attemptId !== cmd.attemptId) throw new Error("ATTEMPT");
       if (task.worker !== author) throw new Error("FORBIDDEN");
+    } else if (
+      action !== "accept" &&
+      action !== "correct" &&
+      author !== creator
+    ) {
+      throw new Error("FORBIDDEN");
+    }
+    // El bloqueo detiene nuevas asignaciones, sin impedir la conciliación.
+    if (action === "plan" || action === "queue" || action === "start") {
+      let ancestorId = task.parentId;
+      while (ancestorId) {
+        const ancestor = tasks.get(ancestorId);
+        if (!ancestor || ancestor.state === "draft") throw new Error("PARENT");
+        if (ancestor.state === "blocked") throw new Error("ANCESTOR_BLOCKED");
+        ancestorId = ancestor.parentId;
+      }
     }
     const emit = (state: State) =>
       record(
@@ -246,9 +264,6 @@ export function createTaskRun({
     switch (action) {
       case "plan":
         requireState("draft");
-        if (author !== creator) throw new Error("FORBIDDEN");
-        if (task.parentId && tasks.get(task.parentId)?.state === "draft")
-          throw new Error("PARENT");
         return emit("planned");
       case "block":
         requireState("planned");
@@ -302,8 +317,10 @@ export function createTaskRun({
     }
 
     if (task.attempts >= maxAttempts) {
-      if (!children(task).every(closed)) throw new Error("CHILDREN");
-      return emit("failed");
+      const subtree = children(task);
+      for (const child of subtree) cancel(child, author, commandId);
+      task.afterCancel = "failed";
+      return emit(subtree.every(closed) ? "failed" : "cancelling");
     }
     emit("planned");
     delete task.attemptId;
