@@ -70,8 +70,10 @@ function eventActors(roster, site) {
 }
 
 // Los perfiles y el estado de cada puesto se consultan solo en Studio.
-function avatar({ id, desk, look, color, group, role }) {
-  return { id, desk, look, color, group, role };
+function avatar({ id, desk, look, color, group, role, room }) {
+  const visual = { id, desk, look, color, group, role };
+  if (room === "sun" || room === "moon") visual.room = room;
+  return visual;
 }
 
 export async function studio(project, labels, adapters = {}) {
