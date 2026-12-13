@@ -39,6 +39,48 @@ export function actionsFor(board, rights, item) {
   return actions;
 }
 
+export function changeSummary(
+  { title, operator, consented },
+  display = String,
+) {
+  const change =
+    title === null
+      ? "Liberar el encargo y devolverlo a pendientes."
+      : "Nuevo objetivo · " + title;
+  const next = !operator
+    ? "Falta la confirmación del manager."
+    : consented
+      ? display(operator) +
+        " ha dado su conformidad. Falta la confirmación del manager."
+      : "Falta la conformidad de " + display(operator) + ".";
+  return change + "\n" + next;
+}
+
+export function categoryLabel(category) {
+  return category === "supplier" ? "Proveedor" : "Subcontrata";
+}
+
+export function providerSummary(
+  { name, category, specialty, hours, member },
+  display = String,
+) {
+  const access = member
+    ? "Podrá crear y realizar tareas " + display(member) + "."
+    : "Acceso solo para el manager.";
+  return (
+    categoryLabel(category) +
+    " · " +
+    name +
+    "\n" +
+    specialty +
+    " · " +
+    hours +
+    (hours === 1 ? " hora" : " horas") +
+    " desde el alta.\n" +
+    access
+  );
+}
+
 export function membersFor(board, floor) {
   const assigned = new Set(
     board.grants.filter((g) => g.floor === floor).map((g) => g.member),

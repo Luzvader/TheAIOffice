@@ -247,6 +247,47 @@ nav {
   color: #39594f;
   font-weight: 500;
 }
+#providers {
+  margin: 1.25rem 0;
+}
+#provider {
+  width: 100%;
+  border-style: dashed;
+  color: var(--green);
+}
+.decision {
+  background: #fff1d9;
+  border-left: 3px solid #bc6e2c;
+  padding: 0.85rem 1rem;
+  border-radius: 0 9px 9px 0;
+  color: #583718;
+  font-size: 0.9rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#requests .decision {
+  margin-top: 0.8rem;
+}
+.decision .buttons {
+  margin-top: 0.65rem;
+}
+#fields .suggest {
+  margin: 0.8rem 0 0.4rem;
+}
+#fields output {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--green);
+  overflow-wrap: anywhere;
+}
+#boss {
+  overflow-wrap: anywhere;
+}
+.floor .waiting {
+  margin-top: 0.4rem;
+  font-weight: 700;
+  color: #813413;
+}
 #suggestion {
   background: #f9e9cf;
   padding: 1.15rem;

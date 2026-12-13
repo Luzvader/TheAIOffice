@@ -1,4 +1,10 @@
-import { actionsFor, membersFor } from "./floors.mjs";
+import {
+  actionsFor,
+  membersFor,
+  changeSummary,
+  categoryLabel,
+  providerSummary,
+} from "./floors.mjs";
 const $ = (selector) => document.querySelector(selector);
 const dialog = $("dialog");
 const form = $("form");
@@ -25,6 +31,10 @@ const labels = {
   transfer: "Delegar",
   withdraw: "Retirar de revisión",
   finish: "Cerrar sin revisión",
+  proposeChange: "Proponer cambio",
+  consent: "Dar conformidad",
+  confirmChange: "Confirmar cambio",
+  rejectChange: "Rechazar cambio",
 };
 const rights = {
   create: "Crear tareas",
@@ -82,6 +92,15 @@ function floorButton(f) {
         " por hacer",
     ),
   );
+  if (f.category)
+    description.append(
+      node(
+        "small",
+        categoryLabel(f.category) + (f.expired ? " · Caducado" : " · Temporal"),
+      ),
+    );
+  if (f.items.some((i) => i.proposal))
+    description.append(node("small", "Cambio pendiente", "waiting"));
   control.append($("#room").content.cloneNode(true), description);
   if (f.number === selected) control.setAttribute("aria-current", "true");
   control.dataset.key = "floor-" + f.number;
@@ -92,6 +111,8 @@ function card(item, f) {
   const body = node("div", undefined, "card");
   const tags = node("div", undefined, "tags");
   tags.append(node("span", status[item.state], item.state));
+  if (item.kind === "todo") tags.append(node("span", "TODO"));
+  if (item.kind === "directive") tags.append(node("span", "Directriz"));
   if (item.objective)
     tags.append(
       node("b", f.reportsTo ? "CEO → Sub-CEO " + f.number : "Objetivo del CEO"),
@@ -106,12 +127,16 @@ function card(item, f) {
     node("div", text.join(" · "), "meta"),
   );
   if (item.note) body.append(node("p", item.note));
+  if (item.proposal)
+    body.append(node("p", changeSummary(item.proposal, name), "decision"));
   const buttons = node("div", undefined, "buttons");
   for (const action of actionsFor(board, f.rights, item)) {
     const control = button(
       labels[action],
       () => transition(action, item),
-      action === "accept" ? "primary" : undefined,
+      ["accept", "consent", "confirmChange"].includes(action)
+        ? "primary"
+        : undefined,
     );
     control.dataset.key = action + "-" + item.id;
     buttons.append(control);
@@ -119,6 +144,28 @@ function card(item, f) {
   row.append(body);
   if (buttons.childElementCount) row.append(buttons);
   return row;
+}
+function providerCard(provider) {
+  const summary = providerSummary(provider, name);
+  const panel = node("div", summary, "decision");
+  const controls = node("div", undefined, "buttons");
+  for (const approve of [true, false]) {
+    const label = approve ? "Autorizar alta" : "Descartar";
+    const control = button(
+      label,
+      () =>
+        ask(label, summary, label, () => () => ({
+          action: "decideProvider",
+          proposal: provider.id,
+          approve,
+        })),
+      approve ? "primary" : undefined,
+    );
+    control.dataset.key = String(approve) + "-" + provider.id;
+    controls.append(control);
+  }
+  panel.append(controls);
+  return panel;
 }
 function render() {
   const focus = document.activeElement.dataset.key;
@@ -153,7 +200,17 @@ function render() {
       ? " · Con " + audience.join(", ")
       : " · Solo tú";
   }
-  $("#new").hidden = !f.rights.includes("create");
+  if (f.specialty) $("#boss").textContent += " · " + f.specialty;
+  if (f.category)
+    $("#boss").textContent +=
+      " · " +
+      categoryLabel(f.category) +
+      (f.expired
+        ? " · Plazo finalizado. Solo se puede concluir el trabajo iniciado o trasladar pendientes."
+        : " hasta el " + new Date(f.expiresAt).toLocaleString("es-ES"));
+  $("#providers").hidden = !board.manager;
+  $("#requests").replaceChildren(...(board.providers ?? []).map(providerCard));
+  $("#new").hidden = f.expired || !f.rights.includes("create");
   $("#open").hidden = $("#assign").hidden = !board.manager;
   $("#access").hidden = !board.manager || !board.members.length;
   $("#suggestion").hidden = !board.suggestion;
@@ -205,6 +262,7 @@ function clear() {
       "";
   $("#office").hidden = true;
   $("#fields").replaceChildren();
+  $("#requests").replaceChildren();
   $("#items").replaceChildren();
   $("#tower").replaceChildren();
   board = undefined;
@@ -291,17 +349,22 @@ async function send(cmd) {
   lock(true);
   message("");
   try {
-    await request(endpoint(), cmd);
+    const result = await request(endpoint(), cmd);
+    if (cmd.action === "route") selected = result.floor;
     dialog.close();
     if (cmd.action === "transfer") selected = cmd.target;
     if (cmd.action === "delegate") selected = cmd.floor;
-    if (cmd.action === "open") selected = board.floors.length;
+    if (
+      cmd.action === "open" ||
+      (cmd.action === "decideProvider" && cmd.approve)
+    )
+      selected = board.floors.length;
     await refresh();
     if (board) $("#heading").focus({ preventScroll: true });
   } catch (error) {
     const text =
       error.message === "409"
-        ? "El nombre ya existe o el encargo ha cambiado. Revisa la versión actual."
+        ? "Hay un duplicado o han cambiado el encargo o su destino. Revisa la versión actual."
         : "No se ha podido confirmar el cambio. Revisa el acceso y la conexión.";
     if (dialog.open) $("#error").textContent = text;
     else message(text);
@@ -350,6 +413,9 @@ function openFloor() {
     "Crear planta",
     () => {
       const title = field("Nombre de la planta", null, 50);
+      const specialty = field("Especialidad (opcional)", null, 50);
+      specialty.required = false;
+      specialty.oninput = null;
       const member = field("Acceso inicial", [
         ["", "Solo para mí"],
         ...members(),
@@ -357,13 +423,68 @@ function openFloor() {
       return () => ({
         action: "open",
         name: title.value,
+        specialty: specialty.value.trim() || undefined,
         member: member.value || undefined,
       });
     },
   );
 }
+function proposeProvider() {
+  ask(
+    "Nueva suboficina temporal",
+    "El CEO preparará una propuesta. El plazo empezará cuando autorices el alta. El trabajo en curso se conservará al vencer.",
+    "Preparar propuesta",
+    () => {
+      const category = field("Modalidad", [
+        ["supplier", "Proveedor"],
+        ["subcontractor", "Subcontrata"],
+      ]);
+      const title = field("Nombre de la suboficina", null, 50);
+      const specialty = field("Especialidad", null, 50);
+      const hours = field("Duración en horas");
+      hours.type = "number";
+      hours.min = 1;
+      hours.max = 8760;
+      hours.value = "24";
+      const member = field("Acceso inicial", [
+        ["", "Solo para mí"],
+        ...members(),
+      ]);
+      return () => ({
+        action: "proposeProvider",
+        category: category.value,
+        name: title.value,
+        specialty: specialty.value,
+        hours: Number(hours.value),
+        member: member.value || undefined,
+      });
+    },
+  );
+}
+
 function permissions() {
   const floor = selected;
+  if (current().expired) {
+    const assigned = board.grants
+      .filter((g) => g.floor === floor)
+      .map((g) => g.member);
+    if (!assigned.length)
+      return message("No hay accesos que retirar en esta planta.");
+    return ask(
+      "Retirar acceso",
+      "El plazo ha terminado. Solo se pueden retirar accesos.",
+      "Retirar acceso",
+      () => {
+        const member = field("Persona", members(assigned));
+        return () => ({
+          action: "grant",
+          floor,
+          member: member.value,
+          rights: null,
+        });
+      },
+    );
+  }
   ask(
     "Permisos · " + current().name,
     floor
@@ -420,30 +541,128 @@ function chooseFloor(levels) {
     target.value = String(selected);
   return target;
 }
+function suggest(title, target) {
+  const hint = node("output");
+  const control = button(
+    "Sugerir destino",
+    async () => {
+      if (!title.reportValidity() || busy) return;
+      const summary = title.value;
+      lock(true);
+      try {
+        const result = await request(endpoint(), {
+          action: "suggestDestination",
+          title: summary,
+        });
+        if (!dialog.open || !title.isConnected || title.value !== summary)
+          return;
+        const floor = board.floors.find((f) => f.number === result.floor);
+        if (!floor) {
+          hint.textContent =
+            "Elige una planta. El CEO no ha encontrado una coincidencia única.";
+          target.value = "";
+          return;
+        }
+        target.value = String(floor.number);
+        target.dataset.preview = target.value;
+        hint.textContent =
+          "Destino sugerido · " +
+          level(floor) +
+          ". Revisa el objetivo antes de asignarlo.";
+      } catch {
+        hint.textContent = "No se pudo consultar al CEO. Revisa la conexión.";
+      } finally {
+        lock(false);
+      }
+    },
+    "suggest",
+  );
+  control.type = "button";
+  function reset() {
+    delete target.dataset.preview;
+    hint.textContent = "";
+  }
+  title.addEventListener("input", () => {
+    if (target.dataset.preview) target.value = "";
+    reset();
+  });
+  target.onchange = reset;
+  $("#fields").append(control, hint);
+}
+
 function add(delegate) {
   const floor = selected;
   ask(
     delegate ? "Asignar objetivo" : "Nueva tarea",
     delegate
-      ? "El CEO principal enviará el objetivo a la dirección de la planta elegida."
+      ? "El CEO buscará el nombre o la especialidad en el objetivo. Al asignarlo, se añadirá a la planta elegida sin interrumpir otras tareas."
       : "El texto se compartirá con quienes puedan ver " + current().name + ".",
     delegate ? "Asignar" : "Crear tarea",
     () => {
       const title = field(delegate ? "Objetivo" : "Tarea");
-      const target = delegate ? chooseFloor(board.floors) : null;
+      const types = [
+        ["task", "Tarea"],
+        ["todo", "TODO"],
+      ];
+      if (delegate) types.push(["directive", "Directriz"]);
+      const kind = field("Tipo", types);
+      const target = delegate
+        ? chooseFloor(board.floors.filter((f) => !f.expired))
+        : null;
+      if (target) {
+        target.required = true;
+        target.add(new Option("Elige una planta", ""), 0);
+        if (!floor || current().expired) target.value = "";
+        suggest(title, target);
+      }
       const id = crypto.randomUUID();
-      return () => ({
-        action: delegate ? "delegate" : "create",
-        title: title.value,
-        floor: target ? Number(target.value) : floor,
-        id,
-      });
+      return () => {
+        const entry = { id, title: title.value, kind: kind.value };
+        if (target?.dataset.preview)
+          return { ...entry, action: "route", target: Number(target.value) };
+        return {
+          ...entry,
+          action: delegate ? "delegate" : "create",
+          floor: target ? Number(target.value) : floor,
+        };
+      };
     },
   );
 }
-function transition(action, { floor, id, version, title }) {
+function transition(action, { floor, id, version, title, proposal }) {
   const base = { action, floor, id, version };
-  if (action === "transfer") {
+  if (action === "proposeChange") {
+    ask(
+      labels[action],
+      "En curso · " +
+        title +
+        "\nLa propuesta no interrumpe el trabajo. Solo se aplicará cuando estén las aprobaciones necesarias.",
+      "Enviar propuesta",
+      () => {
+        const change = field("Acción", [
+          ["revise", "Actualizar objetivo"],
+          ["release", "Liberar y devolver a pendientes"],
+        ]);
+        const next = field("Nuevo objetivo");
+        change.onchange = () => {
+          next.parentElement.hidden = next.disabled =
+            change.value === "release";
+        };
+        return () => ({
+          ...base,
+          change: change.value,
+          ...(next.disabled ? {} : { title: next.value }),
+        });
+      },
+    );
+  } else if (["consent", "confirmChange", "rejectChange"].includes(action)) {
+    ask(
+      labels[action],
+      "En curso · " + title + "\n" + changeSummary(proposal, name),
+      labels[action],
+      () => () => ({ ...base, proposal: proposal.id }),
+    );
+  } else if (action === "transfer") {
     ask(
       "Delegar al CEO",
       title +
@@ -451,7 +670,7 @@ function transition(action, { floor, id, version, title }) {
       "Mover objetivo",
       () => {
         const target = chooseFloor(
-          board.floors.filter((f) => f.number !== floor),
+          board.floors.filter((f) => f.number !== floor && !f.expired),
         );
         return () => ({ ...base, target: Number(target.value) });
       },
@@ -469,6 +688,7 @@ function transition(action, { floor, id, version, title }) {
 }
 $("#open").onclick = $("#split").onclick = openFloor;
 $("#access").onclick = permissions;
+$("#provider").onclick = proposeProvider;
 dialog.onclose = () => {
   $("#hint").textContent = $("#dialogTitle").textContent = "";
   $("#fields").replaceChildren();
