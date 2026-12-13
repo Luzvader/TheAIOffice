@@ -132,6 +132,7 @@ export function stage(
     zoom = clamp(zoom * ratio, 0.7, maxScale / base);
     dirty = true;
   }
+  let poseAt = sample;
   function draw(t, dt, instant) {
     const rw = canvas.clientWidth,
       rh = canvas.clientHeight;
@@ -152,7 +153,7 @@ export function stage(
       );
     }
     if (!resized && !dirty) return;
-    const frames = staff.map((person) => sample(person, t));
+    const frames = staff.map((person) => poseAt(person, t));
     const selected = follow && frames[follow.id - 1];
     const focus = selected ? closeup : room;
     const frame = cameraFrame(width, height, focus, zoom);
@@ -221,7 +222,7 @@ export function stage(
     marker.position.set(selected?.x ?? 0, 0.104, selected?.z ?? 0);
     marker.scale.setScalar(selected ? 1.44 : 0.0001);
     animate(
-      t,
+      poseAt === sample ? t : 0,
       frames.some((p) => p.action === "coffee"),
     );
     actors.update();
@@ -241,6 +242,9 @@ export function stage(
     renderer.render(scene, camera);
   }
   function hit(x, y) {
+    const { left = 0, top = 0 } = canvas.getBoundingClientRect?.() ?? {};
+    x -= left;
+    y -= top;
     let best = Math.max(15, scale * 0.76),
       person = null;
     puppets.forEach(({ px, py }, i) => {
@@ -310,6 +314,10 @@ export function stage(
     location,
     magnify,
     draw,
+    configure({ sample: next = sample } = {}) {
+      poseAt = next;
+      dirty = true;
+    },
     invalidate() {
       dirty = true;
     },

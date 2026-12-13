@@ -105,10 +105,24 @@ export async function startDemo(pool) {
     ["floors.css", "text/css"],
     ["floors.mjs", "text/javascript"],
     ["building.mjs", "text/javascript"],
+    ["floor-team.mjs", "text/javascript"],
+    ["floor-scene.mjs", "text/javascript"],
+    ["stage.mjs", "text/javascript"],
+    ["model.mjs", "text/javascript"],
+    ["people.mjs", "text/javascript"],
+    ["day.mjs", "text/javascript"],
+    ["shapes.mjs", "text/javascript"],
   ]) {
     assets.set(file === "floors.html" ? "/" : "/" + file, {
       type,
       body: readFileSync(new URL("../src/view/" + file, import.meta.url)),
+    });
+  }
+  for (const name of ["three.module.js", "three.core.js"]) {
+    const path = "/node_modules/three/build/" + name;
+    assets.set(path, {
+      type: "text/javascript",
+      body: readFileSync(new URL(".." + path, import.meta.url)),
     });
   }
   const server = https.createServer({ key: cert, cert });

@@ -1,3 +1,6 @@
+import { crew, activeFloor, validDetail } from "./floor-team.mjs";
+import { staff } from "./day.mjs";
+import { floorScene } from "./floor-scene.mjs";
 import {
   actionsFor,
   acceptsWork,
@@ -60,7 +63,7 @@ function button(text, run, style) {
   return control;
 }
 function current() {
-  return board.floors.find((f) => f.number === selected) ?? board.floors[0];
+  return activeFloor(board, selected);
 }
 function level(f) {
   return "Planta " + f.number + " · " + f.name;
@@ -70,42 +73,116 @@ function boss(f) {
     ? "Sub-CEO " + f.number + " · Depende del CEO principal"
     : "CEO principal";
 }
+let focused = null,
+  projection,
+  detail,
+  renderedFloor;
+const scene = floorScene(selectAgent);
+const activityLabels = {
+  draft: "Disponible",
+  planned: "En planificación",
+  running: "En curso",
+  review: "En revisión",
+  accepted: "Terminado",
+};
+
 function floorButton(f) {
   const control = button(
     "",
     () => {
+      if (busy) return;
       selected = f.number;
+      focused = null;
       render();
-      $("#heading").focus();
+      $(".viewport").scrollIntoView({ block: "nearest" });
     },
     "floor",
   );
-  const description = node("span");
-  const open = f.items.filter((i) => i.state !== "done").length;
-  description.append(
-    node("small", "Planta " + f.number),
-    node("b", f.name),
-    f.items.some((i) => i.proposal)
-      ? node("small", "Cambio pendiente", "waiting")
-      : node(
-          "small",
-          (f.reportsTo ? "Sub-CEO " + f.number : "CEO") +
-            " · " +
-            open +
-            " por hacer",
-        ),
-  );
-  if (f.category)
-    description.append(
+  const count = f.items.filter((item) => item.state !== "done").length;
+  control.append(node("small", "P" + f.number), node("b", f.name));
+  if (f.items.some((item) => item.proposal))
+    control.append(node("small", "Cambio pendiente", "waiting"));
+  else if (f.category)
+    control.append(
       node(
         "small",
         categoryLabel(f.category) + (f.expired ? " · Caducado" : " · Temporal"),
       ),
     );
-  control.append($("#room").content.cloneNode(true), description);
+  else control.append(node("small", count + " por hacer"));
   if (f.number === selected) control.setAttribute("aria-current", "true");
   control.dataset.key = "floor-" + f.number;
   return control;
+}
+
+function displayName(desk) {
+  return desk === 1 && selected ? "Sub-CEO " + selected : staff[desk - 1].name;
+}
+
+function selectAgent(desk, keepCamera = false) {
+  if (!board || busy || dialog.open) return;
+  focused = desk;
+  if (!keepCamera) scene.focus(desk);
+  $("#tasks").scrollTop = 0;
+  renderWork(current());
+  if (desk) {
+    $("#results").focus({ preventScroll: true });
+    if (matchMedia("(max-width:900px)").matches)
+      $("#results").scrollIntoView({ block: "start" });
+  } else if (!keepCamera) {
+    $(".viewport").scrollIntoView({ block: "nearest" });
+  }
+}
+
+function renderWork(f) {
+  const focus = document.activeElement.dataset.key;
+  const controls = projection.scene.map(({ desk, state }) => {
+    const person = staff[desk - 1];
+    const label = displayName(desk);
+    const description =
+      desk === 1 ? (selected ? "Dirección" : "CEO") : person.title;
+    const count = projection.links.get(desk).length;
+    const control = button(
+      "",
+      () => selectAgent(focused === desk ? null : desk),
+      "agent " + state,
+    );
+    const initials = node("i", label[0]);
+    initials.setAttribute("aria-hidden", "true");
+    const info = activityLabels[state] + (count ? " · " + count : "");
+    control.append(initials, node("b", label), node("small", info));
+    control.dataset.key = "agent-" + desk;
+    control.setAttribute("aria-pressed", String(focused === desk));
+    control.title = description + " · " + info;
+    control.setAttribute("aria-label", label + " · " + control.title);
+    return control;
+  });
+  $("#agents").replaceChildren(...controls);
+  const title = focused
+    ? displayName(focused) +
+      " · " +
+      (focused === 1 ? boss(f) : staff[focused - 1].title)
+    : "Objetivos y tareas";
+  $("#results").textContent = title;
+  $("#show-all").hidden = !focused;
+  const ids = new Set(projection.links.get(focused ?? 1));
+  const cards = f.items
+    .filter((i) => ids.has(i.id))
+    .map((item) => card(item, f));
+  $("#items").replaceChildren(
+    ...(cards.length
+      ? cards
+      : [
+          node(
+            "p",
+            focused
+              ? "Este agente no tiene encargos en esta planta."
+              : "Aún no hay encargos en esta planta.",
+          ),
+        ]),
+  );
+  if (focus?.startsWith("agent-"))
+    $('[data-key="' + focus + '"]')?.focus({ preventScroll: true });
 }
 function card(item, f) {
   const row = node("article");
@@ -118,6 +195,15 @@ function card(item, f) {
     tags.append(
       node("b", f.reportsTo ? "CEO → Sub-CEO " + f.number : "Objetivo del CEO"),
     );
+  const desk = projection.desks.get(item.id);
+  const agent = button(
+    displayName(desk),
+    () => selectAgent(desk),
+    "link-agent",
+  );
+  agent.title = "Ver agente en la oficina";
+  agent.dataset.key = "desk-" + item.id;
+  tags.append(agent);
   const text = ["De " + name(item.author)];
   if (item.worker) text.push("A cargo de " + name(item.worker));
   if (item.reviewer) text.push("Revisión de " + name(item.reviewer));
@@ -183,7 +269,16 @@ function providerCard(provider) {
 function render() {
   const focus = document.activeElement.dataset.key;
   const f = current();
-  selected = f.number;
+  if (!f) {
+    clear();
+    return;
+  }
+  if (renderedFloor !== f.number) {
+    focused = null;
+    $("#tasks").scrollTop = 0;
+  }
+  selected = renderedFloor = f.number;
+  projection = crew(f);
   profile.value = board.user;
   project.value = board.project;
   project.hidden = !board.manager;
@@ -197,9 +292,7 @@ function render() {
     " terminadas · " +
     items.filter((i) => i.state === "running").length +
     " en curso";
-  $("#tower").replaceChildren(
-    ...board.floors.slice().reverse().map(floorButton),
-  );
+  $("#tower").replaceChildren(...board.floors.map(floorButton));
   $("#level").textContent = "Planta " + f.number;
   $("#heading").textContent = f.name;
   $("#boss").textContent = boss(f) + (f.rights.length ? "" : " · Solo lectura");
@@ -235,13 +328,11 @@ function render() {
       "Quedan " +
       board.suggestion.pending +
       " tareas pendientes en Principal. Puedes crear una planta y delegar las que sean independientes.";
-  const cards = f.items.map((item) => card(item, f));
-  $("#items").replaceChildren(
-    ...(cards.length
-      ? cards
-      : [node("p", "Aún no hay encargos en esta planta.")]),
-  );
+
   $("#office").hidden = false;
+  $("#floor-caption").textContent = level(f);
+  renderWork(f);
+  scene.update(f.number, projection.scene, focused);
   if (focus)
     ($('[data-key="' + focus + '"]') ?? $("#heading")).focus({
       preventScroll: true,
@@ -271,6 +362,13 @@ async function request(path, data) {
 }
 const endpoint = () => "/projects/" + project.value + "/floors";
 function clear() {
+  scene.clear();
+  projection = renderedFloor = focused = detail = null;
+  $("#agents").replaceChildren();
+  $("#floor-caption").textContent =
+    $("#results").textContent =
+    $("#summary").textContent =
+      "";
   dialog.close();
   $("#hint").textContent =
     $("#boss").textContent =
@@ -291,22 +389,25 @@ async function refresh() {
     if (ticket !== generation) return;
     if (!token) throw new Error("Missing session");
     // Una pestaña puede haber cambiado la sesión compartida entre dos sondeos.
-    if (csrf !== token) dialog.close();
+    if (csrf !== token) {
+      dialog.close();
+      scene.clear();
+      focused = renderedFloor = null;
+    }
     csrf = token;
-    if (JSON.stringify(board) !== JSON.stringify(next)) {
+    if (
+      !projection ||
+      renderedFloor === null ||
+      JSON.stringify(board) !== JSON.stringify(next)
+    ) {
       if (
         dialog.open &&
-        (board.user !== next.user ||
-          board.manager !== next.manager ||
-          !next.floors.some(
-            (f) =>
-              f.number === selected &&
-              JSON.stringify(f.rights) === JSON.stringify(current().rights),
-          ) ||
+        (!validDetail(board, next, selected, detail) ||
           JSON.stringify(board.members) !== JSON.stringify(next.members) ||
           JSON.stringify(board.grants) !== JSON.stringify(next.grants))
       )
         dialog.close();
+      if (board && !validDetail(board, next, selected)) focused = null;
       board = next;
       render();
     }
@@ -366,6 +467,10 @@ async function send(cmd) {
   message("");
   try {
     const result = await request(endpoint(), cmd);
+    if (
+      ["create", "delegate", "route", "transfer", "open"].includes(cmd.action)
+    )
+      focused = null;
     if (cmd.action === "route") selected = result.floor;
     dialog.close();
     if (cmd.action === "transfer") selected = cmd.target;
@@ -646,6 +751,7 @@ function add(delegate) {
   );
 }
 function transition(action, { floor, id, version, title, proposal }) {
+  detail = { floor, id, version, proposal };
   const base = { action, floor, id, version };
   if (action === "proposeChange") {
     ask(
@@ -705,12 +811,17 @@ function transition(action, { floor, id, version, title, proposal }) {
       );
       return () => ({ ...base, note: note.value });
     });
-  } else send(base);
+  } else {
+    detail = null;
+    send(base);
+  }
 }
 $("#open").onclick = $("#split").onclick = openFloor;
 $("#access").onclick = permissions;
 $("#provider").onclick = proposeProvider;
+$("#show-all").onclick = () => selectAgent(null);
 dialog.onclose = () => {
+  detail = null;
   $("#hint").textContent = $("#dialogTitle").textContent = "";
   $("#fields").replaceChildren();
   form.onsubmit = null;

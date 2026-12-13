@@ -66,7 +66,11 @@ Al reiniciar, `list(sessionId, projectId)` permite consultar los intentos propio
 
 ## Delegar en suboficinas
 
-Con las dependencias instaladas, PostgreSQL 16 y OpenSSL 3 en el PATH, ejecuta `node examples/floors.mjs`. Abre la dirección HTTPS local que aparece en la consola en dos perfiles de navegador independientes. Usa los datos ficticios de **Portal** para probar el trabajo en equipo y **Atlas** para probar el caso individual. Al parar la demo se elimina la base de pruebas.
+Con las dependencias instaladas, PostgreSQL 16 y OpenSSL 3 en el PATH, ejecuta `npm run office:floors`. Abre la dirección HTTPS local que aparece en la consola en dos perfiles de navegador independientes. Usa los datos ficticios de **Portal** para probar el trabajo en equipo y **Atlas** para probar el caso individual. Al parar la demo se elimina la base de pruebas.
+
+Elige una planta y pulsa un personaje o su nombre para ver sus encargos. **Ver todas** recupera el tablero de esa planta. La lista funciona también por teclado y sin WebGL. Puedes acercar la cámara, enfocar una sala o pausar la animación mientras el tablero sigue actualizándose.
+
+Cada planta muestra los estados de sus tareas autorizadas. La demo distribuye los encargos entre personajes de forma ilustrativa y estable por identificador. El CEO o sub-CEO ve el conjunto de su planta y Auditoría muestra los encargos en revisión. La tarjeta identifica a la persona responsable. Las acciones se validan en el servidor con los permisos de la sesión.
 
 1. Entra como Inés en Portal. En **Asignar objetivo** escribe «Diseño del buscador», elige **TODO** y pulsa **Sugerir destino**. Revisa la planta propuesta antes de asignar. El CEO compara el texto compartido con el nombre o la especialidad de las suboficinas disponibles. Si no encuentra una coincidencia única de palabras completas, elige el destino manualmente.
 2. En la otra sesión, Leo puede empezar el TODO en Diseño. Inés puede añadir tareas, TODOs y directrices sin alterar su trabajo. Solo las personas con acceso a Diseño ven esas tarjetas.
