@@ -1,10 +1,26 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const executable = process.platform === "darwin" ? "/usr/bin/git" : "git";
+const archive = !existsSync(".git");
+const options = [];
+if (archive) {
+  // Un ZIP no tiene índice. Leer su .gitignore sin inicializar el directorio
+  // extraído ni consultar el índice de un repositorio que lo contenga.
+  const dir = mkdtempSync(join(tmpdir(), "office-policy-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync(executable, ["init", "--quiet", "--bare", dir]);
+  options.push("--git-dir", dir, "--work-tree", process.cwd());
+}
 
 function git(...args) {
-  const executable = process.platform === "darwin" ? "/usr/bin/git" : "git";
-  return execFileSync(executable, args, { encoding: "utf8" }).trim();
+  return execFileSync(executable, [...options, ...args], {
+    encoding: "utf8",
+  }).trim();
 }
 
 test("la lista de publicación excluye información privada en cualquier carpeta", () => {
@@ -27,13 +43,14 @@ test("la lista de publicación excluye información privada en cualquier carpeta
   }
 });
 
-test("ningún archivo registrado contradice la política de publicación", () => {
+test("la distribución respeta la lista de publicación", () => {
   assert.equal(
     git(
       "ls-files",
-      "--cached",
+      archive ? "--others" : "--cached",
       "--ignored",
       "--exclude-per-directory=.gitignore",
+      ...(archive ? ["--", ":!node_modules", ":!dist", ":!coverage"] : []),
     ),
     "",
   );
