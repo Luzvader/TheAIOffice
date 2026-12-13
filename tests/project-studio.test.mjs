@@ -844,7 +844,7 @@ test("el panel del proyecto amplía sin publicar el borrador y permite guardar e
   pick.value = "13";
   pick.onchange();
   name.value = "Luz";
-  get("agent-look").value = "7";
+  get("agent-look").value = "6";
   name.oninput();
   get("preview-edit").onclick();
   assert.equal(editor.scene.agents[12].name, "Luz");
@@ -852,7 +852,7 @@ test("el panel del proyecto amplía sin publicar el borrador y permite guardar e
   assert.deepEqual(editor.post, {
     agents: [
       { desk: 1, name: "Luciana" },
-      { desk: 13, name: "Luz", look: 7 },
+      { desk: 13, name: "Luz", look: 6 },
     ],
   });
   const after = editor.scene;
@@ -912,17 +912,20 @@ test("el sondeo conserva los nombres pendientes al ampliar y rechaza el retroces
   t.mock.method(globalThis, "setTimeout", (fn) => {
     refresh = fn;
   });
-  const editor = await openEditor(t, { hash: "#project=web" });
-  const { get } = editor;
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  const original = globalThis.fetch;
+  let current = make();
+  t.mock.method(globalThis, "fetch", async (path, options) =>
+    path.endsWith("/office") ? Response.json(current) : original(path, options),
+  );
+  get("gate-project").value = "web";
+  submit();
   await flush();
   const before = controls(get("project-staffing"));
   get("agent-name").value = "Mora";
   get("agent-name").oninput();
-  const original = globalThis.fetch;
-  let current = extended(["Datos"]);
-  t.mock.method(globalThis, "fetch", async (path, options) =>
-    path.endsWith("/office") ? Response.json(current) : original(path, options),
-  );
+  current = extended(["Datos"]);
   await refresh();
   assert.equal(get("agent-name").value, "Mora");
   assert.equal(get("pick-desk").children.length, 6);
