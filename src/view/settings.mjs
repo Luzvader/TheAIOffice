@@ -123,7 +123,10 @@ export function settings({
           "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
         field("team").value = team;
         field("size").value = size;
-        if (editingLimit) field("limit").value = String(value.agentLimit);
+        if (editingLimit) {
+          field("limit").value = String(value.agentLimit);
+          field("limit").oninput?.();
+        }
         field(
           editingLimit || field("team").disabled ? "limit" : "team",
         ).focus();
