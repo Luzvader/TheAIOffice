@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { migrateModule, transaction } from "./migrations.ts";
 import { migrate } from "./postgres.ts";
+import { migrateFloors } from "./floors.ts";
 import { migrateProduct } from "./product.ts";
 import { migrateVault } from "./postgres-vault.ts";
 import { guardDatabase } from "./host-database.ts";
@@ -24,6 +25,7 @@ async function install(pool: Pool) {
   await migrate(pool);
   await migrateProduct(pool);
   await migrateVault(pool);
+  await migrateFloors(pool);
 
   // La carga inicial se registra una sola vez. Un reinicio o una restauración
   // deben respetar bajas, cambios de rol y saldos ya gastados.
