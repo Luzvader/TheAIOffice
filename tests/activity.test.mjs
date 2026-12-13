@@ -1002,7 +1002,7 @@ for (const reason of ["events", "gpu", "offline", "draw"]) {
   );
 }
 
-test("una respuesta tardía de inicio o cierre de sesión no sustituye otra oficina tras recuperar la red", async (t) => {
+test("la reconexión ignora aperturas tardías y espera la retirada de la cookie antes del siguiente código", async (t) => {
   const { studio } = await import("../src/view/studio.mjs");
   const { createOfficePlan } = await import("../src/floor-plan.ts");
   const { get, adapters } = studioDOM(t);
@@ -1018,7 +1018,11 @@ test("una respuesta tardía de inicio o cierre de sesión no sustituye otra ofic
   location.hash = "";
   const web = createOfficePlan("norte", "web", crypto.randomUUID());
   const portal = createOfficePlan("norte", "portal", crypto.randomUUID());
-  let pending, loginSignal;
+  let pending,
+    loginSignal,
+    session = "w".repeat(43);
+  const credentials = [];
+  const verified = [];
   const timers = new Map();
   t.mock.method(globalThis, "setTimeout", (fn) => {
     timers.set(fn, fn);
@@ -1026,14 +1030,30 @@ test("una respuesta tardía de inicio o cierre de sesión no sustituye otra ofic
   });
   t.mock.method(globalThis, "clearTimeout", (fn) => timers.delete(fn));
   t.mock.method(globalThis, "fetch", async (path, options) => {
-    if (path === "/login" || path === "/logout") {
-      if (path === "/login") loginSignal = options.signal;
+    if (path === "/login") {
+      const { code } = JSON.parse(options.body);
+      credentials.push(code);
+      if (code === "segundo") {
+        session = "s".repeat(43);
+        return Response.json({ csrf: session });
+      }
+      loginSignal = options.signal;
       pending = Promise.withResolvers();
       return pending.promise;
     }
+    if (path === "/logout") {
+      assert.equal(options.headers["X-Office-CSRF"], session);
+      pending = Promise.withResolvers();
+      const response = await pending.promise;
+      // El navegador aplica Set-Cookie al recibir la respuesta, antes del código de la vista.
+      if (response.status === 204) session = null;
+      return response;
+    }
+    if (!session) return new Response(null, { status: 403 });
+    if (path === "/session") verified.push(session);
     return Response.json(
       path === "/session"
-        ? { csrf: "w".repeat(43) }
+        ? { csrf: session }
         : path.endsWith("access")
           ? { canEdit: false }
           : path.endsWith("tasks")
@@ -1070,11 +1090,26 @@ test("una respuesta tardía de inicio o cierre de sesión no sustituye otra ofic
   await enter("web");
   const logout = get("leave-project").onclick();
   window.dispatchEvent(new Event("offline"));
-  await enter("portal");
-  pending.resolve(Response.json({}));
+  await enter("portal", "segundo");
+  assert.deepEqual(credentials, ["ejemplo", "ejemplo"]);
+  assert.equal(get("enter-office").disabled, true);
+  assert.equal(get("gate-code").disabled, true);
+  assert.equal(timers.size, 0);
+  pending.resolve(new Response(null, { status: 204 }));
   await logout;
+  assert.equal(session, null);
+  assert.equal(get("enter-office").disabled, false);
+  assert.equal(get("gate-code").disabled, false);
+  await enter("portal", "segundo");
+  assert.deepEqual(credentials, ["ejemplo", "ejemplo", "segundo"]);
   assert.equal(get("project-name").textContent, portal.name);
   assert.equal(timers.size, 1);
+  const refresh = [...timers.keys()][0];
+  const before = verified.length;
+  await refresh();
+  assert.ok(verified.length > before);
+  assert.equal(verified.at(-1), "s".repeat(43));
+  assert.equal(get("project-name").textContent, portal.name);
   get("switch-project").onclick();
   assert.equal(timers.size, 0);
 });

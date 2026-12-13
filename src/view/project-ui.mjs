@@ -25,6 +25,7 @@ export function projectUI({ apply, clear, options, inspect }) {
     upload = 0,
     generation = 0,
     pendingLogin,
+    closing = false,
     saving = false;
 
   function feedback(text = "", error = false) {
@@ -44,14 +45,17 @@ export function projectUI({ apply, clear, options, inspect }) {
     preview = undefined;
     $("theme-office").value = draft.theme;
     $("name-office").value = draft.name;
+    listDesks(active ?? 1);
+    forgetFile();
+    feedback();
+  }
+  function listDesks(desk) {
     picker.replaceChildren(
       ...draft.agents.map(
         (a) => new Option(a.title + " · " + a.name, String(a.desk)),
       ),
     );
-    fill(active ?? 1);
-    forgetFile();
-    feedback();
+    fill(desk);
   }
   function fill(desk) {
     picker.value = String(desk);
@@ -159,13 +163,14 @@ export function projectUI({ apply, clear, options, inspect }) {
     ])
       $(id).replaceChildren();
     $("project-name").textContent = "The AI Office";
-    $("enter-office").disabled = false;
-    $("gate-feedback").textContent = message;
+    for (const id of ["enter-office", "gate-project", "gate-code"])
+      $(id).disabled = closing;
+    $("gate-feedback").textContent = closing ? "Cerrando sesión…" : message;
     if (!gate.open) gate.showModal();
-    $("gate-project").focus();
+    if (!closing) $("gate-project").focus();
   }
   async function enter() {
-    if (!gate.open) return;
+    if (!gate.open || closing) return;
     disconnect();
     const ticket = generation;
     const id = $("gate-project").value.trim();
@@ -216,6 +221,7 @@ export function projectUI({ apply, clear, options, inspect }) {
   function test() {
     changeSet(state.plan, draft);
     preview = structuredClone(draft);
+    listDesks(Number(picker.value));
     paint();
     inspect(Number(picker.value));
     feedback("Vista previa sin guardar.");
@@ -326,18 +332,22 @@ export function projectUI({ apply, clear, options, inspect }) {
   $("choose-task").onchange = () => link.select($("choose-task").value);
   $("switch-project").onclick = () => lock();
   $("leave-project").onclick = async () => {
+    if (!link || closing) return;
+    // Un 204 pendiente todavía puede quitar la cookie. Ni siquiera offline
+    // debe habilitar otra entrada hasta recibir la respuesta o agotar el plazo.
+    closing = true;
     const pending = link.logout();
     link = undefined;
-    lock("Cerrando sesión…");
-    const ticket = generation;
-    $("enter-office").disabled = true;
+    lock();
+    let message;
     try {
       await pending;
-      if (ticket === generation) lock("Sesión cerrada.");
+      message = "Sesión cerrada.";
     } catch {
-      if (ticket === generation)
-        lock("No se pudo confirmar el cierre de sesión.");
+      message = "No se pudo confirmar el cierre de sesión.";
     }
+    closing = false;
+    lock(message);
   };
   $("gate-form").onsubmit = (e) => {
     e.preventDefault();
