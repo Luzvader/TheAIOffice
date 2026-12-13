@@ -132,6 +132,21 @@ export function createIdentityHandler(pool: Pool, config: Config) {
       res.setHeader("Set-Cookie", header("", 0));
       return reply(res, 204);
     }
+    const floors = /^\/projects\/([^/]+)\/floors$/.exec(path);
+    if (floors) {
+      try {
+        const result = await sessions.floors(
+          token,
+          accessId.parse(floors[1]),
+          post ? await body(req) : undefined,
+        );
+        return reply(res, 200, result);
+      } catch (error) {
+        if (error instanceof Error && error.message === "CONFLICT")
+          return reply(res, 409);
+        throw error;
+      }
+    }
     const match =
       /^\/projects\/([^/]+)\/(threads|runs)(?:\/([^/]+)(?:\/(messages|events))?)?$/.exec(
         path,

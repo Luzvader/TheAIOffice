@@ -29,7 +29,7 @@ const command = z.union([
   }),
   z.strictObject({ action: z.literal("transfer"), ...current, target: floor }),
   z.strictObject({
-    action: z.enum(["start", "accept", "release"]),
+    action: z.enum(["start", "accept", "release", "withdraw"]),
     ...current,
   }),
   z.strictObject({
@@ -59,7 +59,10 @@ function requireAccess(ok: unknown): asserts ok {
 }
 
 function advance(
-  item: Item,
+  item: Pick<
+    Item,
+    "floor" | "worker" | "reviewer" | "state" | "note" | "version"
+  >,
   cmd: Extract<Command, { version: number }>,
   user: string,
   manager: boolean,
@@ -82,7 +85,7 @@ function advance(
           cmd.target !== item.floor,
       );
       item.floor = cmd.target;
-      item.objective = true;
+
       break;
     case "start":
       requireAccess(rights.includes("work") && item.state === "pending");
@@ -100,6 +103,14 @@ function advance(
       requireAccess(working && (cmd.action === "submit" || manager));
       item.state = cmd.action === "submit" ? "review" : "done";
       item.note = cmd.note;
+      break;
+    case "withdraw":
+      requireAccess(
+        item.state === "review" &&
+          item.worker === user &&
+          rights.includes("work"),
+      );
+      item.state = "running";
       break;
     case "accept":
       requireAccess(reviewing);
@@ -174,6 +185,18 @@ export async function projectFloors(
     }
   }
 
+  // Una coincidencia nunca debe confirmar la existencia de un título oculto.
+  async function checkScope(title: string, numbers: number[], id: string) {
+    const normalized = title.replace(/\s+/gu, " ").toLowerCase();
+    const duplicate = await db.query(
+      `SELECT 1 FROM office.floor_items WHERE ${project}
+      AND floor=ANY($3::int[]) AND scope=$4 AND id<>$5 AND state<>'done'`,
+      [...key, numbers, normalized, id],
+    );
+    if (duplicate.rowCount) throw new Error("CONFLICT");
+    return normalized;
+  }
+
   async function change(action: Command) {
     if (action.action === "open") {
       requireAccess(manager);
@@ -194,7 +217,11 @@ export async function projectFloors(
     if (!("version" in action)) {
       const objective = action.action === "delegate";
       requireAccess(objective ? manager : rights.includes("create"));
-      const scopeKey = action.title.replace(/\s+/gu, " ").toLowerCase();
+      const scopeKey = await checkScope(
+        action.title,
+        [...visible.keys()],
+        action.id,
+      );
       const added = await db.query(
         `INSERT INTO office.floor_items
         (workspace_id,project_id,floor,id,title,scope,objective,author)
@@ -222,13 +249,15 @@ export async function projectFloors(
     if (action.action === "transfer") requireAccess(visible.has(action.target));
     const {
       rows: [item],
-    } = await db.query<Item>(
-      `SELECT floor,state,worker,reviewer,note,version
+    } = await db.query<Omit<Item, "author" | "id" | "objective">>(
+      `SELECT floor,title,state,worker,reviewer,note,version
       FROM office.floor_items WHERE ${project} AND floor=$3 AND id=$4`,
       [...key, action.floor, action.id],
     );
     requireAccess(item);
     advance(item, action, user, manager, rights);
+    if (action.action === "transfer")
+      await checkScope(item.title, [action.target], action.id);
     await db.query(
       `UPDATE office.floor_items SET floor=$4,state=$5,worker=$6,reviewer=$7,
       note=$8,objective=objective OR $9,version=version+1

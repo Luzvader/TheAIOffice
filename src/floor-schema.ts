@@ -68,5 +68,10 @@ export function migrateFloors(pool: Pool) {
     CREATE UNIQUE INDEX open_floor_scope ON office.floor_items
       (workspace_id, project_id, scope) WHERE state <> 'done';
   `,
+    `
+      DROP INDEX office.open_floor_scope;
+      CREATE UNIQUE INDEX open_floor_scope ON office.floor_items
+        (workspace_id, project_id, floor, scope) WHERE state <> 'done';
+    `,
   ]);
 }
