@@ -88,3 +88,11 @@ GEMINI.md
 !/tests/view.test.mjs
 
 !/tests/scene.test.mjs
+!/examples/office.mjs
+!/src/view/day.mjs
+!/src/view/shapes.mjs
+!/src/view/model.mjs
+!/src/view/people.mjs
+!/src/view/studio.css
+!/src/view/studio.mjs
+!/src/view/stage.mjs

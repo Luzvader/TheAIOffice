@@ -2,7 +2,7 @@
 
 Una oficina virtual 3D de agentes para personas y equipos. La idea es poder instalarla en un PC o servidor propio, hablar en privado con un CEO y compartir encargos concretos con un equipo de especialistas.
 
-**Estado actual · Simulación local de la asignación de trabajo.** Funciona desde la terminal con datos ficticios. Aún no incluye interfaz 3D, servidor web, autenticación real ni proveedores de IA.
+**Estado actual · Simulación local con datos ficticios.** Puedes recorrer una oficina 3D en el navegador o probar la asignación de trabajo desde la terminal.
 
 ## Probar la oficina
 
@@ -10,8 +10,17 @@ Con Git, Node.js 22.18 o posterior de la rama 22, o Node.js 24, y npm, ejecuta d
 
 ```sh
 npm ci --ignore-scripts
-npm run demo
+npm run office
 ```
+
+Abre [la oficina local](http://127.0.0.1:4173/). El servidor solo escucha en este equipo y sirve los recursos de la demo, incluido Three.js. Para detenerlo pulsa Ctrl+C.
+
+- Elige una sala o arrastra la vista. Acerca la cámara con la rueda, con dos dedos o con los botones de zoom. Pulsa **General** para volver al plano completo.
+- Pulsa un personaje o selecciónalo en **Equipo** para seguirlo. Usa Tab y Enter para recorrer los controles y Escape para volver.
+- Puedes pausar, cambiar la velocidad entre 0,5× y 2× y saltar a la siguiente escena. Si el dispositivo pide movimiento reducido, la jornada empieza en pausa.
+- En **Encargo** puedes probar el recorrido de Portal con sus cinco puestos. Sus estados aparecen también en **Equipo**. Los otros tres personajes representan a un segundo equipo ficticio. La animación se repite de forma independiente y nunca ejecuta ni aprueba tareas.
+
+La vista 3D necesita WebGL 2. Si el navegador no puede iniciarla, se muestran directamente la lista y el encargo. Para la simulación de terminal ejecuta `npm run demo`.
 
 La demo no necesita cuentas, claves de API ni acceso a modelos.
 
@@ -45,7 +54,7 @@ El [proyecto ficticio](examples/project.json) define miembros, permisos y modelo
 
 ## Límites de privacidad
 
-- El plan solo admite encargos para compartir. Todo texto escrito en sus objetivos o criterios se considera compartido. La vista de la oficina recibe únicamente puesto, rol y estado.
+- El plan solo admite encargos para compartir. Todo texto escrito en sus objetivos o criterios se considera compartido. La proyección de Portal para la oficina solo incluye puesto, rol, estado y versión.
 - Las pruebas de claves de API emplean valores aleatorios efímeros y cifrado autenticado AES-256-GCM. Un usuario ordinario solo ve sus propias claves. El acceso global requiere administración de la instalación, permiso explícito o prueba de la clave de recuperación. Revelar un valor requiere además una sesión reautenticada.
 - La recuperación de este ejemplo autoriza el acceso mientras el servicio conserva su clave de cifrado. No permite reconstruir una clave de cifrado perdida. Las pruebas simulan la identidad del usuario.
 
