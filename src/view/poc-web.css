@@ -1,0 +1,179 @@
+.poc-web,
+.poc-web * {
+  box-sizing: border-box;
+}
+
+.poc-web {
+  min-inline-size: 0;
+  padding: 8px;
+  border: 1px solid #e4dac7;
+  border-radius: 16px;
+  background: #fffaf0;
+  color: #233d35;
+  font:
+    0.875rem/1.35 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.poc-web .poc-web__picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-block-end: 8px;
+}
+
+.poc-web .poc-web__choice {
+  display: block;
+  min-block-size: 44px;
+  block-size: auto;
+  padding: 5px 8px;
+  border: 1px solid #c6cbbb;
+  border-radius: 8px;
+  background: #fffdf6;
+  color: #264a40;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.poc-web .poc-web__choice[aria-pressed="true"] {
+  border-color: #24594d;
+  background: #24594d;
+  color: white;
+}
+
+.poc-web .poc-web__choice:focus-visible,
+.poc-web .poc-web__content:focus-visible {
+  outline: 2px solid #005fa3;
+  outline-offset: 2px;
+}
+
+.poc-web .poc-web__content {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  max-block-size: 22rem;
+  padding: 1px;
+  overflow: auto;
+  scroll-behavior: auto;
+}
+
+.poc-web .poc-web__request {
+  margin: 0;
+  padding: 7px 9px;
+  border-inline-start: 3px solid #a34a24;
+  border-radius: 0 7px 7px 0;
+  background: #fff0d9;
+  color: #57351f;
+  font: inherit;
+}
+
+.poc-web .poc-web__status {
+  color: #4b6259;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.poc-web .poc-web__page {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32%);
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border-radius: 9px;
+  animation: none;
+}
+
+.poc-web .poc-web__page--bakery {
+  background: #6b331f;
+  color: #fff2d6;
+  font-family: Georgia, serif;
+}
+
+.poc-web .poc-web__page--studio {
+  grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
+  border: 1px solid #b6c1b6;
+  background: #e6ede7;
+  color: #213b37;
+}
+
+.poc-web .poc-web__brand {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.poc-web .poc-web__title {
+  margin: 3px 0;
+  color: inherit;
+  font: inherit;
+  font-size: 1.275rem;
+  font-weight: 700;
+  line-height: 1.04;
+}
+
+.poc-web .poc-web__description,
+.poc-web .poc-web__detail {
+  font-size: 0.75rem;
+}
+
+.poc-web .poc-web__detail {
+  grid-column: 1 / -1;
+  padding-block-start: 5px;
+  border-block-start: 1px solid currentColor;
+  font-weight: 650;
+}
+
+.poc-web .poc-web__illustration {
+  align-self: stretch;
+  min-block-size: 62px;
+}
+
+.poc-web .poc-web__page--bakery .poc-web__illustration {
+  border-radius: 50% 50% 40% 40%;
+  background:
+    repeating-linear-gradient(
+        128deg,
+        transparent 0 11px,
+        #f8d492 12px 14px,
+        transparent 17px 22px
+      )
+      center / 58% 59% no-repeat,
+    radial-gradient(ellipse at 38% 30%, #e8ad62 10%, #b4632b 61%, #823b22 100%);
+}
+
+.poc-web .poc-web__page--studio .poc-web__illustration {
+  grid-row: 1;
+  grid-column: 1;
+  border: 1px solid #55736b;
+  background:
+    linear-gradient(#1b4e45, #1b4e45) 18% 72% / 49% 35% no-repeat,
+    linear-gradient(#789d94, #789d94) 83% 26% / 38% 64% no-repeat,
+    repeating-linear-gradient(0deg, #aac0b6 0 1px, transparent 1px 9px),
+    repeating-linear-gradient(90deg, #aac0b6 0 1px, #dce8df 1px 9px);
+}
+
+.poc-web .poc-web__steps {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-inline-start: 1.4rem;
+  color: #3e554c;
+  font-size: 0.75rem;
+}
+
+.poc-web .poc-web__role {
+  display: inline;
+  font: inherit;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poc-web *,
+  .poc-web *::before,
+  .poc-web *::after {
+    animation: none;
+    transition: none;
+  }
+}

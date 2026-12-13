@@ -110,3 +110,6 @@ GEMINI.md
 !/src/view/office.css
 !/src/view/office.mjs
 !/tests/view.test.mjs
+!/src/view/poc-web.mjs
+!/src/view/poc-web.css
+!/tests/poc-web.test.mjs
