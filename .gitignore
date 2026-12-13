@@ -184,3 +184,6 @@ GEMINI.md
 !/examples/office-run.mjs
 
 !/tests/project-studio.test.mjs
+
+!/src/view/brain.mjs
+!/tests/brain.test.mjs
