@@ -1,4 +1,362 @@
 <!doctype html>
 <html lang="es">
-  <title>Oficina</title>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Portal · The AI Office</title>
+    <link rel="stylesheet" href="office.css" />
+    <script type="module" src="office.mjs"></script>
+  </head>
+  <body>
+    <a class="skip" href="#flow">Saltar al encargo</a>
+    <svg width="0" height="0" class="sprites" aria-hidden="true">
+      <defs>
+        <g id="face">
+          <path fill="currentColor" d="M5 8h14v7h-2v2H7v-2H5z" />
+          <path fill="#342834" d="M8 10h2v2H8zm6 0h2v2h-2zm-4 4h4v1h-4z" />
+        </g>
+        <g id="vera">
+          <path
+            fill="#352c37"
+            d="M8 1h8v1h3v2h2v4h1v9h-3v2H5v-2H2V8h1V4h2V2h3z"
+          />
+          <path fill="#59404b" d="M7 3h7v1H8v1H6v2H5V5h2z" />
+          <use href="#face" color="#f0a27a" />
+          <path fill="#f0a27a" d="M9 7h3V6h2V5h1v2h2v2H7V8h2z" />
+          <path fill="#f9bf4a" d="M4 13h2v3H4zm14 0h2v3h-2z" />
+          <path fill="#ba4633" d="M6 17h12v1h2v2h2v4H2v-4h2v-2h2z" />
+          <path fill="#fff3d4" d="M8 17h8v2h-2v2h-1v3h-2v-3h-1v-2H8z" />
+        </g>
+        <g id="nico">
+          <path fill="#2f6357" d="M6 17h12v1h3v2h1v4H2v-4h1v-2h3z" />
+          <path fill="#f9e9bc" d="M8 17h8v2h-2v2h-4v-2H8z" />
+          <path fill="#92472f" d="M6 1h11v2h3v2h1v5h-2v5H5v-5H3V5h2V4H3V2h3z" />
+          <use href="#face" color="#ffc494" />
+          <path fill="#ffc494" d="M7 6h2v1h8v2H7z" />
+          <path fill="#92472f" d="M6 13h2v2h2v1h4v-1h2v-2h2v4h-2v1H8v-1H6z" />
+          <path fill="#d47640" d="M7 3h8v1H7z" />
+        </g>
+        <g id="lia">
+          <path fill="#402e36" d="M8 1h8v1h3v3h2v4h1v10H2V9h1V5h2V2h3z" />
+          <use href="#face" color="#d58c60" />
+          <path fill="#402e36" d="M5 7h14v2h-5V7h-1v2H5z" />
+          <path fill="#fce38b" d="M4 6h4v1H4zm0 2h3v1H4z" />
+          <path fill="#d18621" d="M6 17h12v1h2v2h2v4H2v-4h2v-2h2z" />
+          <path fill="#ffdc8c" d="M9 17h6v2H9zm-6 4h18v1H3z" />
+        </g>
+        <g id="omar">
+          <path fill="#315888" d="M7 17h10v1h3v2h2v4H2v-4h2v-2h3z" />
+          <path
+            fill="#2a2930"
+            d="M7 1h3V0h5v1h3v2h2v2h2v4h-2v2H4V9H2V5h2V3h3z"
+          />
+          <use href="#face" color="#b76e48" />
+          <path fill="#503d40" d="M5 4h3V3h4v1H9v2H5z" />
+          <path
+            fill="none"
+            stroke="#26212b"
+            d="M6.5 9.5h5v3h-5zm6 0h5v3h-5zm-1 1h1"
+          />
+          <path fill="#fff3d4" d="M8 17h8v2h-2v1h-4v-1H8z" />
+        </g>
+        <g id="ada">
+          <path
+            fill="#976350"
+            d="M8 0h8v1h2v3h-1v1h2v2h2v6H3V7h2V5h2V4H6V1h2z"
+          />
+          <use href="#face" color="#ffca99" />
+          <path fill="#ffca99" d="M10 6h4v1h2v2H8V7h2z" />
+          <path fill="#603d46" d="M5 9h6v1H5zm8 0h6v1h-6z" />
+          <path fill="#745888" d="M6 17h12v1h2v2h2v4H2v-4h2v-2h2z" />
+          <path fill="#eeddee" d="M9 17h6v2H9z" />
+        </g>
+        <g id="plant">
+          <path
+            fill="#326250"
+            d="M7 15V9H5V7H3V3H1V2h4v2h3v3h1V3h2V1h3v4h-2v2h-2v8z"
+          />
+          <path
+            fill="#5c9160"
+            d="M8 15v-4H6V9H3V8H0v3h2v2h4v2zm2-1v-4h2V8h4v3h-2v2h-2v1z"
+          />
+          <path fill="#ac593f" d="M4 14h10v2h-1v5H5v-5H4z" />
+          <path fill="#ef9868" d="M4 14h10v2H4z" />
+        </g>
+      </defs>
+    </svg>
+    <header>
+      <div class="wrap bar">
+        <strong class="brand">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#263e35" d="M1 22V7h4V2h13v6h5v14z" />
+            <path fill="#ed7042" d="M5 7h9v15H5z" />
+            <path
+              fill="#ffedb9"
+              d="M7 9h2v2H7zm4 0h2v2h-2zM7 13h2v2H7zm4 0h2v2h-2zM16 10h4v2h-4zm0 4h4v2h-4z"
+            /></svg
+          >The AI Office
+        </strong>
+        <div class="network">
+          <span id="network" role="status">Conectado</span>
+          <button id="connection">Desconectar</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="heading">
+        <div>
+          <span class="tag">Proyecto 01</span>
+          <h1>Portal</h1>
+        </div>
+        <span class="demo">Demo local · Datos ficticios</span>
+      </div>
+      <noscript
+        >Activa JavaScript y abre la demo desde un servidor web local.</noscript
+      >
+      <p id="offline" role="alert" hidden>
+        Vista en pausa. Reconecta para continuar desde este punto.
+      </p>
+
+      <div class="workspace">
+        <section class="team" aria-labelledby="team-title">
+          <div class="row">
+            <h2 id="team-title">La oficina</h2>
+            <span class="tag">05 puestos</span>
+          </div>
+          <button id="desk-1" class="desk director">
+            <svg
+              class="sky"
+              viewBox="0 0 220 40"
+              preserveAspectRatio="xMidYMid slice"
+              aria-hidden="true"
+            >
+              <path fill="#a5d7d2" d="M0 0h220v40H0z" />
+              <path
+                fill="#fff0b5"
+                d="M168 4h8v2h2v2h2v8h-2v2h-2v2h-8v-2h-2v-2h-2V8h2V6h2z"
+              />
+              <path
+                fill="#fff8d9"
+                d="M5 12h6V9h5V7h9v3h5v2h4v2H5zm120 0h4V9h8v1h5v2h6v2h-23zm58-4h8V5h8v3h4v2h-20z"
+              />
+              <path
+                fill="#76aba6"
+                d="M0 16h10v4h5v-3h9v10h19V15h10v11h74v-8h8v7h9v-4h8v4h8v-9h9v10h10V15h12v9h6V12h9v9h14v19H0z"
+              />
+              <path
+                fill="#4a7671"
+                d="M0 22h12v6h14v-3h8v7h43v-7h48v5h17v-6h14v7h22v-8h6v-3h9v10h12v-5h15v15H0z"
+              />
+              <path
+                fill="#f9dc93"
+                d="M3 25h2v2H3zm5 0h2v2H8zm138 1h2v2h-2zm4 0h2v2h-2zm35-3h2v2h-2zm4 0h2v2h-2zm0 4h2v2h-2zm12-11h2v2h-2z"
+              />
+              <path
+                fill="#36584f"
+                d="M40 0h3v35h-3zm80 0h3v35h-3zm35 0h3v35h-3zm39 0h3v35h-3zM0 33h220v7H0z"
+              />
+              <path fill="#c88958" d="M0 34h220v4H0z" />
+              <use href="#plant" x="17" y="13" />
+              <use href="#plant" x="178" y="13" />
+            </svg>
+            <span class="director-label">
+              <svg class="avatar" viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#vera" />
+              </svg>
+              <span class="person"><strong>Vera</strong>CEO</span>
+              <span id="status-1"></span>
+            </span>
+          </button>
+          <div class="branch">
+            <div class="ux">
+              <h3>Equipo de UX</h3>
+              <button id="desk-2" class="desk lead">
+                <svg class="avatar" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#nico" />
+                </svg>
+                <span class="person"><strong>Nico</strong>Líder de UX</span>
+                <span id="status-2"></span>
+              </button>
+              <div class="pair">
+                <button id="desk-3" class="desk">
+                  <svg class="avatar" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#lia" />
+                  </svg>
+                  <span class="person"><strong>Lía</strong>Diseño</span>
+                  <span id="status-3"></span>
+                </button>
+                <button id="desk-4" class="desk">
+                  <svg class="avatar" viewBox="0 0 24 24" aria-hidden="true">
+                    <use href="#omar" />
+                  </svg>
+                  <span class="person"><strong>Omar</strong>QA</span>
+                  <span id="status-4"></span>
+                </button>
+              </div>
+            </div>
+            <div class="audit">
+              <h3>Auditoría</h3>
+              <button id="desk-5" class="desk">
+                <svg class="avatar" viewBox="0 0 24 24" aria-hidden="true">
+                  <use href="#ada" />
+                </svg>
+                <span class="person"><strong>Ada</strong>Auditora</span>
+                <span id="status-5"></span>
+              </button>
+            </div>
+          </div>
+          <p id="detail" role="status"></p>
+        </section>
+        <fieldset id="flow" tabindex="-1" aria-label="Encargo de Portal">
+          <section id="dialogue">
+            <div class="row">
+              <span class="tag">01 / 05</span
+              ><span class="privacy"
+                ><svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    fill-rule="evenodd"
+                    d="M3 7V5a5 5 0 0 1 10 0v2h2v8H1V7zm2 0h6V5a3 3 0 0 0-6 0zm2 2v3h2V9z"
+                  /></svg
+                >Privado</span
+              >
+            </div>
+            <h2 id="dialogue-title" tabindex="-1">Chat con Vera</h2>
+            <p class="bubble mine"><b>Tú</b>Quiero mejorar el alta en móvil.</p>
+            <p class="bubble">
+              <b>Vera · CEO</b>Le pediré a Nico que revise el formulario con
+              diseño y QA. Antes verás qué recibirá el equipo.
+            </p>
+            <p id="saved" class="bubble mine" aria-live="polite" hidden>
+              <b>Tu nota privada</b><span id="message"></span>
+            </p>
+            <label for="note">Nota privada opcional</label>
+            <div class="compose">
+              <textarea
+                id="note"
+                rows="2"
+                maxlength="240"
+                autocomplete="off"
+                placeholder="Solo para Vera…"
+                aria-describedby="hint"
+              ></textarea>
+              <button id="send">Enviar</button>
+            </div>
+            <small id="hint"
+              >La última nota queda en este chat hasta que reinicies la demo.
+              Usa solo datos ficticios.</small
+            >
+            <button class="primary" id="prepare">
+              Revisar encargo <span aria-hidden="true">→</span>
+            </button>
+          </section>
+
+          <section id="preview" hidden>
+            <span class="tag">02 / 05 · Vista previa</span>
+            <h2 id="preview-title" tabindex="-1">Encargo para el equipo</h2>
+            <p>
+              Solo se compartirá esta ficha de ejemplo. El chat y tu nota quedan
+              fuera.
+            </p>
+            <div class="memo">
+              <label for="summary">Resumen compartido</label>
+              <input
+                id="summary"
+                type="text"
+                maxlength="120"
+                required
+                autocomplete="off"
+                aria-errormessage="invalid"
+              />
+              <small id="invalid" role="alert" hidden
+                >Escribe un resumen para compartir.</small
+              >
+              <p>
+                La demo comprueba el formulario con y sin correo. Debe señalar
+                el error y conservar los demás datos.
+              </p>
+              <dl>
+                <dt>Destino</dt>
+                <dd>Portal · UX y auditoría</dd>
+                <dt>Ejecución</dt>
+                <dd>Simulación local</dd>
+                <dt>Tope</dt>
+                <dd>9.000 tokens</dd>
+              </dl>
+            </div>
+            <button class="secondary" id="edit">Volver al chat</button>
+            <button class="primary" id="approve">
+              Aprobar y compartir <span aria-hidden="true">→</span>
+            </button>
+          </section>
+          <p id="approved" hidden>
+            <b>Encargo aprobado</b><span id="shared"></span>
+          </p>
+          <section id="blocked" hidden>
+            <span class="tag">03 / 05 · Bloqueo</span>
+            <h2 id="blocked-title" tabindex="-1">Falta una prueba</h2>
+            <p>
+              Vera compartió la ficha. Nico coordinó el diseño y las pruebas con
+              Lía y Omar.
+            </p>
+            <div class="memo warning">
+              <h3>Ada · Auditoría</h3>
+              <p>
+                QA solo comprobó el alta con correo. Necesito ver qué ocurre al
+                enviar el formulario sin rellenar ese campo.
+              </p>
+            </div>
+            <p>El equipo espera la corrección antes de cerrar el encargo.</p>
+            <button class="primary" id="request-proof">
+              Pedir la prueba a QA <span aria-hidden="true">→</span>
+            </button>
+          </section>
+          <section id="review" hidden>
+            <span class="tag">04 / 05 · Revisión</span>
+            <h2 id="review-title" tabindex="-1">Pruebas de entrega</h2>
+            <p>
+              Omar ha completado los dos casos de la simulación. Ada los ha
+              validado.
+            </p>
+            <div class="memo">
+              <h3>QA 01 · Con correo</h3>
+              <p>El alta termina y se muestra la confirmación.</p>
+              <h3>QA 02 · Sin correo</h3>
+              <p>
+                El foco vuelve a «Correo». Se indica que es obligatorio y se
+                conservan los demás campos.
+              </p>
+            </div>
+            <button class="primary" id="deliver">
+              Aceptar la entrega <span aria-hidden="true">→</span>
+            </button>
+          </section>
+          <section id="delivery" hidden>
+            <span class="tag">05 / 05 · Entrega aceptada</span>
+            <h2 id="delivery-title" tabindex="-1">Alta móvil revisada</h2>
+            <p class="bubble">
+              <b>Vera · CEO</b>El alta funciona con correo. Si falta, el
+              formulario señala el error y conserva los datos. Ada validó ambas
+              pruebas.
+            </p>
+            <dl>
+              <dt>Pruebas</dt>
+              <dd>2 de 2 superadas</dd>
+              <dt>Consumo</dt>
+              <dd>6.400 de 9.000 tokens</dd>
+            </dl>
+            <p>
+              Resultados simulados. Al reiniciar se borrará la nota del chat.
+            </p>
+            <button class="primary" id="restart">Reiniciar demo</button>
+          </section>
+        </fieldset>
+      </div>
+    </main>
+  </body>
 </html>
