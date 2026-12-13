@@ -104,3 +104,179 @@ test("el plano solo presenta nombres escapados y datos visuales", () => {
   assert.doesNotMatch(svg, /<script|<foreignObject|href=|onload=/i);
   assert.ok(!svg.includes(seed));
 });
+
+test("la ampliación conserva el plano v1 y asigna puestos estables por equipo", () => {
+  const seed = randomUUID();
+  const plan = (options = {}) =>
+    createOfficePlan("norte", "portal", seed, options);
+  const base = plan();
+  assert.equal(base.agentLimit, 12);
+  assert.deepEqual(base.agentTeams, []);
+  assert.deepEqual(plan({ agentLimit: 100 }), { ...base, agentLimit: 100 });
+  const teams = [" Ｗeb ", "Web", "Café", "weB", "Cafe", "CAFÉ", "QA"];
+  const expanded = plan({ agentTeams: teams });
+  assert.deepEqual(expanded.agentTeams, [
+    "Web",
+    "Web",
+    "Café",
+    "Web",
+    "Cafe",
+    "Café",
+    "QA",
+  ]);
+  const extras = expanded.agents.slice(5);
+  assert.deepEqual(
+    extras.map(({ role, title }) => [role, title]),
+    [
+      ["leader", "Líder · Web"],
+      ["specialist", "Equipo · Web"],
+      ["leader", "Líder · Café"],
+      ["specialist", "Equipo · Web"],
+      ["leader", "Líder · Cafe"],
+      ["specialist", "Equipo · Café"],
+      ["leader", "Líder · QA"],
+    ],
+  );
+  assert.deepEqual(
+    { ...expanded, agentTeams: [], agents: expanded.agents.slice(0, 5) },
+    base,
+  );
+  const full = plan({
+    agentLimit: 100,
+    agentTeams: [...teams, ...Array(88).fill("QA")],
+    agents: [{ desk: 100, name: "Mar", look: 0, gender: "woman" }],
+  });
+  assert.equal(full.agents.length, 100);
+  assert.deepEqual(full.agents.slice(0, 12), expanded.agents);
+  assert.equal(new Set(full.agents.map((a) => a.id)).size, 100);
+  for (const [i, agent] of full.agents.slice(5).entries()) {
+    assert.match(agent.id, /^agent-[0-9a-f]{24}$/);
+    assert.equal(agent.desk, 6 + i);
+    assert.equal(agent.roomId, "annex");
+    assert.equal(agent.x, 4 + 8 * (i % 4));
+    assert.equal(agent.y, base.height + 4 + 8 * Math.floor(i / 4));
+    assert.ok(
+      agent.look >= 0 && agent.look <= 7 && Number.isInteger(agent.look),
+    );
+    assert.equal(
+      agent.name,
+      agent.desk === 100 ? "Mar" : "Agente " + agent.desk,
+    );
+  }
+  assert.equal(full.agents.at(-1).look, 0);
+  assert.equal(full.agents.at(-1).gender, "woman");
+  const other = createOfficePlan("sur", "portal", seed, { agentTeams: teams });
+  assert.notEqual(other.agents[5].id, expanded.agents[5].id);
+});
+
+test("el plano rechaza aforos y personalizaciones incompatibles con la ocupación", () => {
+  const seed = randomUUID();
+  for (const options of [
+    { agentLimit: 4 },
+    { agentLimit: 5, agentTeams: ["A"] },
+    { agentLimit: 101 },
+    { agentTeams: Array(8).fill("A") },
+    { agentTeams: ["x\n"] },
+    { agentLimit: 100, agents: [{ desk: 6, name: "Mar" }] },
+    { agentTeams: ["A"], agents: [{ desk: 7 }] },
+    ...[
+      { desk: 6, look: 8 },
+      { desk: 6, name: "a".repeat(19) },
+      { desk: 6, role: "ceo" },
+      { desk: 6, gender: "other" },
+    ].map((agent) => ({ agentTeams: ["A"], agents: [agent] })),
+  ])
+    assert.throws(() => createOfficePlan("norte", "portal", seed, options));
+});
+
+test("el SVG crece por filas, muestra el último puesto y escapa los equipos también en el texto accesible", () => {
+  const seed = randomUUID();
+  for (const n of [0, 1, 4, 5, 7, 95]) {
+    const team = "<QA>&";
+    const p = createOfficePlan("norte", "portal", seed, {
+      agentLimit: 100,
+      agentTeams: Array(n).fill(team),
+      agents: n ? [{ desk: 5 + n, name: "A & B" }] : [],
+    });
+    const svg = renderOfficePlan(p);
+    assert.ok(
+      svg.includes(
+        'viewBox="0 0 ' +
+          (p.width * 32 + 104) +
+          " " +
+          ((p.height + Math.ceil(n / 4) * 8) * 32 + 196) +
+          '"',
+      ),
+    );
+    assert.ok(svg.includes("6 salas · " + (5 + n) + " puestos"));
+    if (n) {
+      const last = p.agents.at(-1);
+      assert.ok(
+        svg.includes("translate(" + last.x * 32 + " " + last.y * 32 + ")"),
+      );
+      assert.ok(svg.includes("A &amp; B"));
+      assert.doesNotMatch(svg, /<QA>/);
+      assert.equal(svg.split("&lt;QA&gt;&amp;").length - 1, n * 3);
+    }
+  }
+});
+
+test("el simulador admite equipos grandes, aplica parches atómicos y aísla los proyectos", async (t) => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const { localStudio } = await import("../examples/office.mjs");
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const origin = "http://127.0.0.1:" + server.address().port;
+  server.on("request", localStudio(origin));
+  async function send(data, status = 200, project = "portal", source = origin) {
+    const res = await fetch(origin + "/local/studio/" + project, {
+      method: data ? "POST" : "GET",
+      headers: { origin: source, "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    assert.equal(res.status, status);
+    if (status === 200) return res.json();
+    assert.equal(await res.text(), "");
+  }
+  const base = await send();
+  const web = await send(undefined, 200, "web");
+  await send({ agentLimit: 100 }, 403, "portal", "https://otro.invalid");
+  await send({ agentTeams: Array(8).fill("QA") }, 400);
+  assert.deepEqual(await send(), base);
+  const teams = Array(95).fill("界".repeat(18));
+  const large = await send({
+    agentLimit: 100,
+    agentTeams: teams,
+    agents: [{ desk: 100, name: "Luz" }],
+  });
+  assert.equal(large.agents[99].name, "Luz");
+  const changed = await send({
+    theme: "sun",
+    agents: [{ desk: 100, look: 4 }],
+  });
+  assert.equal(changed.agentLimit, 100);
+  assert.deepEqual(changed.agentTeams, teams);
+  assert.deepEqual(changed.agents[99], { ...large.agents[99], look: 4 });
+  for (const patch of [
+    { agentLimit: 99 },
+    { agentTeams: teams.slice(1) },
+    { agentTeams: ["Cambio", ...teams.slice(1)] },
+    { agentTeams: ["QA".repeat(9000)] },
+    { agents: [{ desk: 101, name: "Mar" }] },
+  ])
+    await send({ name: "Descartar", ...patch }, 400);
+  assert.deepEqual(await send(), changed);
+  assert.deepEqual(await send(undefined, 200, "web"), web);
+  await send(
+    { agentLimit: 12, agents: [{ desk: 6, name: "Mar" }] },
+    400,
+    "web",
+  );
+  assert.deepEqual(await send(undefined, 200, "web"), web);
+});
