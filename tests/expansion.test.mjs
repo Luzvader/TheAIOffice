@@ -9,6 +9,7 @@ import { wingLayout, wingPose } from "../src/view/expansion.mjs";
 import { activity, cast } from "../src/view/activity.mjs";
 import { buildOffice } from "../src/view/model.mjs";
 import { design } from "../src/view/layout.mjs";
+import { officeLayout, roomViews, seatFor } from "../src/view/site.mjs";
 import { stage } from "../src/view/stage.mjs";
 
 function hires(n, team = (i) => i % 3) {
@@ -208,7 +209,7 @@ test("los equipos añadidos tienen mesas, teclados, sillas y monitores también 
   }
   assert.equal(buildOffice().world.getObjectByName("annex"), undefined);
 });
-test("la cámara encuadra toda la ampliación, sigue al último miembro y recupera la base", () => {
+function cameraFixture(choose = () => {}) {
   let camera, scene;
   const canvas = {
     clientWidth: 1440,
@@ -233,7 +234,7 @@ test("la cámara encuadra toda la ampliación, sigue al último miembro y recupe
         bubbles.add(b);
       },
     },
-    () => {},
+    choose,
     () => {},
     {
       shadowMap: {},
@@ -246,6 +247,10 @@ test("la cámara encuadra toda la ampliación, sigue al último miembro y recupe
     },
   );
   const point = (x, y, z) => new Vector3(x, y, z).project(camera);
+  return { canvas, bubbles, view, point, current: () => ({ camera, scene }) };
+}
+test("la cámara encuadra toda la ampliación, sigue al último miembro y recupera la base", () => {
+  const { canvas, bubbles, view, point, current } = cameraFixture();
   const extras = hires(92, (i) => i);
   const layout = wingLayout(extras);
   const people = [...staff, ...extras];
@@ -254,6 +259,7 @@ test("la cámara encuadra toda la ampliación, sigue al último miembro y recupe
   view.configure({ staff });
   view.location(rooms[0]);
   view.draw(1, 0, true);
+  const { camera, scene } = current();
   const home = camera.position.clone();
   const homeWidth = camera.right;
   view.configure({ staff: people, mode: "both", upper: true });
@@ -314,4 +320,266 @@ test("la cámara encuadra toda la ampliación, sigue al último miembro y recupe
   assert.equal(bubbles.size, 8);
   assert.ok(camera.position.distanceTo(home) < 1e-8);
   assert.ok(Math.abs(camera.right - homeWidth) < 1e-8);
+});
+
+const crew = (n) => [...staff.slice(0, n), ...hires(Math.max(0, n - 8))];
+const coordinates = (object) => object.getWorldPosition(new Vector3());
+
+test("una sola planta por aforo mantiene cada silla y mesa al ocupar las vacantes", () => {
+  const project = projectLayout(
+    createOfficePlan("norte", "web", "f85302e7-662c-4c5a-8fd3-412fc8cd25b5"),
+  );
+  const footprints = new Map();
+  for (const [count, limit] of [
+    [1, 1],
+    [5, 12],
+    [12, 12],
+    [5, 19],
+    [5, 100],
+    [100, 100],
+  ]) {
+    const site = officeLayout("taller", limit);
+    const style = count === 5 ? { ...design(), project } : design();
+    const { world } = buildOffice(style, null, false, {
+      site,
+      staff: crew(count),
+    });
+    const named = (name) => world.getObjectsByProperty("name", name);
+    assert.equal(named("floor").length, 1);
+    assert.equal(named("annex").length, 0);
+    const slab = world.getObjectByName("foundation");
+    assert.equal(slab.scale.x, site.width);
+    assert.equal(slab.scale.z, site.depth);
+    assert.equal(coordinates(slab).z, (site.front + site.back) / 2);
+    assert.equal(named("monitor").length, limit);
+    assert.equal(named("keyboard").length, limit);
+    assert.equal(named("vacant").length, limit - count);
+    assert.equal(named("meeting-table").length, Math.ceil(limit / 6));
+    for (const r of site.rooms)
+      assert.ok(world.getObjectByName("room-" + r.id));
+    for (const name of [
+      "sofa",
+      "coffee",
+      "window",
+      "cabinet",
+      "plant",
+      "bookshelf",
+      "lamp",
+      "art",
+      "rug",
+    ])
+      assert.ok(named(name).length, name);
+    const furniture = [];
+    for (const seat of site.seats) {
+      const desk = world.getObjectByName("desk-" + seat.desk);
+      assert.ok(desk);
+      assert.equal(!!desk.getObjectByName("vacant"), seat.desk > count);
+      for (const name of ["chair", "monitor", "keyboard"]) {
+        const node = desk.getObjectByName(name);
+        const point = coordinates(node);
+        furniture.push(point.toArray());
+        if (name === "chair")
+          assert.ok(point.distanceTo(new Vector3(seat.x, 0, seat.z)) < 1e-8);
+      }
+    }
+    if (footprints.has(limit))
+      assert.deepEqual(furniture, footprints.get(limit));
+    footprints.set(limit, furniture);
+    world.updateMatrixWorld();
+    world.traverse((node) =>
+      assert.ok(node.matrixWorld.elements.every(Number.isFinite)),
+    );
+  }
+});
+
+test("el visitante ocupa dirección solo arriba, la plaza 9 y la decoración se gestionan por separado", () => {
+  const site = officeLayout("piso", 12, 2);
+  const style = design({
+    plant: false,
+    art: false,
+    lamp: false,
+    rug: false,
+    bookshelf: false,
+    bouquet: true,
+  });
+  for (const upper of [false, true]) {
+    const { world } = buildOffice(style, "stairs", upper, {
+      site,
+      staff: [subCEO, ...hires(1)],
+    });
+    assert.equal(
+      world.getObjectsByProperty("name", "vacant").length,
+      upper ? 10 : 11,
+    );
+    assert.equal(
+      !!world.getObjectByName("desk-1").getObjectByName("vacant"),
+      !upper,
+    );
+    assert.equal(
+      world.getObjectByName("desk-9").getObjectByName("vacant"),
+      undefined,
+    );
+    assert.ok(world.getObjectByName("bouquet"));
+    for (const name of ["plant", "art", "lamp", "rug", "bookshelf"])
+      assert.equal(world.getObjectByName(name), undefined);
+  }
+});
+
+test("cafetera, reloj, ascensor y tarjetas siguen las posiciones reales de cada planta", () => {
+  for (const limit of [12, 19, 100]) {
+    const site = officeLayout("edificio", limit, 1);
+    const { world, motion, animate } = buildOffice(design(), "both", false, {
+      site,
+      staff: [...staff, subCEO],
+    });
+    const cafe = site.rooms.find((r) => r.id === "break");
+    const office = site.rooms.find((r) => r.id === "ceo");
+    const from = { x: office.x, z: -4.95 },
+      to = { x: office.x + 1.25, z: -2.62 };
+    const poses = new Map([
+      [1, from],
+      [9, to],
+      [2, to],
+    ]);
+    const clock = motion.getObjectByName("clock");
+    const stream = motion.getObjectByName("pour");
+    const door = motion.getObjectByName("lift-door");
+    const closed = coordinates(door).x;
+    animate(14.3, true, undefined, 1, poses);
+    assert.ok(
+      Math.abs(
+        coordinates(world.getObjectByName("coffee")).x - (cafe.x + 2.05),
+      ) < 1e-8,
+    );
+    assert.ok(Math.abs(coordinates(stream).x - (cafe.x + 2.05)) < 1e-8);
+    assert.ok(stream.scale.y > 0.1);
+    assert.ok(Math.abs(coordinates(clock).x - site.left) < 0.6);
+    assert.ok(Math.abs(coordinates(door).x - closed) > 0.8);
+    assert.ok(coordinates(world.getObjectByName("stairs")).x > site.right);
+    assert.ok(coordinates(world.getObjectByName("lift")).x > site.right);
+    const halfway = (id) => {
+      const card = motion.getObjectByName("task-" + id);
+      assert.ok(card.scale.x > 0.5);
+      assert.ok(Math.abs(card.position.x - (from.x + to.x) / 2) < 1e-8);
+      assert.ok(Math.abs(card.position.z - (from.z + to.z) / 2) < 1e-8);
+    };
+    halfway(2);
+    animate(2, false, [{ to: 9, progress: 0.5 }], 0, poses);
+    halfway(9);
+    assert.ok(stream.scale.y < 0.01);
+    assert.equal(coordinates(door).x, closed);
+    animate(
+      3,
+      false,
+      [{ to: 9, progress: 0.5, sender: to, recipient: to }],
+      0,
+      poses,
+    );
+    assert.equal(motion.getObjectByName("task-9").position.x, to.x);
+  }
+});
+
+test("la cámara, selección y accesos siguen el plano completo con cualquier ocupación", () => {
+  let selected;
+  const { canvas, bubbles, view, point, current } = cameraFixture(
+    (person) => (selected = person),
+  );
+  const framesByLimit = new Map();
+  for (const [count, limit] of [
+    [5, 12],
+    [12, 12],
+    [5, 19],
+    [5, 55],
+    [5, 100],
+    [100, 100],
+  ]) {
+    const site = officeLayout("oficina", limit);
+    const people = crew(count);
+    const [all, ...zones] = roomViews(site);
+    view.configure({ staff: people, site, mode: "both" });
+    view.location(all);
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 568],
+      [568, 320],
+    ]) {
+      canvas.clientWidth = width;
+      canvas.clientHeight = height;
+      const poses = view.draw(53, 0, true);
+      assert.equal(bubbles.size, count);
+      assert.equal(poses.length, count);
+      for (const [i, p] of people.entries()) {
+        const { x, z, angle } = seatFor(site, p);
+        assert.deepEqual(
+          [poses[i].x, poses[i].z, poses[i].angle],
+          [x, z, angle],
+        );
+      }
+      const { camera } = current();
+      const key = [limit, width].join("-");
+      const frame = [...camera.position.toArray(), camera.right];
+      if (framesByLimit.has(key))
+        assert.deepEqual(frame, framesByLimit.get(key));
+      framesByLimit.set(key, frame);
+      for (const x of [site.left, site.right + 6])
+        for (const z of [site.back, site.front])
+          for (const y of [-3.2, 5.2]) {
+            const p = point(x, y, z);
+            assert.ok(
+              Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1,
+              JSON.stringify(p),
+            );
+          }
+    }
+    canvas.clientWidth = 1180;
+    canvas.clientHeight = 760;
+    view.draw(1, 0, true);
+    const screen = (x, y, z) => {
+      const p = point(x, y, z);
+      return [
+        ((p.x + 1) * canvas.clientWidth) / 2,
+        ((1 - p.y) * canvas.clientHeight) / 2,
+      ];
+    };
+    assert.equal(
+      view.atConnection(...screen(site.right + 4.48, 1.3, -1.46)),
+      true,
+    );
+    assert.equal(view.atConnection(...screen(site.right - 4, 0, -3.85)), false);
+    for (const zone of zones) {
+      view.location(zone);
+      view.draw(1, 0, true);
+      assert.ok(Math.abs(point(zone.x, 1.28, zone.z).x) < 1e-7);
+    }
+    const last = people.at(-1),
+      seat = seatFor(site, last);
+    view.location(all, last);
+    view.draw(1, 0, true);
+    const [clientX, clientY] = screen(seat.x, 1.18, seat.z);
+    const tap = { pointerId: 1, clientX, clientY };
+    canvas.onpointerdown(tap);
+    canvas.onpointerup(tap);
+    assert.equal(selected, last);
+  }
+  const site = officeLayout("otra", 12);
+  const visitor = {
+    x: site.right + 2.22,
+    z: -2.72,
+    y: 1.75,
+    angle: 0,
+    sit: 0,
+    action: "walk",
+    place: "stairs",
+  };
+  view.configure({
+    staff: [subCEO],
+    site,
+    mode: "stairs",
+    upper: true,
+    sample: () => visitor,
+  });
+  view.location(rooms[0], subCEO);
+  assert.equal(view.draw(1, 0, true)[0], visitor);
+  assert.ok(Math.abs(point(visitor.x, visitor.y + 1.18, visitor.z).x) < 1e-8);
 });
