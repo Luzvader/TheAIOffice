@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { migrate as migrateBase, migrateModule } from "./migrations.ts";
 import { policySchema, resourceProfile, staffingOptions } from "./office.ts";
-import { acceptedProfiles, type TaskEvent } from "./tasks.ts";
+import { acceptedProfiles, createTaskRun, type TaskEvent } from "./tasks.ts";
 
 const migrations = [
   `
@@ -73,7 +73,7 @@ const runPolicy = policySchema.extend({
 
 // Política del servidor. Omitir el catálogo utiliza los perfiles aprobados de
 // la instalación. Una lista explícita, incluso vacía, limita la selección.
-export async function loadPolicy(
+async function loadPolicy(
   db: PoolClient,
   workspaceId: string,
   projectId: string,
@@ -151,4 +151,28 @@ export async function loadPolicy(
       inventory: { ...inventory, installed: [...installed] },
     },
   };
+}
+
+export type RunOptions = Pick<
+  Parameters<typeof createTaskRun>[0],
+  "policy" | "proposal" | "maxAttempts"
+>;
+
+// El adaptador de proyectos comprueba la identidad y la afiliación antes de
+// cada operación. El motor síncrono solo recibe identificadores ya verificados.
+export async function createStoredRun(
+  db: PoolClient,
+  workspaceId: string,
+  projectId: string,
+  userId: string,
+  options: RunOptions,
+) {
+  const policy = await loadPolicy(db, workspaceId, projectId, options.policy);
+  return createTaskRun({
+    policy,
+    proposal: options.proposal,
+    maxAttempts: options.maxAttempts,
+    sessionId: userId,
+    resolveSession: (id) => ({ workspaceId, projectId, userId: id }),
+  });
 }

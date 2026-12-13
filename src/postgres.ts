@@ -1,9 +1,9 @@
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId, createIdentity, type AccessConfig } from "./access.ts";
-import { createTaskRun, taskCommand, type TaskEvent } from "./tasks.ts";
-import { loadPolicy, saveHires } from "./hiring-store.ts";
+import { createStoredRun, saveHires, type RunOptions } from "./hiring-store.ts";
 import { taskRole } from "./office.ts";
+import { taskCommand, type TaskEvent } from "./tasks.ts";
 import { transaction } from "./migrations.ts";
 
 export { migrate } from "./hiring-store.ts";
@@ -242,23 +242,16 @@ export function createPostgresOffice(pool: Pool, config: AccessConfig) {
   async function startRun(
     sessionId: string,
     projectId: string,
-    options: { policy: unknown; proposal: unknown; maxAttempts?: number },
+    options: RunOptions,
   ) {
     const run = await inProject(sessionId, projectId, async (db, userId) => {
-      const policy = await loadPolicy(
+      const engine = await createStoredRun(
         db,
         workspaceId,
         projectId,
-        options.policy,
+        userId,
+        options,
       );
-      // El motor síncrono recibe exclusivamente identidades ya verificadas por inProject.
-      const engine = createTaskRun({
-        policy,
-        proposal: options.proposal,
-        maxAttempts: options.maxAttempts,
-        sessionId: userId,
-        resolveSession: (id) => ({ workspaceId, projectId, userId: id }),
-      });
       await saveBatch(db, userId, projectId, engine.history(userId));
       return engine;
     });
