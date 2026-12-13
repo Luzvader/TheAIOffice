@@ -776,7 +776,13 @@ test("the local building serves its board and never exposes files outside the de
           (res) => {
             let body = "";
             res.on("data", (chunk) => (body += chunk));
-            res.on("end", () => resolve({ status: res.statusCode, body }));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode,
+                type: res.headers["content-type"],
+                body,
+              }),
+            );
           },
         )
         .on("error", reject);
@@ -797,11 +803,15 @@ test("the local building serves its board and never exposes files outside the de
     "model.mjs",
     "people.mjs",
     "day.mjs",
+    "layout.mjs",
+    "visit.mjs",
     "shapes.mjs",
     "node_modules/three/build/three.module.js",
     "node_modules/three/build/three.core.js",
   ]) {
-    assert.equal((await get("/" + name)).status, 200, name);
+    const file = await get("/" + name);
+    assert.equal(file.status, 200, name);
+    assert.match(file.type, /^text\/javascript\b/, name);
   }
   assert.equal((await get("/projects/portal/floors")).status, 403);
 });
