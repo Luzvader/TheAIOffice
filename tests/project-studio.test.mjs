@@ -1,0 +1,466 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { createOfficePlan } from "../src/floor-plan.ts";
+import { buildOffice } from "../src/view/model.mjs";
+import { design } from "../src/view/layout.mjs";
+const seed = randomUUID();
+const make = (options = {}) => createOfficePlan("norte", "web", seed, options);
+
+test("el género es opcional, se puede quitar y no altera geometría ni identidad", () => {
+  const initial = make();
+  const custom = make({ agents: [{ desk: 1, gender: "nonbinary" }] });
+  assert.deepEqual(custom.agents[0], {
+    ...initial.agents[0],
+    gender: "nonbinary",
+  });
+  assert.deepEqual(custom.rooms, initial.rooms);
+  assert.deepEqual(make({ agents: [{ desk: 1, gender: null }] }), initial);
+  assert.throws(() => make({ agents: [{ desk: 4, gender: "admin" }] }));
+});
+
+test("el TXT se lee localmente en UTF-8 estricto, con límites y sin duplicados", async () => {
+  const { readNames } = await import("../src/view/editor.mjs");
+  const file = (data) => new File([data], "ejemplo.txt");
+  assert.deepEqual(
+    await readNames(
+      file(
+        "\ufeff  Mari\u0301a  \n\nMARÍA\r\n Al\u0000ba \r\u202eAna\t León\n",
+      ),
+    ),
+    ["María", "Alba", "Ana León"],
+  );
+  for (const invalid of [
+    file(new Uint8Array([0xff])),
+    file("  \n"),
+    file("z".repeat(19)),
+    new File(["Ana"], "a.pdf"),
+  ])
+    await assert.rejects(readNames(invalid));
+  let read = false;
+  await assert.rejects(
+    readNames({
+      name: "x.txt",
+      size: 65537,
+      arrayBuffer: () => {
+        read = true;
+      },
+    }),
+  );
+  assert.equal(read, false);
+});
+
+test("el sorteo exclusivo se agota y el combinado no repite nombres ya asignados", async () => {
+  const { drawNames, changeSet } = await import("../src/view/editor.mjs");
+  assert.throws(() => drawNames(["Sol", "SOL"], [], 2, true), /amplía/i);
+  assert.throws(() => drawNames(["Sol"], ["sol"], 1, true), /amplía/i);
+  assert.deepEqual(drawNames(["Mar", "Sol"], ["mar"], 1, true), ["Sol"]);
+  const combined = drawNames(["Paz"], ["Vera"], 5, false, () => 0);
+  assert.equal(new Set(combined).size, 5);
+  assert.equal(combined[0], "Paz");
+  assert.ok(!combined.includes("Vera"));
+  const original = make(),
+    draft = structuredClone(original);
+  draft.agents[2].name = "Nora";
+  draft.agents[2].gender = "woman";
+  draft.agents[2].look = (original.agents[2].look + 1) % 8;
+  draft.agents[2].notes = "solo local";
+  draft.file = ["No enviar"];
+  assert.deepEqual(changeSet(original, draft), {
+    agents: [
+      { desk: 3, name: "Nora", gender: "woman", look: draft.agents[2].look },
+    ],
+  });
+  draft.agents[0].name = "nora";
+  assert.throws(() => changeSet(original, draft));
+});
+
+test("la maqueta comparte distribución, puestos y estados del plano, incluso sin tareas", async () => {
+  const { projectLayout, projectStaff, projectActivity } = await import(
+    "../src/view/project.mjs"
+  );
+  for (let i = 0; i < 8; i++) {
+    const plan = createOfficePlan("norte", "web", randomUUID());
+    const floor = projectLayout(plan);
+    assert.equal(floor.rooms.length, 7);
+    const staff = projectStaff(plan, []);
+    const poses = projectActivity(floor);
+    poses.update(staff, true);
+    const { world } = buildOffice({ ...design(), project: floor });
+    for (const a of plan.agents) {
+      const actor = staff.find((p) => p.desk === a.desk);
+      assert.equal(actor.look, a.look + 1);
+      assert.equal(actor.name, a.name);
+      assert.equal(actor.id, a.desk);
+      const pose = poses.pose(actor.id);
+      const seat = world.getObjectByName("desk-" + a.desk);
+      assert.equal(pose.x, seat.position.x);
+      assert.equal(pose.z, seat.position.z);
+      assert.equal(pose.place, a.roomId);
+    }
+    const rows = staff
+      .map(({ desk, role }) => ({ desk, role, state: "running", version: 2 }))
+      .reverse();
+    const active = projectStaff(plan, rows);
+    assert.equal(active[0].state, "running");
+    poses.update(active);
+    poses.step(0.1);
+    assert.equal(poses.pose(1).action, "type");
+    rows[0].role = "ceo";
+    assert.throws(() => projectStaff(plan, rows));
+  }
+});
+
+test("la conexión valida la sesión, corta la fuente y descarta respuestas tardías", async () => {
+  const { connectProject } = await import("../src/view/studio-link.mjs");
+  const plan = make(),
+    run = randomUUID();
+  let csrf = "a".repeat(43),
+    source,
+    tick;
+  const calls = [],
+    updates = [];
+  const transport = {
+    request: async (path, options) => {
+      calls.push([path, options]);
+      return Response.json(
+        path === "/session"
+          ? { csrf }
+          : path.endsWith("access")
+            ? { canEdit: true }
+            : path.endsWith("/tasks")
+              ? {
+                  tasks: [
+                    {
+                      officeId: plan.id,
+                      correlationId: run,
+                      state: "review",
+                      summary: "Alta",
+                      evidence: [],
+                    },
+                  ],
+                }
+              : plan,
+      );
+    },
+    schedule: (fn) => {
+      tick = fn;
+    },
+    Source: class {
+      constructor(path) {
+        this.path = path;
+        source = this;
+      }
+      close() {
+        this.closed = true;
+      }
+    },
+  };
+  const link = connectProject("web", (data) => updates.push(data), transport);
+  await link.ready;
+  assert.equal(source.path, "/projects/web/runs/" + run + "/events");
+  const data = JSON.stringify(
+    plan.agents.map(({ desk, role }) => ({
+      desk,
+      role,
+      state: "review",
+      version: 3,
+    })),
+  );
+  source.onmessage({ data });
+  assert.equal(updates.at(-1).snapshot[0].state, "review");
+  assert.equal(updates.at(-1).plan.id, plan.id);
+  const draft = structuredClone(plan);
+  draft.agents[0].name = "Claudia";
+  await link.save(draft);
+  const [, post] = calls.find(([, options]) => options.method === "POST");
+  assert.equal(post.headers["X-Office-CSRF"], csrf);
+  assert.deepEqual(JSON.parse(post.body), {
+    agents: [{ desk: 1, name: "Claudia" }],
+  });
+  csrf = "b".repeat(43);
+  await tick();
+  assert.equal(updates.at(-1), null);
+  assert.ok(source.closed);
+  source.onmessage({ data });
+  assert.equal(updates.at(-1), null);
+  assert.throws(() => connectProject("../web", () => {}, transport));
+});
+
+test("solo el inventario exacto de módulos de vista está disponible para el servidor", async () => {
+  const { studioAsset } = await import("../examples/studio-assets.mjs");
+  for (const path of [
+    "/studio",
+    "/office.mjs",
+    "/project.mjs",
+    "/studio-link.mjs",
+    "/editor.mjs",
+    "/node_modules/three/build/three.module.js",
+  ]) {
+    const url = studioAsset(path);
+    assert.equal(url.protocol, "file:");
+    assert.ok(readFileSync(url).length);
+  }
+  for (const path of [
+    "/",
+    "/studio/",
+    "/studio?x",
+    "/src/product.ts",
+    "/../office.mjs",
+    "/node_modules/three/package.json",
+    "/index.html",
+    "/office-run.mjs",
+  ])
+    assert.equal(studioAsset(path), undefined);
+});
+
+async function openEditor(t) {
+  const { projectUI } = await import("../src/view/project-ui.mjs");
+  const plan = make();
+  class Element {
+    value = "";
+    textContent = "";
+    hidden = true;
+    classList = { add() {}, remove() {}, toggle() {} };
+    focus() {}
+    replaceChildren(...children) {
+      this.value = children[0]?.value ?? "";
+      this.textContent = "";
+      this.children = children;
+    }
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+    }
+  }
+  const nodes = new Map();
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, new Element());
+    return nodes.get(id);
+  };
+  let scene,
+    saved = plan,
+    logout,
+    post,
+    offline = false;
+  const csrf = "c".repeat(43);
+  const globals = {
+    window: { addEventListener() {} },
+    document: { getElementById: get },
+    location: { protocol: "https:", hash: "" },
+    Option: class {
+      constructor(text, value) {
+        this.textContent = text;
+        this.value = value;
+      }
+    },
+    fetch: async (path, options) => {
+      if (path === "/logout") {
+        if (offline) throw new Error("NETWORK");
+        logout = options.headers["X-Office-CSRF"];
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/login" || path === "/session")
+        return Response.json({ csrf });
+      if (path.endsWith("access")) return Response.json({ canEdit: true });
+      if (path.endsWith("tasks")) return Response.json({ tasks: [] });
+      if (options.method === "POST") {
+        post = JSON.parse(options.body);
+        saved = make(post);
+      }
+      return Response.json(saved);
+    },
+  };
+  t.after(() => get("switch-project").onclick());
+  for (const [name, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, name, old);
+      else delete globalThis[name];
+    });
+  }
+  const ui = projectUI({
+    options: { setProject() {}, close() {}, show() {} },
+    clear: () => {
+      scene = null;
+    },
+    apply: (p) => {
+      scene = p;
+    },
+    inspect(desk) {
+      ui.details(scene.agents.find((a) => a.desk === desk));
+    },
+  });
+  const submit = () => get("gate-form").onsubmit({ preventDefault() {} });
+
+  return {
+    get,
+    plan,
+    ui,
+    submit,
+    csrf,
+    get scene() {
+      return scene;
+    },
+    get logout() {
+      return logout;
+    },
+    get post() {
+      return post;
+    },
+    disconnect() {
+      offline = true;
+    },
+  };
+}
+
+test("las etiquetas, la vista previa y el guardado de cinco nombres TXT coinciden, también al descartar o reabrir", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit, plan } = editor;
+  const pick = get("pick-desk");
+  const labels = () => pick.children.map((o) => o.textContent);
+  const expected = (team) => team.map((a) => a.title + " · " + a.name);
+  const reopen = async () => {
+    get("gate-project").value = "web";
+    submit();
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await reopen();
+  pick.value = "3";
+  pick.onchange();
+  const names = ["Nuria", "Dora", "Erik", "Mía", "Toni"];
+  for (const discard of [true, false]) {
+    get("txt-file").files = [new File([names.join("\n")], "ejemplo.txt")];
+    await get("txt-file").onchange();
+    get("name-mode").value = "exclusive";
+    get("random-team").onclick();
+    get("name-office").value = "Taller de diseño";
+    get("name-office").oninput();
+    get("preview-edit").onclick();
+    const team = editor.scene.agents;
+    assert.deepEqual(new Set(team.map((a) => a.name)), new Set(names));
+    assert.equal(pick.value, "3");
+    assert.equal(get("agent-name").value, team[2].name);
+    assert.equal(editor.post, undefined);
+    assert.deepEqual(labels(), expected(team));
+    if (discard) {
+      get("cancel-edit").onclick();
+      assert.deepEqual(labels(), expected(plan.agents));
+      assert.equal(get("agent-name").value, plan.agents[2].name);
+    } else {
+      await get("save-edit").onclick();
+      assert.deepEqual(editor.post, {
+        name: "Taller de diseño",
+        agents: team.map(({ desk, name }) => ({ desk, name })),
+      });
+      assert.deepEqual(labels(), expected(team));
+      get("switch-project").onclick();
+      await reopen();
+      assert.deepEqual(expected(editor.scene.agents), expected(team));
+      assert.deepEqual(labels(), expected(team));
+    }
+  }
+});
+
+test("el editor limpia la vista al salir y envía el CSRF de la sesión que se cierra", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit, csrf, plan, ui } = editor;
+  get("gate-project").value = "..";
+  submit();
+  assert.ok(get("gate-project").value);
+  assert.equal(editor.scene, null);
+  get("gate-project").value = "web";
+  get("gate-code").value = "ejemplo";
+  submit();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(editor.scene, plan);
+  assert.equal(get("gate-code").value, "");
+  assert.equal(get("profile-editor").hidden, false);
+  ui.details({ ...plan.agents[2], agentId: plan.agents[2].id });
+  get("edit-desk").onclick();
+  assert.equal(get("pick-desk").value, "3");
+  get("pick-desk").value = "1";
+  get("pick-desk").onchange();
+  get("txt-file").files = [new File(["Mar\nMar\nSol"], "nombres.txt")];
+  await get("txt-file").onchange();
+  assert.match(get("txt-names").textContent, /2 sin repetir/);
+  get("name-mode").value = "exclusive";
+  get("random-team").onclick();
+  assert.match(get("editor-feedback").textContent, /Amplía/);
+  get("randomize").onclick();
+  assert.ok(["Mar", "Sol"].includes(editor.scene.agents[0].name));
+  get("cancel-edit").onclick();
+  assert.deepEqual(editor.scene, plan);
+  for (const value of [plan.agents[1].name, "Tina"]) {
+    get("agent-name").value = value;
+    get("agent-name").oninput();
+    get("preview-edit").onclick();
+    assert.equal(editor.post, undefined);
+  }
+  assert.equal(editor.scene.agents[0].name, "Tina");
+  assert.equal(get("pick-desk").children[0].textContent, "CEO · Tina");
+  await get("save-edit").onclick();
+  assert.deepEqual(editor.post, { agents: [{ name: "Tina", desk: 1 }] });
+  await get("leave-project").onclick();
+  assert.equal(editor.scene, null);
+  assert.equal(get("agent-name").value, "");
+  assert.equal(get("txt-names").textContent, "");
+  assert.equal(editor.logout, csrf);
+  assert.match(get("gate-feedback").textContent, /Sesión cerrada/);
+  submit();
+  await new Promise((resolve) => setImmediate(resolve));
+  editor.disconnect();
+  await get("leave-project").onclick();
+  assert.equal(editor.scene, null);
+  assert.match(get("gate-feedback").textContent, /No se pudo confirmar/);
+});
+
+test("cualquier cambio del permiso obliga a reabrir el proyecto sin conservar el borrador", async () => {
+  const { connectProject } = await import("../src/view/studio-link.mjs");
+  const plan = make();
+  for (const initial of [false, true]) {
+    let current = initial,
+      tick;
+    const seen = [];
+    const link = connectProject("web", (data) => seen.push(data), {
+      request: async (path) =>
+        Response.json(
+          path === "/session"
+            ? { csrf: "x".repeat(43) }
+            : path.endsWith("access")
+              ? { canEdit: current }
+              : path.endsWith("/tasks")
+                ? { tasks: [] }
+                : plan,
+        ),
+      schedule: (fn) => {
+        tick = fn;
+      },
+    });
+    await link.ready;
+    assert.equal(seen.at(-1).canEdit, initial);
+    if (!initial) await assert.rejects(link.save(plan));
+    current = !initial;
+    await tick();
+    assert.ok(
+      seen.at(-1) === null,
+      "La pantalla anterior debe quedar en blanco",
+    );
+    await assert.rejects(link.save(plan));
+  }
+});
+
+test("el color de paredes local también se aplica al plano de proyecto", async () => {
+  const { projectLayout } = await import("../src/view/project.mjs");
+  const project = projectLayout(make());
+  const { world } = buildOffice({ ...design({ wall: "#1122ef" }), project });
+  let walls = 0;
+  world.traverse((node) => {
+    if (node.material?.color.getHex() === 0x1122ef) walls++;
+  });
+  assert.ok(walls > 0);
+});

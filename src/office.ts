@@ -1,10 +1,38 @@
 import { z } from "zod";
+import { hiringTask, planHiring, selectResources } from "./hiring.ts";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 const tokens = z.int().positive().max(1_000_000_000);
 const effort = z.enum(["low", "medium", "high"]);
 const permissions = z.array(z.enum(["read", "draft", "review"])).max(3);
 const scope = { workspaceId: id, projectId: id };
+const kind = z.enum(["agent", "skill", "plugin"]);
+export const resourceProfile = z.strictObject({
+  id,
+  kind,
+  revision: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,128}$/)
+    .optional(),
+  capabilities: z.array(id).min(1).max(100),
+  action: z.enum(["create", "install"]),
+  permissions,
+  location: z.enum(["local", "cloud"]),
+  trial: z.enum(["passed", "failed"]),
+});
+export const staffingOptions = z.strictObject({
+  inventory: z.strictObject({ ...scope, installed: z.array(id).max(500) }),
+  tokensPerHire: tokens.optional(),
+  catalog: z.array(resourceProfile).max(500),
+});
+const staffing = staffingOptions.refine(({ catalog, inventory }) => {
+  const ids = new Set(catalog.map((r) => r.id));
+  return (
+    ids.size === catalog.length &&
+    new Set(inventory.installed).size === inventory.installed.length &&
+    inventory.installed.every((key) => ids.has(key))
+  );
+});
 
 const model = z.strictObject({
   id,
@@ -13,10 +41,11 @@ const model = z.strictObject({
   costPerMillion: z.number().nonnegative(),
 });
 
-const policySchema = z.strictObject({
+export const policySchema = z.strictObject({
   ...scope,
   members: z.array(id),
   tokenLimit: tokens,
+  staffing: staffing.optional(),
   permissions,
   localOnly: z.boolean(),
   models: z
@@ -27,17 +56,25 @@ const policySchema = z.strictObject({
     ),
 });
 
+export const taskRole = z.enum([
+  "ceo",
+  "hr",
+  "leader",
+  "infrastructure",
+  "ciso",
+  "specialist",
+  "auditor",
+]);
+export const requirements = z
+  .array(z.strictObject({ capability: id, kind: kind.optional() }))
+  .min(1)
+  .max(20);
 const taskSchema = z.strictObject({
   id,
   parentId: id.nullable(),
-  role: z.enum([
-    "ceo",
-    "leader",
-    "infrastructure",
-    "ciso",
-    "specialist",
-    "auditor",
-  ]),
+  role: taskRole.exclude(["hr"]),
+  requires: requirements.optional(),
+  teamRequest: requirements.optional(),
   goal: z.string().trim().min(1).max(500),
   acceptance: z.string().trim().min(1).max(500),
   permissions,
@@ -52,12 +89,13 @@ const planSchema = z.strictObject({
   tasks: z.array(taskSchema).min(1).max(100),
 });
 
-type Task = z.infer<typeof taskSchema>;
-type Policy = z.infer<typeof policySchema>;
-type Role = Task["role"];
+type Role = z.infer<typeof taskRole>;
+export type Task = Omit<z.infer<typeof taskSchema>, "role"> & { role: Role };
+export type Policy = z.infer<typeof policySchema>;
 
 const reports: Record<Role, Role[]> = {
-  ceo: ["leader", "infrastructure", "ciso", "auditor"],
+  ceo: ["leader", "infrastructure", "ciso", "auditor", "hr"],
+  hr: [],
   leader: ["specialist"],
   infrastructure: ["specialist"],
   ciso: ["specialist"],
@@ -78,26 +116,35 @@ type Allocation = { task: Task; available: number };
 
 // La identidad y la política proceden del servidor. La propuesta solo contiene trabajo compartido.
 export function planWork(policy: unknown, actor: string, proposal: unknown) {
+  return prepareWork(policy, actor, proposal).plan;
+}
+
+// Una ejecución conserva su política validada y las reservas de los subárboles.
+export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   const config = policySchema.safeParse(policy);
   if (!config.success) throw new Error("INVALID_POLICY");
   const project = config.data;
   const parsed = planSchema.safeParse(proposal);
   if (!parsed.success) throw new Error("INVALID_PLAN");
   const plan = parsed.data;
+  const inventory = project.staffing?.inventory;
   if (
     !project.members.includes(actor) ||
+    (inventory &&
+      (inventory.projectId !== project.projectId ||
+        inventory.workspaceId !== project.workspaceId)) ||
     project.workspaceId !== plan.workspaceId ||
     project.projectId !== plan.projectId
   )
     throw new Error("FORBIDDEN");
 
-  // Un padre debe existir antes que sus hijos. El mapa es local y se descarta al fallar.
+  // Validar también la ruta antes de descontar saldo en las ampliaciones.
   const allocations = new Map<string, Allocation>();
-  const assignments = plan.tasks.map((task, index) => {
+  const allocate = (task: Task) => {
     if (allocations.has(task.id)) throw new Error("DUPLICATE");
     const parent =
       task.parentId === null ? undefined : allocations.get(task.parentId);
-    if (index === 0) {
+    if (allocations.size === 0) {
       if (task.role !== "ceo" || task.parentId !== null)
         throw new Error("HIERARCHY");
     } else if (!parent || !reports[parent.task.role].includes(task.role)) {
@@ -119,13 +166,36 @@ export function planWork(policy: unknown, actor: string, proposal: unknown) {
     ) {
       throw new Error("BUDGET");
     }
+    const model = route(task, project.models);
     if (parent) parent.available -= task.limit;
     allocations.set(task.id, { task, available: task.limit - task.tokens });
-    return { ...task, model: route(task, project.models) };
-  });
+    return { ...task, model };
+  };
+  const planned = plan.tasks.map(allocate);
+  function reserveHiring(count: number) {
+    if (!count) return;
+    if (!project.staffing?.tokensPerHire) throw new Error("BUDGET");
+    if (allocations.size >= 100) throw new Error("INVALID_PLAN");
+    return allocate(
+      hiringTask(
+        planned[0]!.id,
+        new Set(allocations.keys()),
+        count * project.staffing.tokensPerHire,
+      ),
+    );
+  }
+  const { resources, hires } = planHiring(plan.tasks, project.staffing);
+  const hr = reserveHiring(hires.length);
+  if (hr) planned.splice(1, 0, hr);
+  const assignments = planned.map((task) => ({
+    ...task,
+    ...(resources.has(task.id) && { resources: resources.get(task.id) }),
+  }));
 
-  return {
+  const initial = {
     assignments,
+    hires,
+    inventory,
     reservedTokens: assignments.reduce((total, task) => total + task.tokens, 0),
     scene: assignments.map(({ role }, i) => ({
       desk: i + 1,
@@ -133,4 +203,44 @@ export function planWork(policy: unknown, actor: string, proposal: unknown) {
       state: "planned",
     })),
   };
+
+  function requestHire(
+    task: Task,
+    requestedBy: string,
+    needs: z.infer<typeof requirements>,
+    installed: ReadonlySet<string>,
+    pending: ReadonlySet<string>,
+  ) {
+    const selection = selectResources(
+      [{ task, requestedBy, needs }],
+      project.staffing,
+      installed,
+      pending,
+    );
+    return {
+      resources: selection.resources.get(task.id)!,
+      hires: selection.hires,
+      hr: reserveHiring(selection.hires.length),
+    };
+  }
+  // Una alternativa aceptada puede cubrir una necesidad cuya primera alta se canceló.
+  function installedResources(
+    task: Task,
+    needs: z.infer<typeof requirements>,
+    installed: ReadonlySet<string>,
+  ) {
+    if (!needs.length) return [];
+    const selection = selectResources(
+      [{ task, requestedBy: task.id, needs }],
+      project.staffing,
+      installed,
+    );
+    if (!selection.hires.length) return selection.resources.get(task.id);
+  }
+  function profilesFor(ids: ReadonlySet<string>) {
+    return (
+      project.staffing?.catalog.filter((profile) => ids.has(profile.id)) ?? []
+    );
+  }
+  return { plan: initial, requestHire, installedResources, profilesFor };
 }

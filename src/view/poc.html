@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Recorrido guiado · The AI Office</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/poc.css" />
+    <link rel="stylesheet" href="/poc-web.css" />
+    <script type="module" src="/poc.mjs"></script>
+  </head>
+  <body>
+    <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-agents" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2 20v-1a7 6 0 0 1 14 0v1M16 5a3 3 0 0 1 0 6m2 3q4 1 4 6" />
+      </symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24">
+        <path d="M3 11a9 9 0 1 1 2.4 7.3M3 4v7h7" />
+      </symbol>
+      <symbol id="i-keys" viewBox="0 0 24 24">
+        <rect x="1" y="5" width="22" height="14" rx="3" />
+        <path
+          d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15h8"
+        />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M3 12h17m-7-7 7 7-7 7" />
+      </symbol>
+      <symbol id="i-map" viewBox="0 0 24 24">
+        <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
+      </symbol>
+      <symbol id="i-full" viewBox="0 0 24 24">
+        <path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path fill="currentColor" d="m7 4 12 8-12 8z" />
+      </symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24">
+        <path stroke-width="4" d="M8 5v14m8-14v14" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m4 12 5 5L20 6" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+      </symbol>
+    </svg>
+    <header>
+      <div class="brand">
+        <svg class="logo" aria-hidden="true" viewBox="0 0 42 46">
+          <path fill="#ed884a" d="m2 12 19-10 19 10-19 10z" />
+          <path fill="#264943" d="M2 12l19 10v22L2 34z" />
+          <path fill="#639d8b" d="M40 12 21 22v22l19-10z" />
+          <path
+            stroke="#fffbea"
+            stroke-width="3"
+            d="m7 21 3 1.6m3 1.6 3 1.6M7 28l3 1.6m3 1.6 3 1.6m11-7 3-1.6m3-1.6 3-1.6m-9 12 3-1.6m3-1.6 3-1.6"
+          />
+        </svg>
+        The AI Office
+      </div>
+      <span class="context" id="case-label">Recorrido guiado</span>
+      <span class="badge">Simulación local</span>
+      <button
+        id="keys"
+        aria-label="Atajos de teclado"
+        title="Atajos de teclado"
+      >
+        <svg aria-hidden="true"><use href="#i-keys" /></svg>
+      </button>
+      <button id="restart" aria-label="Reiniciar" title="Reiniciar">
+        <svg aria-hidden="true"><use href="#i-reset" /></svg
+        ><span>Reiniciar</span>
+      </button>
+    </header>
+    <nav id="routes" aria-label="Elegir recorrido">
+      <button id="choose-dev">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" /></svg
+        >Desarrollo
+      </button>
+      <button id="choose-sysadmin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="8" rx="2" />
+          <rect x="2" y="14" width="20" height="7" rx="2" />
+          <path d="M6 7h1m4 0h6M6 17.5h1m4 0h6" /></svg
+        >Sistemas
+      </button>
+      <button id="choose-soc">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z" />
+          <path d="m8 12 3 3 5-6" /></svg
+        >SOC
+      </button>
+      <button id="choose-funds" aria-haspopup="dialog" aria-controls="chooser">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 20V9h5v11m0 0V4h6v16m0 0v-7h5v7M2 20h20" /></svg
+        >Finanzas
+        <svg class="down" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      <button id="choose-web">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="18" rx="2" />
+          <path d="M2 8h20m-14 0v13M6 5.5h.2" /></svg
+        >Agencia web
+      </button>
+      <button id="choose-consulting">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg
+        >Consultora TI
+      </button>
+    </nav>
+    <div id="loading" role="status">Abriendo la oficina…</div>
+    <main id="poc" hidden>
+      <section class="scene" aria-label="Oficina del recorrido">
+        <div class="scene-heading" id="scene-heading">
+          <div class="location">
+            <svg aria-hidden="true"><use href="#i-map" /></svg
+            ><span id="room">Planta principal</span>
+          </div>
+          <button id="team-view" aria-pressed="false">
+            <svg aria-hidden="true"><use href="#i-agents" /></svg>Equipo
+          </button>
+        </div>
+        <div id="world" aria-hidden="true">
+          <canvas id="office"></canvas>
+          <div id="bubbles"></div>
+        </div>
+        <div class="roster" id="list" hidden>
+          <p id="fallback" hidden>Vista de equipo · 3D no disponible</p>
+          <ul id="people"></ul>
+        </div>
+        <div id="preview-host" hidden></div>
+        <div class="toolbar" id="toolbar">
+          <div id="zoom">
+            <button id="less" aria-label="Alejar" title="Alejar">−</button>
+            <button
+              id="overview"
+              aria-label="Vista general"
+              title="Vista general"
+            >
+              <svg aria-hidden="true"><use href="#i-full" /></svg>
+            </button>
+            <button id="more" aria-label="Acercar" title="Acercar">+</button>
+          </div>
+          <button id="pause">
+            <svg aria-hidden="true"><use id="play-icon" href="#i-pause" /></svg
+            ><span id="pause-text">Pausar</span>
+          </button>
+        </div>
+      </section>
+      <section class="guide" aria-label="Recorrido guiado">
+        <div class="guide-head">
+          <span class="kicker" id="label"></span>
+          <span class="counter" id="counter"></span>
+        </div>
+        <nav id="progress" aria-label="Ir a un paso"></nav>
+        <div id="pages">
+          <article id="story-page" hidden></article>
+          <article id="brief" data-label="El encargo">
+            <h1>Un alta más sencilla</h1>
+            <p>
+              Inés pide a Vera, la CEO de Portal, que simplifique el registro
+              móvil. Solo el resumen que ella apruebe llegará al equipo.
+            </p>
+            <div class="example note">
+              <div class="caption">
+                <svg aria-hidden="true"><use href="#i-lock" /></svg>Petición
+                privada · Ejemplo
+              </div>
+              <blockquote>
+                «Si olvido el correo, quiero saber qué falta sin perder lo que
+                ya escribí».
+              </blockquote>
+              <svg class="plane" aria-hidden="true" viewBox="0 0 108 68">
+                <path
+                  stroke="#af612e"
+                  stroke-dasharray="3 4"
+                  stroke-width="1.5"
+                  d="M1 43Q24 62 37 40C49 19 23 25 36 42S68 41 74 31"
+                />
+                <g stroke="#733f26" stroke-width="1.6">
+                  <path fill="#ffb675" d="M47 22 101 4 76 48 68 29Z" />
+                  <path fill="#ef8750" d="m68 29 33-25-38 23 1 12 6-5" />
+                  <path fill="#fff9ee" d="M47 22 101 4 63 27Z" />
+                </g>
+              </svg>
+            </div>
+          </article>
+          <article id="plan" data-label="Dirección" hidden>
+            <h1>Del hilo al equipo</h1>
+            <p>
+              Inés comparte el objetivo y elige a Leo para revisar. Vera y Nico,
+              el líder de UX, planifican el trabajo en Dirección.
+            </p>
+            <div class="example">
+              <div class="caption">Resumen aprobado · Ejemplo</div>
+              <strong
+                >Conservar el formulario y señalar el correo que falta.</strong
+              >
+              <div class="row"><span>Hilo privado</span><b>Solo Inés</b></div>
+              <div class="row"><span>Resumen</span><b>Equipo de Portal</b></div>
+            </div>
+          </article>
+          <article id="team" data-label="Delegación" hidden>
+            <h1>Dos tareas para UX</h1>
+            <p>
+              Nico reparte 5.000 tokens entre coordinación, diseño y pruebas.
+              Auditoría puede revisar el resultado sin editarlo.
+            </p>
+            <div class="example">
+              <div class="caption">Presupuesto de UX · Simulado</div>
+              <div class="bar" aria-hidden="true"></div>
+              <div class="row"><span>Coordinación</span><b>1.200</b></div>
+              <div class="row"><span>Diseño móvil</span><b>2.300</b></div>
+              <div class="row"><span>Pruebas de QA</span><b>1.500</b></div>
+            </div>
+          </article>
+          <article id="hiring" data-label="RRHH" hidden>
+            <h1>Un refuerzo para QA</h1>
+            <p>
+              Nico pide a Vera una habilidad para probar el alta con teclado.
+              Clara, de RRHH, busca primero una opción ya aprobada y compatible.
+            </p>
+            <div class="example lilac">
+              <div class="caption">Solicitud simulada</div>
+              <strong>Navegación por teclado</strong>
+              <div class="row"><span>Permiso</span><b>Solo lectura</b></div>
+              <small
+                >Si falta, RRHH propone el alta y otra persona la revisa. Aquí
+                no se instala nada.</small
+              >
+            </div>
+          </article>
+          <article id="floors" data-label="Plantas" hidden>
+            <h1>Una visita a Dirección</h1>
+            <p>
+              El sub-CEO de Diseño baja en ascensor y vuelve por la escalera. En
+              una sesión conectada, cada persona ve solo las plantas
+              autorizadas.
+            </p>
+            <div class="example">
+              <div class="caption">
+                Visita simulada · <span id="trip-status" role="status"></span>
+              </div>
+              <strong
+                >Dirección pide a Diseño revisar el contraste del aviso de
+                error.</strong
+              >
+              <div class="stops" role="group" aria-label="Pausar en una parada">
+                <button id="outbound">Ida</button
+                ><button id="meeting">Entrega</button
+                ><button id="return">Vuelta</button>
+              </div>
+            </div>
+          </article>
+          <article id="work" data-label="Ejecución" hidden>
+            <h1>Cada cual a su puesto</h1>
+            <p>
+              El motor pone en cola las tareas e inicia cinco intentos. El plan
+              reserva tokens y restringe los trabajos de UX a modelos locales.
+            </p>
+            <div class="example">
+              <div class="caption">Plan de Portal</div>
+              <strong id="budget"></strong>
+              <div class="row"><span>Diseño</span><b>Boceto móvil</b></div>
+              <div class="row"><span>QA</span><b>Dos casos</b></div>
+              <small>Sin llamadas a modelos ni gasto real.</small>
+            </div>
+          </article>
+          <article id="design" data-label="Personalización" hidden>
+            <h1>Prueba otro diseño</h1>
+            <p>
+              Cambia la mesa de UX, la pared y el sofá. El equipo conserva sus
+              tareas y permisos. Esta vista previa dura hasta que cambies de
+              paso.
+            </p>
+            <div class="example lilac">
+              <div class="caption">Estilo de oficina</div>
+              <button id="style" aria-pressed="false">Estilo Lavanda</button>
+              <small
+                >En la oficina con audio puedes ajustar por separado la música
+                lo-fi y el sonido de las teclas. La guía es silenciosa.</small
+              >
+            </div>
+          </article>
+          <article id="review" data-label="Revisión" hidden>
+            <h1>¿Y si falta el correo?</h1>
+            <p>
+              QA prueba el registro con y sin correo. Leo pide una corrección si
+              falta una prueba. Comprueba el aviso del prototipo.
+            </p>
+            <div class="example note">
+              <div class="caption">Prototipo simulado</div>
+              <div class="row"><span>Nombre</span><b>Sol</b></div>
+              <div class="row"><span>Correo</span><b id="email">Vacío</b></div>
+              <button id="try">Probar sin correo</button>
+              <small id="result" role="status"></small>
+            </div>
+          </article>
+          <article id="finish" data-label="Entrega" hidden>
+            <h1>Listo para entregar</h1>
+            <p>
+              Leo acepta el trabajo de los especialistas antes de cerrar el
+              encargo de Vera. El equipo se toma un café. Puedes repasar
+              cualquier paso.
+            </p>
+            <div class="example">
+              <div class="caption">Resultado del ejemplo</div>
+              <strong
+                ><svg aria-hidden="true"><use href="#i-check" /></svg> Alta con
+                correo válida</strong
+              >
+              <strong
+                ><svg aria-hidden="true"><use href="#i-check" /></svg> Aviso sin
+                borrar el nombre</strong
+              >
+              <div class="row">
+                <span>Tareas aceptadas</span><b id="count"></b>
+              </div>
+            </div>
+            <details id="more-demos">
+              <summary>Probar más ejemplos locales</summary>
+              <p>
+                En la versión con todos los ejemplos, usa Node 22.18+ de la rama
+                22 o Node 24. En la raíz del proyecto, ejecuta
+                <code>npm ci --ignore-scripts</code> una vez.
+              </p>
+              <dl>
+                <dt><code>npm run office</code></dt>
+                <dd>
+                  Explora la oficina y el encargo en memoria. Abre la dirección
+                  local de la terminal.
+                </dd>
+                <dt><code>npm run office:floors</code></dt>
+                <dd>
+                  Prueba el tablero HTTPS con dos perfiles de navegador.
+                  Requiere PostgreSQL 16 y OpenSSL 3 en el PATH. Usa una base
+                  temporal.
+                </dd>
+                <dt><code>node examples/hiring.mjs</code></dt>
+                <dd>
+                  Simula altas, revisión y reutilización en la terminal, sin
+                  instalar herramientas.
+                </dd>
+                <dt><code>node examples/design-packs.mjs</code></dt>
+                <dd>
+                  Compara en la terminal la vista previa, la aplicación y la
+                  retirada de un paquete visual.
+                </dd>
+              </dl>
+              <p>
+                Todos usan datos ficticios. Sin cuentas de proveedores,
+                inferencia ni pagos.
+              </p>
+            </details>
+          </article>
+        </div>
+        <div class="navigation">
+          <button id="back" aria-label="Anterior" title="Anterior">
+            <svg aria-hidden="true"><use href="#i-arrow" /></svg>
+          </button>
+          <button id="next">
+            <span id="next-text">Siguiente</span
+            ><svg aria-hidden="true"><use href="#i-arrow" /></svg>
+          </button>
+        </div>
+        <button id="auto" role="switch" aria-checked="false">
+          <span aria-hidden="true"></span>Avance automático
+        </button>
+      </section>
+      <div id="announce" class="sr" role="status"></div>
+    </main>
+    <dialog id="chooser" aria-labelledby="chooser-title">
+      <div class="guide-head">
+        <span class="kicker">Finanzas</span
+        ><button aria-label="Cerrar selector" id="cancel-case">×</button>
+      </div>
+      <h2 id="chooser-title">Elige un escenario</h2>
+      <p>
+        Ejemplos con cifras ficticias, sin recomendaciones de inversión ni
+        transacciones.
+      </p>
+      <button id="choose-finance">
+        <b>Firma de inversión</b
+        ><small>Concilia movimientos y revisa el informe.</small>
+      </button>
+      <button id="choose-personal">
+        <b>Finanzas personales</b
+        ><small>Prepara y comprueba un presupuesto.</small>
+      </button>
+    </dialog>
+    <dialog id="help" aria-labelledby="help-title">
+      <h2 id="help-title">Atajos de teclado</h2>
+      <div class="row">
+        <span>Paso anterior y siguiente</span><kbd>← →</kbd>
+      </div>
+      <div class="row"><span>Pausar o reanudar</span><kbd>Espacio</kbd></div>
+      <div class="row"><span>Reiniciar</span><kbd>Inicio</kbd></div>
+      <div class="row"><span>Ir a la entrega</span><kbd>Fin</kbd></div>
+      <div class="row"><span>Vista general o cerrar</span><kbd>Esc</kbd></div>
+      <p>
+        Tab recorre los controles. Sobre un botón, Espacio o Intro lo activa.
+      </p>
+      <button id="close">Cerrar</button>
+    </dialog>
+  </body>
+</html>

@@ -109,6 +109,30 @@ function office() {
   };
 }
 
+test("saltar al encargo conserva el paso y los borradores sin navegar a otro fragmento", () => {
+  const { get, click, focused } = office();
+  function skip() {
+    let scrolled = false;
+    get("flow").scrollIntoView = () => (scrolled = true);
+    const event = new Event("click", { cancelable: true });
+    get("skip-flow").onclick(event);
+    assert.ok(event.defaultPrevented);
+    assert.equal(focused(), "flow");
+    assert.ok(scrolled);
+  }
+  get("note").value = "Nota ficticia";
+  click("send");
+  get("note").value = "Aún sin enviar";
+  skip();
+  assert.equal(get("message").textContent, "Nota ficticia");
+  assert.equal(get("note").value, "Aún sin enviar");
+  click("prepare");
+  get("summary").value = "Resumen en edición";
+  skip();
+  assert.equal(get("preview").hidden, false);
+  assert.equal(get("summary").value, "Resumen en edición");
+});
+
 test("el mensaje se mantiene en privado y la vista previa se puede corregir antes de aprobar", () => {
   const { get, click, focused } = office();
   const note = "<b>nota ficticia</b>";

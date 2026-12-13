@@ -5,14 +5,552 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <title>Portal · The AI Office</title>
+    <title>The AI Office</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="audio.css" />
     <link rel="stylesheet" href="office.css" />
+    <link rel="stylesheet" href="project.css" />
     <script type="module" src="office.mjs"></script>
   </head>
   <body>
-    <a class="skip" href="#flow">Saltar al encargo</a>
+    <svg class="sprites" aria-hidden="true" width="0" height="0">
+      <defs>
+        <g id="i-all">
+          <path
+            d="m12 2 9.5 5.5v10L12 23l-9.5-5.5v-10zM3 8l9 5 9-5M12 13v9M7.5 5 17 10.4"
+          />
+        </g>
+        <g id="i-ceo">
+          <rect x="2" y="7" width="20" height="14" rx="3" />
+          <path
+            d="M8 7V5c0-1 .6-2 2-2h4c1.4 0 2 1 2 2v2M2 12c6 2 14 2 20 0m-10 1v3"
+          />
+        </g>
+        <g id="i-sun">
+          <circle cx="12" cy="12" r="4.3" />
+          <path
+            d="M12 1v3m8-1-2.2 2.4M23 12h-3m.1 8.1L18 18m-6 5v-3m-8 0 2-2m-5-6h3M4 4l2 2"
+          />
+        </g>
+        <g id="i-moon">
+          <path d="M20.9 14.4A9.3 9.3 0 0 1 9.7 3.1a9.1 9.1 0 1 0 11.2 11.3Z" />
+          <path d="M17 2v6m-3-3h6" />
+        </g>
+        <g id="i-desks">
+          <rect x="2" y="3" width="20" height="14" rx="2.5" />
+          <path d="M8 21h8m-4-4v4" />
+        </g>
+        <g id="i-break">
+          <path
+            d="M3 9h15v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zm15 0h1a3.2 3.2 0 0 1 0 6.4h-1M6 3v2m4-3v3m4-2v2"
+          />
+        </g>
+        <g id="i-team">
+          <circle cx="9" cy="8" r="3.6" />
+          <path
+            d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1m0-16c4 .6 4 6 0 7m2 3c3 .5 4 2.8 4 5.5"
+          />
+        </g>
+        <g id="i-project">
+          <path
+            d="M8 5H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"
+          />
+          <rect x="8" y="2" width="8" height="5" rx="1.5" />
+          <path d="m8 14 2.8 2.8 5.2-5.3" />
+        </g>
+        <g id="i-expand"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6" /></g>
+        <g id="i-shrink"><path d="M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6" /></g>
+        <g id="i-pause" fill="currentColor" stroke="none">
+          <rect x="5" y="4" width="5" height="16" rx="1.6" />
+          <rect x="14" y="4" width="5" height="16" rx="1.6" />
+        </g>
+        <g id="i-design">
+          <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h6m4 0h8" />
+          <circle cx="9" cy="6" r="2" />
+          <circle cx="15" cy="12" r="2" />
+          <circle cx="11" cy="18" r="2" />
+        </g>
+        <g id="i-level">
+          <path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5" />
+        </g>
+        <g id="i-play" fill="currentColor"><path d="m7 4 13 8-13 8Z" /></g>
+        <g id="i-next"><path d="M6 4l10 8L6 20zM19 4v16" /></g>
+        <g id="i-speed"><path d="m5 6 6 6-6 6m8-12 6 6-6 6" /></g>
+        <g id="i-minus"><path d="M5 12h14" /></g>
+        <g id="i-plus"><path d="M5 12h14m-7-7v14" /></g>
+        <g id="i-reset"><path d="M4.6 9a8 8 0 1 1-.2 5M3 4v6h6" /></g>
+        <g id="i-muted"><path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5" /></g>
+        <g id="i-speaker">
+          <path
+            d="M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"
+          />
+        </g>
+        <g id="i-close"><path d="m6 6 12 12M6 18 18 6" /></g>
+      </defs>
+    </svg>
+    <main id="studio" aria-label="Oficina 3D" hidden>
+      <dialog id="project-gate" aria-labelledby="gate-title">
+        <form id="gate-form" autocomplete="off">
+          <h2 id="gate-title">
+            <svg aria-hidden="true"><use href="#i-all" /></svg>The AI Office
+          </h2>
+          <p id="gate-intro">
+            Abre un proyecto con tu sesión actual o introduce un código de
+            acceso de un solo uso.
+          </p>
+          <label
+            >Proyecto<input
+              id="gate-project"
+              maxlength="48"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="none"
+              required
+          /></label>
+          <label id="code-label"
+            >Código de acceso<input
+              id="gate-code"
+              type="password"
+              maxlength="2048"
+              autocomplete="one-time-code"
+          /></label>
+          <p id="gate-feedback" role="status"></p>
+          <button id="enter-office" type="submit">Abrir oficina</button>
+        </form>
+      </dialog>
+      <canvas
+        id="view"
+        aria-label="Maqueta interactiva de la oficina. Usa los botones de sala y equipo para recorrerla."
+      ></canvas>
+      <div id="speeches" aria-hidden="true"></div>
+      <div id="loading" role="status">Abriendo la oficina…</div>
+      <div class="top">
+        <h1 class="wordmark">
+          <svg viewBox="0 0 48 48" width="43" height="43" aria-hidden="true">
+            <g stroke="#643a2b" stroke-width="2.5" stroke-linejoin="round">
+              <path d="M5 15 24 5l19 10v20L24 45 5 35Z" fill="#db643c" />
+              <path d="M5 15 24 5l19 10-19 10Z" fill="#ffb469" />
+              <path d="m24 25 19-10v20L24 45Z" fill="#f5894f" />
+              <path d="m15 15 9-5 9 5-9 5Z" fill="#ffedbc" />
+            </g>
+            <path
+              fill="#fff3c9"
+              d="m9 21 4 2v5l-4-2zm7 4 4 2v5l-4-2zm12 3 4-2v5l-4 2zm7-4 4-2v5l-4 2zm-6 18v-6l6-3v6z"
+            />
+          </svg>
+          <span id="project-name">The AI Office</span>
+        </h1>
+        <button class="live" id="live" aria-label="Actividad de la oficina">
+          Simulación
+        </button>
+        <div class="actions">
+          <button
+            class="hud"
+            id="office-toggle"
+            aria-label="Configurar oficina"
+            aria-expanded="false"
+            aria-controls="office-menu"
+          >
+            <svg><use href="#i-design" /></svg><span>Oficina</span>
+          </button>
+          <button
+            id="team-toggle"
+            class="hud"
+            aria-expanded="false"
+            aria-controls="team-menu"
+            aria-label="Equipo"
+          >
+            <svg><use href="#i-team" /></svg><span>Equipo</span
+            ><b id="count"></b>
+          </button>
+          <button id="to-project" class="hud" aria-label="Encargo de Portal">
+            <svg><use href="#i-project" /></svg><span>Encargo</span>
+          </button>
+          <button
+            id="sound-toggle"
+            class="hud"
+            aria-label="Sonido"
+            title="Sonido"
+            aria-expanded="false"
+            aria-controls="sound-menu"
+          >
+            <svg><use href="#i-muted" /></svg>
+          </button>
+          <button
+            id="expand"
+            class="hud"
+            aria-label="Pantalla completa"
+            title="Pantalla completa"
+          >
+            <svg><use href="#i-expand" /></svg>
+          </button>
+        </div>
+      </div>
+      <button class="hud" id="floor-link" hidden>
+        <svg><use href="#i-level" /></svg><span></span>
+      </button>
+      <div class="hud" id="journey" hidden>
+        <span role="status" id="journey-label"></span
+        ><button id="skip-visit" aria-label="Terminar visita">
+          <svg><use href="#i-next" /></svg>
+        </button>
+      </div>
+      <button class="hud" id="advance" hidden></button>
+      <button class="hud" id="link-lost" hidden>
+        Sin conexión · Reconectar
+      </button>
+      <section class="hud" id="office-menu" aria-label="Oficina" hidden>
+        <div class="menu-title">
+          <strong id="office-title">Oficina principal</strong
+          ><button id="close-office" aria-label="Cerrar ajustes">
+            <svg><use href="#i-close" /></svg>
+          </button>
+        </div>
+        <div id="sections" role="group" aria-label="Ajustes de oficina">
+          <button
+            id="manage-project"
+            aria-controls="project-panel"
+            aria-pressed="false"
+            hidden
+          >
+            Proyecto
+          </button>
+          <button aria-controls="design-panel" aria-pressed="true">
+            Diseño
+          </button>
+          <button aria-controls="floor-panel" aria-pressed="false">
+            Plantas
+          </button>
+          <button aria-controls="run-panel" aria-pressed="false">
+            Actividad
+          </button>
+        </div>
+        <div id="project-panel" hidden>
+          <div class="paired">
+            <button id="switch-project">Cambiar proyecto</button
+            ><button id="leave-project">Cerrar sesión</button>
+          </div>
+          <p role="status" id="scope-note"></p>
+          <label id="run-picker"
+            >Encargo compartido<select id="choose-task"></select
+          ></label>
+          <p id="run-empty">Sin encargos compartidos.</p>
+          <p id="run-state"></p>
+          <fieldset id="profile-editor" hidden>
+            <h2>Identidad de la oficina</h2>
+            <div class="paired">
+              <label
+                >Nombre de oficina<input
+                  id="name-office"
+                  maxlength="28"
+                  autocomplete="off"
+              /></label>
+              <label
+                >Tema<select id="theme-office">
+                  <option value="sea">Mar</option>
+                  <option value="grove">Bosque</option>
+                  <option value="sun">Sol</option>
+                  <option value="iris">Lila</option>
+                </select></label
+              >
+            </div>
+            <label>Puesto<select id="pick-desk"></select></label>
+            <div class="paired">
+              <label
+                >Nombre del agente<input
+                  id="agent-name"
+                  maxlength="18"
+                  autocomplete="off"
+              /></label>
+              <label
+                >Género opcional<select id="agent-gender">
+                  <option value="">Sin indicar</option>
+                  <option value="woman">Mujer</option>
+                  <option value="man">Hombre</option>
+                  <option value="nonbinary">No binario</option>
+                </select></label
+              >
+            </div>
+            <label
+              >Aspecto<select id="agent-look">
+                <option value="0">Coral · Pendientes</option>
+                <option value="1">Verde · Barba</option>
+                <option value="2">Miel · Horquillas</option>
+                <option value="3">Azul · Rizos y gafas</option>
+                <option value="4">Lila · Moño y gafas</option>
+                <option value="5">Marino · Auriculares</option>
+                <option value="6">Rosa · Moño alto</option>
+                <option value="7">Oliva · Gafas y auriculares</option>
+              </select></label
+            >
+            <div class="paired">
+              <button id="randomize">Puesto al azar</button
+              ><button id="random-team">Repartir nombres</button>
+            </div>
+            <details id="name-import">
+              <summary>Importar nombres desde TXT</summary>
+              <label
+                >Un nombre por línea<input
+                  type="file"
+                  id="txt-file"
+                  accept=".txt,text/plain"
+              /></label>
+              <p>
+                UTF-8 · 64 KiB · Hasta 500 nombres de 18 caracteres. El archivo
+                queda en esta pestaña. Solo se guardan los nombres asignados.
+              </p>
+              <p id="txt-names" role="status"></p>
+              <label
+                >Lista para el sorteo<select id="name-mode">
+                  <option value="combined">Combinar con los de ejemplo</option>
+                  <option value="exclusive">Solo los del TXT</option>
+                </select></label
+              >
+            </details>
+            <div class="paired">
+              <button id="preview-edit">Vista previa</button
+              ><button id="save-edit" class="primary">Guardar cambios</button>
+            </div>
+            <button id="cancel-edit">Descartar cambios</button>
+            <p id="editor-feedback" role="status"></p>
+          </fieldset>
+        </div>
+        <div id="design-panel">
+          <h2><span data-project-label="Mesas">Mesas por equipo</span></h2>
+          <div class="paired">
+            <label
+              ><span data-project-label="Puestos">Equipo Sol</span
+              ><select id="sun-shape" data-design="sun"></select
+            ></label>
+            <label
+              ><span data-project-label="Reuniones">Equipo Luna</span
+              ><select id="moon-shape" data-design="moon"></select
+            ></label>
+          </div>
+          <h2>Colores</h2>
+          <div id="palette">
+            <label><input type="color" data-design="wood" />Mesas</label>
+            <label
+              ><input type="color" data-design="sunChair" /><span
+                data-project-label="Puestos"
+                >Sillas Sol</span
+              ></label
+            >
+            <label
+              ><input type="color" data-design="moonChair" /><span
+                data-project-label="Reuniones"
+                >Sillas Luna</span
+              ></label
+            >
+            <label><input type="color" data-design="sofa" />Sofá</label>
+            <label
+              ><input type="color" data-design="wall" /><span
+                data-project-label="Paredes"
+                >Pared Luna</span
+              ></label
+            >
+          </div>
+          <h2>Decoración</h2>
+          <div class="paired choices">
+            <label><input type="checkbox" data-design="plant" />Plantas</label>
+            <label><input type="checkbox" data-design="art" />Cuadro</label>
+            <label><input type="checkbox" data-design="rug" />Alfombras</label>
+            <label
+              ><input
+                type="checkbox"
+                data-design="bookshelf"
+              />Estanterías</label
+            >
+            <label><input type="checkbox" data-design="lamp" />Lámparas</label>
+            <label><input type="checkbox" data-design="bouquet" />Flores</label>
+          </div>
+          <div class="paired footer">
+            <button id="restore">Restablecer</button
+            ><button class="primary" id="save-design">Guardar diseño</button>
+          </div>
+          <p>Los ajustes de cada planta se guardan en este navegador.</p>
+        </div>
+        <div id="floor-panel" hidden>
+          <h2>Ir a una oficina</h2>
+          <div id="floors"></div>
+          <label
+            >Conexión entre plantas<select id="connection-type">
+              <option value="both">Escalera y ascensor</option>
+              <option value="stairs">Escalera</option>
+              <option value="lift">Ascensor</option>
+            </select></label
+          >
+          <div id="create-panel">
+            <h2>Nueva suboficina</h2>
+            <div class="paired">
+              <label>Equipo Sol<select id="new-sun"></select></label
+              ><label>Equipo Luna<select id="new-moon"></select></label>
+            </div>
+            <button id="add-floor" class="primary">Crear suboficina</button>
+          </div>
+          <div id="invitation" hidden>
+            <h2>Delegación de ejemplo</h2>
+            <label>Destino del encargo<select id="destination"></select></label>
+            <button id="delegate" class="primary">Convocar al SubCEO</button>
+          </div>
+          <p id="floor-message" role="status"></p>
+        </div>
+        <div id="run-panel" hidden>
+          <h2 id="mode-name">Recorrido de ejemplo</h2>
+          <p id="mode-info"></p>
+          <button class="primary" id="local-run">
+            Probar el motor de tareas
+          </button>
+          <button id="tour">Volver al recorrido</button>
+          <button id="retry" hidden>Reconectar</button>
+          <div id="session-panel" hidden>
+            <h2>Sesión del proyecto</h2>
+            <label
+              >Proyecto<input
+                id="project-key"
+                maxlength="48"
+                autocomplete="off"
+            /></label>
+            <label
+              >Ejecución<input id="run-key" maxlength="36" autocomplete="off"
+            /></label>
+            <label
+              ><input type="checkbox" id="with-floors" />Seguir delegaciones
+              entre plantas</label
+            >
+            <button id="run-link" class="primary">Conectar actividad</button>
+          </div>
+          <p id="link-message" role="status"></p>
+        </div>
+        <p id="settings-status" role="status"></p>
+      </section>
+      <section
+        id="team-menu"
+        class="hud"
+        aria-label="Seguir a un agente"
+        hidden
+      >
+        <div class="menu-title">
+          Equipo
+          <button id="close-team" aria-label="Cerrar equipo">
+            <svg><use href="#i-close" /></svg>
+          </button>
+        </div>
+        <div id="members"></div>
+        <p id="members-empty" role="status" hidden></p>
+      </section>
+      <section class="hud" id="sound-menu" aria-label="Sonido" hidden>
+        <div class="menu-title">
+          Sonido
+          <button id="close-sound" aria-label="Cerrar sonido">
+            <svg><use href="#i-close" /></svg>
+          </button>
+        </div>
+        <div class="channel">
+          <label
+            ><input
+              id="effects"
+              type="checkbox"
+              role="switch"
+              autocomplete="off"
+            />Efectos de la oficina</label
+          >
+          <p>
+            Voces, teclas y café. Al elegir una sala, oirás mejor lo que pasa en
+            ella.
+          </p>
+          <div class="level">
+            <input
+              id="effects-level"
+              type="range"
+              min="0"
+              max="100"
+              value="60"
+              aria-label="Volumen de efectos"
+            />
+            <span id="effects-value" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="channel">
+          <label
+            ><input
+              id="music"
+              type="checkbox"
+              role="switch"
+              autocomplete="off"
+            />Música</label
+          >
+          <div id="music-style" role="radiogroup" aria-label="Estilo musical">
+            <label
+              ><input
+                type="radio"
+                name="style"
+                value="standard"
+                checked
+              />Estándar</label
+            >
+            <label><input type="radio" name="style" value="lofi" />Lo-fi</label>
+            <label><input type="radio" name="style" value="jazz" />Jazz</label>
+          </div>
+          <div class="level">
+            <input
+              id="music-level"
+              type="range"
+              min="0"
+              max="100"
+              value="35"
+              aria-label="Volumen de música"
+            />
+            <span id="music-value" aria-hidden="true"></span>
+          </div>
+        </div>
+        <p id="sound-status" role="status"></p>
+      </section>
+      <section id="following" class="hud" hidden>
+        <div>
+          <strong id="who"></strong>
+          <p id="activity"></p>
+          <small id="task"></small>
+          <p id="evidence"></p>
+          <button id="edit-desk" hidden>Editar puesto</button>
+        </div>
+        <button id="unfollow" aria-label="Dejar de seguir">
+          <svg><use href="#i-close" /></svg>
+        </button>
+      </section>
+      <div class="controls">
+        <div class="hud playback">
+          <button id="pause" aria-label="Pausar">
+            <svg><use href="#i-pause" /></svg>
+          </button>
+          <button id="tempo" title="Cambiar velocidad">
+            <svg><use href="#i-speed" /></svg><span>1×</span>
+          </button>
+          <button id="next-scene">
+            <svg aria-hidden="true"><use href="#i-next" /></svg>
+          </button>
+        </div>
+        <nav class="hud" id="rooms" aria-label="Salas"></nav>
+        <div class="hud lens">
+          <button id="minus" aria-label="Alejar" title="Alejar">
+            <svg><use href="#i-minus" /></svg>
+          </button>
+          <button
+            id="reset"
+            aria-label="Restablecer cámara"
+            title="Restablecer cámara"
+          >
+            <svg><use href="#i-reset" /></svg>
+          </button>
+          <button id="plus" aria-label="Acercar" title="Acercar">
+            <svg><use href="#i-plus" /></svg>
+          </button>
+        </div>
+      </div>
+    </main>
+    <a class="skip" id="skip-flow" href="#flow">Saltar al encargo</a>
     <svg width="0" height="0" class="sprites" aria-hidden="true">
       <defs>
         <g id="face">
@@ -101,13 +639,18 @@
           >The AI Office
         </strong>
         <div class="network">
+          <button id="back" hidden>← Oficina 3D</button>
           <span id="network" role="status">Conectado</span>
           <button id="connection">Desconectar</button>
         </div>
       </div>
     </header>
 
-    <main class="wrap">
+    <main class="wrap" id="project">
+      <p id="unavailable" role="status" hidden>
+        Vista 3D no disponible. Puedes continuar con la lista de puestos y el
+        encargo.
+      </p>
       <div class="heading">
         <div>
           <span class="tag">Proyecto 01</span>

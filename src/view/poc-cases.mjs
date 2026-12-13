@@ -1,0 +1,533 @@
+const euros = new Intl.NumberFormat("es-ES", {
+  style: "currency",
+  currency: "EUR",
+  maximumFractionDigits: 0,
+});
+const percent = new Intl.NumberFormat("es-ES", { style: "percent" });
+const eur = (amount) => euros.format(amount);
+
+const previousValue = 23_000;
+const equity = 12_000;
+const bonds = 8_000;
+const cash = 4_000;
+const portfolioValue = equity + bonds + cash;
+
+const income = 2_100;
+const planned = 1_600;
+const housing = 900;
+const essentials = 440;
+const leisure = 200;
+const spent = housing + essentials + leisure;
+const balance = income - spent;
+
+const budget = 1_800;
+const costs = [480, 420, 360, 240];
+const cost = costs.reduce((total, amount) => total + amount, 0);
+const deliverables = [
+  ["Desarrollo", "Formulario v1"],
+  ["Sistemas", "Acta de restauración"],
+  ["SOC", "Ficha de alertas"],
+  ["Finanzas", "Hoja de costes"],
+];
+
+export const cases = [
+  {
+    id: "sysadmin",
+    label: "Sistemas",
+    title: "Volver a abrir el inventario tras un fallo",
+    roles: [
+      "Dirección",
+      "Responsable de sistemas",
+      "Administración de sistemas",
+      "Operación de copias",
+      "Control de calidad",
+    ],
+    steps: [
+      {
+        id: "intake",
+        label: "Encargo",
+        title: "¿Cuánto tardaría en volver el inventario?",
+        text: "Dirección pide ensayar la recuperación de un inventario ficticio y fija el tiempo máximo de parada y la pérdida de datos tolerable.",
+        frame: 0,
+        room: "ceo",
+        example: "Criterios del ensayo",
+        rows: [
+          ["Tiempo máximo", "30 min"],
+          ["Pérdida máxima", "15 min"],
+          ["Entorno", "Laboratorio aislado"],
+        ],
+      },
+      {
+        id: "prepare",
+        label: "Preparación",
+        title: "Una copia con la que se puede medir",
+        text: "Antes del mantenimiento de las 09:00, Sistemas crea una copia de prueba. Control de calidad anota los 120 registros que debe recuperar.",
+        frame: 1,
+        room: "sun",
+        example: "Ficha de la copia",
+        rows: [
+          ["Copia", "08:55"],
+          ["Fallo simulado", "09:00"],
+          ["Inventario esperado", "120 registros"],
+        ],
+      },
+      {
+        id: "restore",
+        label: "Restauración",
+        title: "El inventario vuelve en el laboratorio",
+        text: "Administración restaura la copia en el entorno de ensayo y entrega la instancia recuperada a Control de calidad.",
+        frame: 2,
+        room: "desks",
+        example: "Registro de recuperación",
+        rows: [
+          ["Servicio disponible", "09:18"],
+          ["Pantalla recuperada", "Listado de productos"],
+        ],
+      },
+      {
+        id: "verify",
+        label: "Verificación",
+        title: "La recuperación pasa las tres comprobaciones",
+        text: "Control de calidad abre el listado, comprueba los 120 registros y contrasta los tiempos del ensayo con ambos límites.",
+        frame: 3,
+        room: "moon",
+        example: "Resultado verificado",
+        rows: [
+          ["Parada (límite / medida)", "30 min / 18 min"],
+          ["Pérdida (límite / medida)", "15 min / 5 min"],
+          ["Registros (restaurados / esperados)", "120 / 120"],
+        ],
+      },
+      {
+        id: "close",
+        label: "Acta",
+        title: "Dirección recibe un ensayo reproducible",
+        text: "Sistemas entrega el acta con los tiempos, el recuento y los pasos del ensayo. Dirección la acepta como evidencia de recuperación.",
+        frame: 5,
+        room: "ceo",
+        example: "Acta de restauración",
+        rows: [
+          ["Resultado", "Ensayo superado"],
+          ["Evidencia", "Registro y lista de comprobación"],
+        ],
+      },
+    ],
+  },
+  {
+    id: "soc",
+    label: "SOC",
+    title: "Una alerta con contexto para el siguiente turno",
+    roles: [
+      "Dirección",
+      "Responsable del SOC",
+      "Agente de triaje",
+      "Analista de seguridad",
+      "Responsable de turno",
+    ],
+    steps: [
+      {
+        id: "intake",
+        label: "Entrada",
+        title: "El SOC incorpora sus dos primeras fuentes",
+        text: "A petición de Dirección, el SOC da de alta dos fuentes ficticias, identidad y mantenimiento. El turno confirma la recepción de los 12 eventos sintéticos.",
+        frame: 0,
+        room: "ceo",
+        example: "Lote del ejercicio",
+        rows: [
+          ["Eventos", "12"],
+          ["Ventana", "09:00–09:15"],
+          ["Fuentes", "Identidad y mantenimiento"],
+        ],
+      },
+      {
+        id: "classify",
+        label: "Triaje",
+        title: "El calendario explica tres avisos",
+        text: "Triaje compara los eventos con el calendario de mantenimiento y deja para revisión un acceso de una cuenta de prueba fuera de su horario habitual.",
+        frame: 1,
+        room: "desks",
+        example: "Clasificación del lote",
+        rows: [
+          ["Actividad habitual", "8"],
+          ["Mantenimiento previsto", "3"],
+          ["Revisión humana", "1"],
+        ],
+      },
+      {
+        id: "handoff",
+        label: "Traspaso",
+        title: "El analista recibe el caso y su evidencia",
+        text: "El responsable del SOC entrega al analista la cronología y el motivo de revisión. La ficha distingue la actividad observada de su posible explicación.",
+        frame: 2,
+        room: "moon",
+        example: "Ficha de alertas",
+        rows: [
+          ["Alertas entregadas", "1"],
+          ["Referencia sintética", "EV-12"],
+          ["Evidencia", "Evento y calendario"],
+        ],
+      },
+      {
+        id: "review",
+        label: "Revisión",
+        title: "El responsable del turno confirma la recepción",
+        text: "El analista comprueba la evidencia y deja documentada la verificación de contexto que queda pendiente para el próximo turno.",
+        frame: 3,
+        room: "sun",
+        example: "Registro del analista",
+        rows: [
+          ["Recepción", "Confirmada"],
+          ["Acceso", "Pendiente de contextualizar"],
+        ],
+      },
+      {
+        id: "close",
+        label: "Cierre",
+        title: "Cada evento tiene un destino",
+        text: "Dirección recibe el resumen del ejercicio con el recuento conciliado y la referencia de la alerta asignada.",
+        frame: 5,
+        room: "ceo",
+        example: "Parte de turno",
+        rows: [
+          ["Eventos clasificados", "12 de 12"],
+          ["Caso pendiente", "EV-12, asignado"],
+        ],
+      },
+    ],
+  },
+  {
+    id: "finance",
+    label: "Inversión",
+    title: "Un informe que explica el cierre de una cartera",
+    roles: [
+      "Dirección de inversiones",
+      "Responsable de cartera",
+      "Análisis de datos",
+      "Control financiero",
+      "Edición de informes",
+    ],
+    steps: [
+      {
+        id: "intake",
+        label: "Datos",
+        title: "Dos cortes de una cartera ficticia",
+        text: "Dirección pide un informe descriptivo. Análisis reúne el total del corte anterior y los importes de las tres posiciones al cierre.",
+        frame: 0,
+        room: "ceo",
+        example: "Importes de los cortes",
+        rows: [
+          ["Corte anterior", eur(previousValue)],
+          ["Renta variable", eur(equity)],
+          ["Renta fija", eur(bonds)],
+          ["Efectivo", eur(cash)],
+        ],
+      },
+      {
+        id: "value",
+        label: "Cálculo",
+        title: "Las tres posiciones cuadran con el total",
+        text: "Análisis suma las posiciones, resta el total del corte anterior y calcula qué parte del cierre corresponde a renta variable.",
+        frame: 1,
+        room: "desks",
+        example: "Cuadro de valoración",
+        rows: [
+          ["Valor al cierre", eur(portfolioValue)],
+          ["Aumento del valor", eur(portfolioValue - previousValue)],
+          ["Peso de renta variable", percent.format(equity / portfolioValue)],
+        ],
+      },
+      {
+        id: "review",
+        label: "Revisión",
+        title: "Cada cifra puede remontarse a su origen",
+        text: "Control financiero reproduce los cálculos con ambos cortes. Edición incorpora la fecha de cada corte y redacta el resumen.",
+        frame: 3,
+        room: "sun",
+        example: "Hoja de conciliación",
+        rows: [
+          ["Corte anterior", "30 de abril"],
+          ["Cierre", "31 de mayo"],
+          ["Conciliación", "Comprobada"],
+        ],
+      },
+      {
+        id: "close",
+        label: "Entrega",
+        title: "Dirección recibe el informe de cartera",
+        text: "El informe combina el cuadro de valoración, la comparación de saldos y la hoja de conciliación en una entrega descriptiva.",
+        frame: 5,
+        room: "ceo",
+        example: "Informe de cartera ficticia",
+        rows: [
+          ["Valor al cierre", eur(portfolioValue)],
+          ["Anexo", "Hoja de conciliación"],
+        ],
+      },
+    ],
+  },
+  {
+    id: "personal",
+    label: "Finanzas personales",
+    title: "Un mes de gastos domésticos en una sola hoja",
+    roles: [
+      "Dirección",
+      "Responsable del presupuesto",
+      "Registro de gastos",
+      "Analista de presupuesto",
+      "Revisión de cuentas",
+    ],
+    steps: [
+      {
+        id: "intake",
+        label: "Plan mensual",
+        title: "Un presupuesto para un hogar ficticio",
+        text: "Dirección pide ordenar los gastos de mayo y contrastarlos con el límite mensual acordado en el ejemplo.",
+        frame: 0,
+        room: "ceo",
+        example: "Plan del mes",
+        rows: [
+          ["Ingresos", eur(income)],
+          ["Gasto previsto", eur(planned)],
+        ],
+      },
+      {
+        id: "group",
+        label: "Categorías",
+        title: "Los gastos se agrupan en tres partidas",
+        text: "Registro clasifica las anotaciones ficticias del mes en vivienda, compras y suministros, y ocio.",
+        frame: 1,
+        room: "desks",
+        example: "Gastos por categoría",
+        rows: [
+          ["Vivienda", eur(housing)],
+          ["Compras y suministros", eur(essentials)],
+          ["Ocio", eur(leisure)],
+        ],
+      },
+      {
+        id: "balance",
+        label: "Balance",
+        title: "El mes cierra por debajo de lo previsto",
+        text: "Análisis suma las partidas, calcula el saldo a partir de los ingresos y compara el gasto con el plan.",
+        frame: 2,
+        room: "sun",
+        example: "Balance de mayo",
+        rows: [
+          ["Gasto total", eur(spent)],
+          ["Saldo del mes", eur(balance)],
+          ["Gasto por debajo del plan", eur(planned - spent)],
+        ],
+      },
+      {
+        id: "review",
+        label: "Conciliación",
+        title: "Otra persona revisa el cierre",
+        text: "Revisión vuelve a sumar las categorías y verifica que el saldo coincide con los ingresos menos el gasto registrado.",
+        frame: 3,
+        room: "moon",
+        example: "Comprobación de cuentas",
+        rows: [
+          ["Categorías conciliadas", "3 de 3"],
+          ["Diferencia en el saldo", eur(0)],
+        ],
+      },
+      {
+        id: "close",
+        label: "Entrega",
+        title: "El hogar recibe su resumen mensual",
+        text: "El equipo entrega una hoja con el saldo, las partidas y la comparación con el presupuesto de mayo.",
+        frame: 5,
+        room: "ceo",
+        example: "Presupuesto doméstico de mayo",
+        rows: [
+          ["Saldo del mes", eur(balance)],
+          ["Detalle", "Plan, gastos y diferencia"],
+        ],
+      },
+    ],
+  },
+  {
+    id: "web",
+    label: "Agencia web",
+    title: "Del encargo del cliente a una página aprobada",
+    roles: [
+      "Dirección creativa",
+      "Agente de cuentas",
+      "Agente de contenidos",
+      "Agente de desarrollo web",
+      "Agente de calidad web",
+    ],
+    steps: [
+      {
+        id: "intake",
+        label: "Encargo",
+        title: "Cuentas recoge lo que necesita el cliente",
+        text: "Elige un cliente. Cuentas anota qué debe destacar en portada, la primera hornada de la panadería o un proyecto del estudio de arquitectura.",
+        frame: 0,
+        room: "ceo",
+        example: "Ficha del encargo",
+        rows: [
+          ["Panadería", "Producto y horario"],
+          ["Arquitectura", "Servicios y obra destacada"],
+        ],
+      },
+      {
+        id: "brief",
+        label: "Contenido",
+        title: "De la petición al guion",
+        text: "Contenidos redacta el titular y resume la oferta. Para la panadería resalta la hora de la hornada. Para el estudio presenta los servicios y el proyecto Casa Patio.",
+        frame: 1,
+        room: "sun",
+        example: "Guion de página",
+        rows: [
+          ["Inicio", "Titular y presentación"],
+          ["Cuerpo", "Selección destacada"],
+          ["Cierre", "Hora o nombre del proyecto"],
+        ],
+      },
+      {
+        id: "assemble",
+        label: "Estructura",
+        title: "Cada contenido encuentra su lugar",
+        text: "Desarrollo web ordena las secciones del guion y prepara los datos del encargo para generar la página.",
+        frame: 2,
+        room: "desks",
+        example: "Estructura de la página",
+        rows: [
+          ["Secciones", "Marca, titular y detalle"],
+          ["Datos", "Encargo seleccionado"],
+        ],
+      },
+      {
+        id: "preview",
+        label: "Vista previa",
+        title: "El cliente ya puede ver su página",
+        text: "Desarrollo web genera una página con los textos y secciones del encargo seleccionado y entrega la vista previa a Calidad.",
+        frame: 3,
+        room: "desks",
+        example: "Página generada",
+        rows: [
+          ["Formato", "Vista previa local"],
+          ["Contenido", "Adaptado al encargo"],
+        ],
+      },
+      {
+        id: "review",
+        label: "Revisión",
+        title: "¿Coincide la portada con el encargo?",
+        text: "Calidad revisa la lectura en móvil y contrasta los datos de la portada elegida. Comprueba el producto y la hora de la hornada o los servicios y el proyecto destacado.",
+        frame: 4,
+        room: "moon",
+        example: "Lista de revisión",
+        rows: [
+          ["Contenido", "Coincide con el encargo"],
+          ["Lectura en móvil", "Revisada en el ejemplo"],
+        ],
+      },
+      {
+        id: "accept",
+        label: "Aceptación",
+        title: "El cliente acepta la versión revisada",
+        text: "Cuentas registra la conformidad sobre la vista previa y entrega a Dirección la página aprobada y su ficha.",
+        frame: 5,
+        room: "ceo",
+        example: "Acta de aceptación",
+        rows: [
+          ["Cliente", "Conformidad registrada"],
+          ["Versión", "Vista previa aprobada"],
+        ],
+      },
+    ],
+  },
+  {
+    id: "consulting",
+    label: "Consultora TI",
+    title: "Cuatro suboficinas preparan un portal de incidencias",
+    roles: [
+      "Dirección",
+      "Liderazgo de Desarrollo",
+      "Liderazgo de Sistemas",
+      "Liderazgo del SOC",
+      "Liderazgo de Finanzas",
+    ],
+    steps: [
+      {
+        id: "intake",
+        label: "Puesta en marcha",
+        title: "Dirección abre una consultora de cuatro suboficinas",
+        text: "Dirección pone en marcha la consultora con Desarrollo, Sistemas, SOC y Finanzas. Su primer encargo es preparar el piloto de un portal de incidencias ficticio.",
+        frame: 0,
+        room: "all",
+        example: "Suboficinas del piloto",
+        rows: [
+          ["Desarrollo", "Producto"],
+          ["Sistemas", "Continuidad"],
+          ["SOC", "Vigilancia defensiva"],
+          ["Finanzas", "Control de costes"],
+        ],
+      },
+      {
+        id: "dispatch",
+        label: "Reparto",
+        title: "Un encargo y cuatro responsabilidades",
+        text: "Dirección asigna el formulario a Desarrollo, el ensayo de restauración a Sistemas, la clasificación de alertas al SOC y el seguimiento del presupuesto a Finanzas.",
+        frame: 1,
+        room: "ceo",
+        example: "Orden de trabajo del piloto",
+        rows: [
+          ["Encargo", "Portal de incidencias"],
+          ["Presupuesto aprobado", eur(budget)],
+          ["Revisión", "Con las cuatro suboficinas"],
+        ],
+      },
+      {
+        id: "floors",
+        label: "Visita",
+        title: "Cuatro plantas, un solo portal",
+        text: "Elige una de las cuatro plantas. Su sub-CEO baja a Dirección, recoge el encargo del portal y regresa a su equipo.",
+        frame: 2,
+        room: "ceo",
+        example: "Entregables previstos por planta",
+        rows: deliverables,
+      },
+      {
+        id: "work",
+        label: "Entregables",
+        title: "Las cuatro piezas llegan a la mesa de revisión",
+        text: "Llegan el formulario con categoría y prioridad, el acta del ensayo del portal, la ficha con una alerta sintética y la hoja con el coste de cada suboficina.",
+        frame: 3,
+        room: "desks",
+        example: "Entregables del portal",
+        rows: deliverables,
+      },
+      {
+        id: "review",
+        label: "Revisión conjunta",
+        title: "Cada equipo comprueba su parte del mismo piloto",
+        text: "Los cuatro responsables recorren un ticket de prueba, comprueban que sigue visible tras restaurar y concilian la alerta y los costes con el expediente del piloto.",
+        frame: 4,
+        room: "sun",
+        example: "Acta conjunta del portal",
+        rows: [
+          ["Ticket recuperado", "Formulario v1 + Acta de restauración"],
+          ["Evidencia y coste", "Ficha de alertas + Hoja de costes"],
+          ["Resultado", "Piloto aceptado"],
+        ],
+      },
+      {
+        id: "close",
+        label: "Cierre",
+        title: "Finanzas concilia el coste y Dirección cierra el encargo",
+        text: "Finanzas suma los cuatro importes de la hoja de costes. Dirección registra el saldo y archiva los entregables con el acta conjunta.",
+        frame: 5,
+        room: "ceo",
+        example: "Liquidación del piloto",
+        rows: [
+          ["Coste total", eur(cost)],
+          ["Saldo del presupuesto", eur(budget - cost)],
+          ["Costes por suboficina", costs.map(eur).join(" / ")],
+        ],
+      },
+    ],
+  },
+];
