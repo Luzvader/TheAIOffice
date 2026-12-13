@@ -2,7 +2,7 @@
 
 Una oficina virtual 3D de agentes para personas y equipos. La idea es poder instalarla en un PC o servidor propio, hablar en privado con un CEO y compartir encargos concretos con un equipo de especialistas.
 
-**Estado actual · Simulación local de la asignación de trabajo.** Funciona desde la terminal con datos ficticios. Aún no incluye interfaz 3D, servidor web, autenticación real ni proveedores de IA.
+**Versión de prueba con datos ficticios.** Puedes simular el reparto de un encargo y comprobar cómo se aíslan las sesiones y los proyectos en PostgreSQL. Las pruebas no necesitan cuentas de proveedores de IA.
 
 ## Probar la oficina
 
@@ -88,6 +88,72 @@ El CEO recibe el encargo de mejorar el alta de clientes. La responsable de UX lo
 El plan asigna **8.500 de 10.000 tokens**. El límite de 5.000 de UX ya incluye el trabajo de sus dos especialistas. Son cifras de planificación, sin gasto real.
 
 El [proyecto ficticio](examples/project.json) define miembros, permisos y modelos disponibles. El [plan de ejemplo](examples/plan.json) incluye el objetivo, el criterio de aceptación y el esfuerzo de cada puesto. Para cada encargo se elige la tarifa más baja que respeta el esfuerzo y la restricción local. El plan completo se rechaza si una tarea excede su autoridad o carece de modelo compatible.
+
+## Ensayo privado por HTTPS
+
+Puedes probar el servidor en un PC o servidor Linux o macOS con Node.js 22.18 o posterior, PostgreSQL 16 y OpenSSL 3. Ejecuta `npm ci --ignore-scripts` desde el clon con una cuenta sin privilegios. El único ejecutor simula el alta móvil. La web no ofrece administración, acceso a la bóveda ni conexión a modelos.
+
+### Preparar una máquina de prueba
+
+Usa una terminal nueva sin variables `PG*` heredadas. Mantén las rutas fuera del clon. El ejemplo crea un clúster exclusivo. Solo acepta conexiones por un socket Unix en un directorio privado. Quien pueda acceder al socket puede identificarse como cualquier rol del clúster, por lo que debes reservar esa cuenta del sistema para el ensayo. La aplicación usa un rol de base sin privilegios de administración.
+
+```sh
+umask 077
+export PATH="$(pg_config --bindir):$PATH"
+export TRIAL="$(mktemp -d "$HOME/office-trial.XXXXXXXX")"
+export PGHOST="$(mktemp -d /tmp/office-socket.XXXXXXXX)"
+export PGPORT=5432 PGUSER=office_app PGDATABASE=office_trial
+initdb -D "$TRIAL/data" -U cluster_owner -E UTF8 --no-locale --auth-host=reject --auth-local=trust
+pg_ctl -D "$TRIAL/data" -o "-h '' -k $PGHOST" -l "$TRIAL/postgres.log" -w start
+createuser -U cluster_owner --no-superuser --no-createdb --no-createrole office_app
+createdb -U cluster_owner -O office_app office_trial
+node examples/host.mjs init
+```
+
+Guarda las rutas de `TRIAL` y `PGHOST` para volver a usar la instalación. Tanto `init` como `serve` comprueban las migraciones. El alta inicial crea el espacio `ensayo`, a Inés (`ines`, manager) y Leo (`leo`, miembro), los proyectos `portal` y `web` y cuotas simuladas de 100 tokens por instalación, proyecto y persona. Repetir el arranque conserva el gasto y las bajas.
+
+Reserva una base dedicada. Si se interrumpe el primer arranque y queda un esquema parcial, conserva la base para su revisión. Crea otra con `createdb -U cluster_owner -O office_app office_retry`, ejecuta `export PGDATABASE=office_retry` y repite `node examples/host.mjs init`. Una base con tablas ajenas o una instalación incompleta se rechaza.
+
+El ensayo está dimensionado para dos personas. El arranque reserva una conexión para coordinar las migraciones y requiere al menos otra para aplicarlas. El proceso usa hasta diez conexiones a la vez. Espera como máximo tres segundos por conexión y diez por consulta. Si se agotan las conexiones o vence el plazo de verificación del rol, puede denegar una operación aunque el permiso sea válido.
+
+### Entrar desde dos perfiles del navegador
+
+El siguiente certificado autofirmado solo sirve para la prueba local. Para abrir la web, usa un certificado de confianza para el navegador con la IP elegida en el campo SAN. Puedes sustituir ambos archivos por los de tu autoridad privada. Comprueba el certificado sin desactivar la validación TLS.
+
+```sh
+export OFFICE_TLS_KEY="$TRIAL/tls.key" OFFICE_TLS_CERT="$TRIAL/tls.crt"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+  -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 \
+  -keyout "$OFFICE_TLS_KEY" -out "$OFFICE_TLS_CERT"
+node examples/host.mjs code ines "$TRIAL/ines.code"
+node examples/host.mjs code leo "$TRIAL/leo.code"
+node examples/host.mjs serve
+```
+
+El proceso anuncia `https://127.0.0.1:8443`. En otra terminal comprueba `curl --fail --cacert "$OFFICE_TLS_CERT" https://127.0.0.1:8443/health` con la ruta del certificado. Para escuchar en una red privada configura expresamente `OFFICE_HOST` con una IPv4 concreta de `10.0.0.0/8`, `172.16.0.0/12` o `192.168.0.0/16` y limita el acceso en el cortafuegos. El certificado debe cubrir esa IP. `OFFICE_PORT` admite otro puerto, incluido `0` para elegir uno libre. No publiques ni reenvíes el puerto.
+
+Entrega a cada participante el contenido de su archivo por un canal privado. Abre la dirección anunciada en dos perfiles de navegador independientes y pega un código en cada uno. Los códigos duran cinco minutos y se consumen al entrar. Emitir otro para la misma persona sustituye al anterior. Usa un nombre de archivo nuevo y retira el anterior tras usarlo. Los archivos de código y claves privadas deben tener permisos `0600`.
+
+Abre los planos de Portal y Web y vuelve a la entrada para cerrar sesión. Si el clon incluye el módulo local `examples/studio-assets.mjs`, la entrada ofrece también el editor en `/studio`. La cookie dura una hora. Reiniciar el servicio permite reanudar una sesión vigente. Consulta [las operaciones de proyecto](#probar-las-oficinas-por-proyecto) para compartir un encargo. Para repetir todo el recorrido con dos clientes HTTPS, incluida la recuperación, ejecuta `node --test tests/private-host.test.mjs` en un clúster temporal independiente.
+
+### Parar, copiar y restaurar
+
+Detén el proceso web con Ctrl+C o SIGTERM. Mantén PostgreSQL activo mientras haces la copia. Genera una clave binaria aleatoria de 32 bytes una sola vez y custódiala por separado. El ejemplo usa otro directorio privado. Guarda la clave fuera del equipo junto con su referencia y separada de las copias. Perderla impide restaurar los datos.
+
+```sh
+export OFFICE_BACKUP_KEY="$(mktemp -d "$HOME/office-key.XXXXXXXX")/archive.key"
+openssl rand -out "$OFFICE_BACKUP_KEY" 32
+node examples/host.mjs backup "$TRIAL/office.enc"
+createdb -U cluster_owner -O office_app office_restored
+PGDATABASE=office_restored node examples/host.mjs restore "$TRIAL/office.enc"
+export PGDATABASE=office_restored
+node examples/host.mjs code ines "$TRIAL/ines-restored.code"
+node examples/host.mjs serve
+```
+
+La copia incluye el esquema `office` y sus datos. Usa AES-256-GCM y procesa en memoria hasta 32 MiB de SQL de `pg_dump`. No sobrescribe archivos. Restaura únicamente copias propias de un clúster de confianza, pues [PostgreSQL ejecuta el SQL de la copia](https://www.postgresql.org/docs/16/app-pgdump.html). El comando verifica la autenticidad antes de pasar el contenido a `psql`. En una [única transacción](https://www.postgresql.org/docs/16/app-psql.html) exige destino vacío, importa y revoca todas las sesiones, códigos y desafíos. Los hilos de las sesiones revocadas se conservan y no se abren con la sesión nueva.
+
+Confirma que el código nuevo abre el plano guardado y que la cookie anterior ya no funciona. Ante un fallo, deja cerrado el servicio y conserva la base original. Para volver a ella usa la revisión anterior y `PGDATABASE=office_trial`. Para detener el clúster tras cerrar la web ejecuta `pg_ctl -D "$TRIAL/data" -m fast -w stop`. En el siguiente arranque repite solo `pg_ctl ... start` y `serve` con las mismas variables y un certificado vigente. Si el directorio temporal del socket desapareció, crea otro privado y actualiza `PGHOST`.
 
 ## Probar la bóveda de claves API
 
