@@ -64,6 +64,19 @@ Si el límite autorizado para el primer pendiente ha cambiado, `claim` devuelve 
 
 Al reiniciar, `list(sessionId, projectId)` permite consultar los intentos propios o los del proyecto para su gestor. Vuelve a llamar a `claim` para recoger pendientes. La cola conserva sus intentos por separado del motor en memoria. El servidor sigue siendo responsable de las transiciones del plan, de validar evidencias y de persistir sus eventos. Un nuevo intento exige una nueva versión en cola y una nueva reserva.
 
+## Delegar en suboficinas
+
+Con las dependencias instaladas, PostgreSQL 16 y OpenSSL 3 en el PATH, ejecuta `node examples/floors.mjs`. Abre la dirección HTTPS local que aparece en la consola en dos perfiles de navegador independientes. Usa los datos ficticios de **Portal** para probar el trabajo en equipo y **Atlas** para probar el caso individual. Al parar la demo se elimina la base de pruebas.
+
+1. Entra como Inés en Portal. En **Asignar objetivo** escribe «Diseño del buscador», elige **TODO** y pulsa **Sugerir destino**. Revisa la planta propuesta antes de asignar. El CEO compara el texto compartido con el nombre o la especialidad de las suboficinas disponibles. Si no encuentra una coincidencia única de palabras completas, elige el destino manualmente.
+2. En la otra sesión, Leo puede empezar el TODO en Diseño. Inés puede añadir tareas, TODOs y directrices sin alterar su trabajo. Solo las personas con acceso a Diseño ven esas tarjetas.
+3. Para modificar el objetivo en curso o devolverlo a pendientes, Inés usa **Proponer cambio**. Leo revisa la propuesta y pulsa **Dar conformidad**. Solo entonces Inés puede **Confirmar cambio**. Cualquiera de los dos puede rechazarlo. Si el trabajo avanza o cambia el permiso del operador, la propuesta queda invalidada.
+4. Para un refuerzo temporal, pulsa **Proveedor o subcontrata**, indica la especialidad, las horas y el acceso inicial. Revisa la propuesta y autoriza el alta. El plazo empieza con la autorización. Al vencer se conservan el historial y las entregas en curso. Los pendientes sin empezar pueden trasladarse a otra planta.
+
+El operador es quien lleva la tarea. Si la empezó el manager en una planta personal ajena, la conformidad corresponde a la persona asignada al abrirla. Conceder acceso a otra persona no transfiere la titularidad. En una planta propia de un proyecto individual, el manager debe confirmar expresamente cada cambio. Dar de baja a otra persona no permite sustituir su trabajo.
+
+El [tablero](src/floors.ts) utiliza `migrateFloors(pool)` después de la migración de identidad y el recurso HTTPS `/projects/{projectId}/floors`. Las órdenes de decisión usan la referencia de la propuesta guardada. Para cambios de trabajo también se comprueban planta, tarea y versión. Ejecuta `node --test tests/floors.test.mjs` para repetir los escenarios. El reparto es una simulación local con reglas deterministas. No se envían conversaciones ni se contratan servicios externos.
+
 ## Un encargo de ejemplo
 
 El CEO recibe el encargo de mejorar el alta de clientes. La responsable de UX lo divide entre diseño y QA. Una auditora independiente revisará el resultado. La simulación se detiene al asignar el trabajo.
