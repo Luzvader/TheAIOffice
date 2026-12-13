@@ -31,6 +31,8 @@
 !/src/identity.ts
 !/src/sessions.ts
 !/tests/identity.test.mjs
+!/tests/floor-plan.test.mjs
+!/tests/product.test.mjs
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
 !/tests/publication.test.mjs
