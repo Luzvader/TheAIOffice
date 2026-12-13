@@ -121,7 +121,13 @@ function displayName(desk) {
 }
 
 function selectAgent(desk, { keepCamera = false, showAgent = false } = {}) {
-  if (!board || busy || dialog.open) return;
+  if (
+    !board ||
+    busy ||
+    dialog.open ||
+    (desk !== null && !projection?.links.has(desk))
+  )
+    return;
   focused = desk;
   if (!keepCamera) scene.focus(desk);
   $("#tasks").scrollTop = 0;

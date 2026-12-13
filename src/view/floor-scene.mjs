@@ -3,13 +3,24 @@ import { rooms, staff, sample } from "./day.mjs";
 const $ = (selector) => document.querySelector(selector);
 const icons = { planned: "📋", running: "💻", review: "🔎", accepted: "✅" };
 
+function slot(actor, scene) {
+  const desk = actor.desk ?? actor.id;
+  return scene.find((agent) => agent.desk === desk);
+}
+
+// A visitor without a desk has no task list in this office.
+export function deskFor(actor, scene) {
+  return slot(actor, scene)?.desk ?? null;
+}
+
 // Use fixed desk and meeting poses. Only an authorized snapshot can move
 // an agent to a different phase, even when animations are running.
 export function deskPose(actor, scene) {
-  const state =
-    scene.find((agent) => agent.desk === actor.id)?.state ?? "draft";
-  const meeting = state === "planned" || (state === "review" && actor.id === 5);
-  const pose = sample(actor, meeting ? 34 : 1);
+  const agent = slot(actor, scene);
+  if (!agent) return null;
+  const { desk, state } = agent;
+  const meeting = state === "planned" || (state === "review" && desk === 5);
+  const pose = sample({ id: desk }, meeting ? 34 : 1);
   if ((state === "draft" || state === "accepted") && pose.action === "type")
     pose.action = "idle";
   pose.emoji = icons[state];
@@ -52,7 +63,7 @@ export function floorScene(select) {
     if (view && !failed)
       view.location(
         rooms[0],
-        staff.find((p) => p.id === id),
+        staff.find((p) => (p.desk ?? p.id) === id),
       );
   }
   // A lost rendering context must never clear a valid board or its controls.
@@ -103,7 +114,11 @@ export function floorScene(select) {
       view = stage(
         canvas,
         messages,
-        (p) => select(p.id),
+        (actor) => {
+          if (!active || failed) return;
+          const desk = deskFor(actor, active.scene);
+          if (desk !== null) select(desk);
+        },
         () => {
           following = null;
           select(null, { keepCamera: true });
