@@ -307,7 +307,7 @@ async function textGuide(t, reduced) {
         : Reflect.deleteProperty(globalThis, k),
     );
   }
-  await import("../src/view/poc.mjs?motion=" + reduced);
+  await import("../src/view/poc.mjs?case=" + encodeURIComponent(t.name));
   assert.equal(get("poc").hidden, false);
   assert.equal(get("fallback").hidden, false);
   frame(time);

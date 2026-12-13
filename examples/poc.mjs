@@ -34,13 +34,17 @@ for (const path of [
   "/shapes.mjs",
   "/people.mjs",
   "/activity.mjs",
+  "/project-model.mjs",
   "/day.mjs",
   "/layout.mjs",
   "/visit.mjs",
   "/node_modules/three/build/three.module.js",
   "/node_modules/three/build/three.core.js",
-])
-  files.set(path, asset(path));
+]) {
+  // The project editor adds project-model to the shared scene inventory.
+  const source = asset(path);
+  if (source) files.set(path, source);
+}
 
 const host = "127.0.0.1";
 export function createPoc() {

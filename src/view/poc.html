@@ -122,9 +122,8 @@
           <article id="brief" data-label="El encargo">
             <h1>Un alta más sencilla</h1>
             <p>
-              En el proyecto Portal, Inés pide al CEO que simplifique el
-              registro móvil. Solo el resumen que ella apruebe llegará al
-              equipo.
+              Inés pide a Vera, la CEO de Portal, que simplifique el registro
+              móvil. Solo el resumen que ella apruebe llegará al equipo.
             </p>
             <div class="example note">
               <div class="caption">
@@ -153,8 +152,8 @@
           <article id="plan" data-label="Dirección" hidden>
             <h1>Del hilo al equipo</h1>
             <p>
-              Inés comparte el objetivo y elige a Leo para revisar. El CEO y la
-              líder de UX planifican el trabajo en Dirección.
+              Inés comparte el objetivo y elige a Leo para revisar. Vera y Nico,
+              el líder de UX, planifican el trabajo en Dirección.
             </p>
             <div class="example">
               <div class="caption">Resumen aprobado · Ejemplo</div>
@@ -168,8 +167,8 @@
           <article id="team" data-label="Delegación" hidden>
             <h1>Dos tareas para UX</h1>
             <p>
-              La líder de UX reparte 5.000 tokens entre coordinación, diseño y
-              pruebas. Auditoría puede revisar el resultado sin editarlo.
+              Nico reparte 5.000 tokens entre coordinación, diseño y pruebas.
+              Auditoría puede revisar el resultado sin editarlo.
             </p>
             <div class="example">
               <div class="caption">Presupuesto de UX · Simulado</div>
@@ -182,12 +181,12 @@
           <article id="hiring" data-label="RRHH" hidden>
             <h1>Un refuerzo para QA</h1>
             <p>
-              UX necesita probar el alta con teclado. A petición del CEO, RRHH
-              busca primero una herramienta ya aprobada y compatible.
+              Nico pide a Vera una habilidad para probar el alta con teclado.
+              Clara, de RRHH, busca primero una opción ya aprobada y compatible.
             </p>
             <div class="example lilac">
               <div class="caption">Solicitud simulada</div>
-              <strong>Complemento de teclado</strong>
+              <strong>Navegación por teclado</strong>
               <div class="row"><span>Permiso</span><b>Solo lectura</b></div>
               <small
                 >Si falta, RRHH propone el alta y otra persona la revisa. Aquí
@@ -198,15 +197,21 @@
           <article id="floors" data-label="Plantas" hidden>
             <h1>Una visita a Dirección</h1>
             <p>
-              El subdirector baja en ascensor, recoge el encargo y vuelve por la
-              escalera. En una sesión conectada, cada persona ve solo las
-              plantas autorizadas.
+              El sub-CEO de Diseño baja en ascensor y vuelve por la escalera. En
+              una sesión conectada, cada persona ve solo las plantas
+              autorizadas.
             </p>
             <div class="example">
               <div class="caption">Delegación entre plantas · Ejemplo</div>
-              <div class="row"><span>Origen</span><b>Dirección</b></div>
-              <div class="row"><span>Destino</span><b>Planta de Diseño</b></div>
-              <strong>Revisar el contraste del aviso de error.</strong>
+              <strong
+                >Dirección pide a Diseño revisar el contraste del aviso de
+                error.</strong
+              >
+              <div class="stops" role="group" aria-label="Pausar en una parada">
+                <button id="outbound">Ida</button
+                ><button id="meeting">Entrega</button
+                ><button id="return">Vuelta</button>
+              </div>
             </div>
           </article>
           <article id="work" data-label="Ejecución" hidden>
@@ -232,9 +237,7 @@
             </p>
             <div class="example lilac">
               <div class="caption">Estilo de oficina</div>
-              <button id="style" aria-pressed="false">
-                Probar estilo Lavanda
-              </button>
+              <button id="style" aria-pressed="false">Estilo Lavanda</button>
               <small
                 >Ejemplo de audio en la oficina completa: música lo-fi y teclas
                 con volúmenes separados. Esta guía es silenciosa.</small
@@ -251,7 +254,7 @@
               <div class="caption">Prototipo simulado</div>
               <div class="row"><span>Nombre</span><b>Sol</b></div>
               <div class="row"><span>Correo</span><b id="email">Vacío</b></div>
-              <button id="try" aria-pressed="false">Probar sin correo</button>
+              <button id="try">Probar sin correo</button>
               <small id="result" role="status"></small>
             </div>
           </article>
@@ -259,7 +262,7 @@
             <h1>Listo para entregar</h1>
             <p>
               Leo acepta el trabajo de los especialistas antes de cerrar el
-              encargo del CEO. El equipo se toma un café. Puedes repasar
+              encargo de Vera. El equipo se toma un café. Puedes repasar
               cualquier paso.
             </p>
             <div class="example">
@@ -276,6 +279,41 @@
                 <span>Tareas aceptadas</span><b id="count"></b>
               </div>
             </div>
+            <details id="more-demos">
+              <summary>Probar más ejemplos locales</summary>
+              <p>
+                En la versión con todos los ejemplos, usa Node 22.18+ de la rama
+                22 o Node 24. En la raíz del proyecto, ejecuta
+                <code>npm ci --ignore-scripts</code> una vez.
+              </p>
+              <dl>
+                <dt><code>npm run office</code></dt>
+                <dd>
+                  Explora la oficina y el encargo en memoria. Abre la dirección
+                  local de la terminal.
+                </dd>
+                <dt><code>npm run office:floors</code></dt>
+                <dd>
+                  Prueba el tablero HTTPS con dos perfiles de navegador.
+                  Requiere PostgreSQL 16 y OpenSSL 3 en el PATH. Usa una base
+                  temporal.
+                </dd>
+                <dt><code>node examples/hiring.mjs</code></dt>
+                <dd>
+                  Simula altas, revisión y reutilización en la terminal, sin
+                  instalar herramientas.
+                </dd>
+                <dt><code>node examples/design-packs.mjs</code></dt>
+                <dd>
+                  Compara en la terminal la vista previa, la aplicación y la
+                  retirada de un paquete visual.
+                </dd>
+              </dl>
+              <p>
+                Todos usan datos ficticios. Sin cuentas de proveedores,
+                inferencia ni pagos.
+              </p>
+            </details>
           </article>
         </div>
         <div class="navigation">

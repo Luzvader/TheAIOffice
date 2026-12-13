@@ -105,7 +105,7 @@ header {
 }
 .brand {
   font-size: 23px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -1px;
   gap: 11px;
   white-space: nowrap;
@@ -338,7 +338,7 @@ dialog {
 .caption,
 .counter {
   font-size: 12px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.4;
   letter-spacing: 0.105em;
   text-transform: uppercase;
@@ -380,12 +380,67 @@ dialog {
 #progress button:hover:after {
   background: var(--green);
 }
+article:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #006cbd;
+  outline-offset: 3px;
+}
+.stops {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.stops button {
+  flex: 1;
+  padding: 0 6px;
+}
+#style:before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  background: #b49ace;
+}
+#style[aria-pressed="true"] {
+  background: #533c77;
+  color: white;
+}
+#style[aria-pressed="true"]:before {
+  background: #e5cff7;
+}
+details {
+  margin: -8px 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 650;
+  padding: 12px 0;
+}
+details p {
+  font-size: 14px;
+  margin-top: 0;
+}
+dt {
+  margin: 12px 0 3px;
+}
+dd {
+  margin: 0;
+  color: var(--soft);
+}
+code {
+  font-size: 13px;
+  font-weight: 650;
+}
 h1,
 h2 {
   font-size: clamp(31px, 2.5vw, 39px);
   line-height: 1.1;
-  letter-spacing: -0.048em;
-  font-weight: 760;
+  letter-spacing: -0.037em;
+  font-weight: 700;
   text-wrap: balance;
 }
 article p,
@@ -620,6 +675,9 @@ kbd {
     right: 12px;
     left: 12px;
   }
+  .scene:has(#list:not([hidden])) {
+    min-height: 354px;
+  }
   .scene-heading {
     top: 7px;
   }
@@ -765,7 +823,7 @@ kbd {
   }
   blockquote {
     font-size: 16px;
-    padding-bottom: 24px;
+    padding-bottom: 36px;
   }
   .roster {
     width: 96%;

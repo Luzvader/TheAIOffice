@@ -34,8 +34,41 @@ async function start({ frames, budget }) {
     return button;
   });
 
+  // Rebuild geometry only if the set of actors or furniture changes.
+  let built;
   function configure() {
-    view?.configure(scene);
+    const key = [scene.mode, scene.upper, alternate].join("/");
+    if (view && key !== built) {
+      view.configure({
+        staff: scene.staff,
+        mode: scene.mode,
+        upper: scene.upper,
+        style: scene.style,
+        sample: (person) => scene.sample(person),
+        cards: () => scene.cards(),
+      });
+      built = key;
+    }
+    $("people").replaceChildren(
+      ...scene.staff.map((person) => {
+        const row = document.createElement("li");
+        const badge = document.createElement("b");
+        badge.textContent = person.name[0];
+        badge.setAttribute("aria-hidden", "true");
+        const name = document.createElement("span");
+        const visitor = person.id === subCEO.id;
+        name.textContent = visitor ? "Sub-CEO de Diseño" : person.title;
+        const status = document.createElement("strong");
+        status.textContent = visitor
+          ? scene.upper
+            ? "En planta"
+            : "De visita"
+          : labels[person.state];
+        row.append(badge, name, status);
+        return row;
+      }),
+    );
+
     overview(false);
   }
 
@@ -84,20 +117,6 @@ async function start({ frames, budget }) {
       playback.paused,
       alternate,
     );
-    $("people").replaceChildren(
-      ...scene.people.map((person) => {
-        const row = document.createElement("li");
-        const badge = document.createElement("b");
-        badge.textContent = person.name[0];
-        badge.setAttribute("aria-hidden", "true");
-        const name = document.createElement("span");
-        name.textContent = person.title;
-        const status = document.createElement("strong");
-        status.textContent = labels[person.state];
-        row.append(badge, name, status);
-        return row;
-      }),
-    );
     configure();
   }
 
@@ -115,7 +134,9 @@ async function start({ frames, budget }) {
     const current = chapters[index];
     const page = $(current.id);
     const last = index === chapters.length - 1;
-    const moveFocus = $("pages").contains(document.activeElement);
+    const moveFocus =
+      $("pages").contains(document.activeElement) ||
+      (index === 0 && document.activeElement === $("back"));
     chapters.forEach((c, i) => {
       $(c.id).hidden = i !== index;
       steps[i].classList.toggle("passed", i < index);
@@ -133,8 +154,8 @@ async function start({ frames, budget }) {
     alternate = false;
     $("list").classList.remove("lavender");
     $("style").setAttribute("aria-pressed", "false");
-    $("style").textContent = "Probar estilo Lavanda";
-    $("try").setAttribute("aria-pressed", "false");
+    $("more-demos").open = false;
+    missingEmail = false;
     $("try").textContent = "Probar sin correo";
     $("result").textContent = "";
     $("email").textContent = "Vacío";
@@ -142,9 +163,20 @@ async function start({ frames, budget }) {
     controls();
   }
 
+  function manual() {
+    playback.auto = false;
+    controls();
+  }
   function go(index) {
+    manual();
+    const fromNext = document.activeElement === $("next");
     playback.go(index);
     display();
+    const page = $(chapters[playback.index].id);
+    if (fromNext && page.querySelector("button,summary")) {
+      page.tabIndex = -1;
+      page.focus({ preventScroll: true });
+    }
   }
   function restart() {
     playback.restart();
@@ -164,7 +196,11 @@ async function start({ frames, budget }) {
     pause,
     restart,
     last: () => go(chapters.length - 1),
-    overview: () => overview(),
+    overview: () => {
+      manual();
+      if (list && !missing) showList(false);
+      overview();
+    },
   };
   for (const [id, action] of Object.entries(commands))
     if ($(id)) $(id).onclick = action;
@@ -180,30 +216,48 @@ async function start({ frames, budget }) {
     const index = playback.index;
     playback.toggleAuto();
     if (index !== playback.index) display();
-    else controls();
+    else {
+      if (playback.auto) loadScene();
+      controls();
+    }
   };
-  $("team-view").onclick = () => showList(!list);
+  $("team-view").onclick = () => {
+    manual();
+    showList(!list);
+  };
+  $("pages").addEventListener("focusin", (event) => {
+    if (event.target.matches("button,summary")) manual();
+  });
+  for (const stop of ["outbound", "meeting", "return"]) {
+    $(stop).onclick = () => {
+      playback.paused = true;
+      manual();
+      scene.stop(stop);
+      configure();
+    };
+  }
   for (const [key, ratio] of [
     ["less", 0.85],
     ["more", 1.18],
   ]) {
     $(key).onclick = () => {
+      manual();
       view?.magnify(ratio);
       draw(0, true);
     };
   }
   $("style").onclick = () => {
+    manual();
     alternate = !alternate;
     $("style").setAttribute("aria-pressed", String(alternate));
-    $("style").textContent = alternate
-      ? "Lavanda · Restaurar original"
-      : "Probar estilo Lavanda";
     $("list").classList.toggle("lavender", alternate);
     loadScene();
   };
+  let missingEmail = false;
   $("try").onclick = () => {
-    const empty = $("try").getAttribute("aria-pressed") === "false";
-    $("try").setAttribute("aria-pressed", String(empty));
+    manual();
+    const empty = !missingEmail;
+    missingEmail = empty;
     $("email").textContent = empty ? "Vacío" : "sol@example.invalid";
     $("try").textContent = empty ? "Probar con correo" : "Probar sin correo";
     $("result").textContent = empty

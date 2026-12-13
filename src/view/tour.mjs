@@ -98,8 +98,13 @@ export function shot(frames, chapter, elapsed, paused, alternate) {
   const motion = activity(style);
   motion.update(people, true, !!trip);
   if (!paused && !trip) motion.update(people);
-  const start = paused && trip ? trip.meeting + 2.6 : 10;
-  let visitor = trip && trip.at(start);
+  const stops = trip && {
+    outbound: 10,
+    meeting: trip.meeting + 2.6,
+    return: trip.duration - 1,
+  };
+  let travelTime = paused ? stops.meeting : stops.outbound;
+  let visitor = trip && trip.at(travelTime);
   const frame = {
     people,
     style,
@@ -127,10 +132,17 @@ export function shot(frames, chapter, elapsed, paused, alternate) {
         ];
       return trip ? [] : motion.cards;
     },
+    stop(name) {
+      travelTime = stops[name];
+      visitor = trip.at(travelTime);
+    },
     step(dt) {
       elapsed += dt;
       motion.step(dt);
-      if (trip) visitor = trip.at(start + elapsed * 1.8);
+      if (trip) {
+        travelTime += dt * 1.8;
+        visitor = trip.at(travelTime);
+      }
     },
   };
   return frame;
