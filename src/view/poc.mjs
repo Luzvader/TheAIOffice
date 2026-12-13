@@ -1,10 +1,13 @@
-import { chapters, player, shot, shortcut } from "./tour.mjs";
+import { chapters as development, player, shot, shortcut } from "./tour.mjs";
+import { cases } from "./poc-cases.mjs";
+import { renderExample, teamFor } from "./poc-lab.mjs";
+import { mountPreview } from "./poc-web.mjs";
 import { rooms } from "./day.mjs";
 import { subCEO } from "./visit.mjs";
 
 const $ = (id) => document.getElementById(id);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const playback = player(reduced.matches);
+
 const labels = {
   draft: "Borrador",
   planned: "Planificada",
@@ -14,6 +17,9 @@ const labels = {
 };
 const number = (n) => String(n).padStart(2, "0");
 const help = $("help");
+const chooser = $("chooser");
+$("choose-funds").onclick = () => chooser.showModal();
+$("cancel-case").onclick = () => chooser.close();
 $("keys").onclick = () => help.showModal();
 $("close").onclick = () => help.close();
 
@@ -24,20 +30,53 @@ async function start({ frames, budget }) {
     alternate = false,
     list = false,
     missing = false;
-  const title = (chapter) => $(chapter.id).querySelector("h1").textContent;
-  const steps = chapters.map((chapter, index) => {
-    const button = document.createElement("button");
-    button.title = index + 1 + ". " + title(chapter);
-    button.setAttribute("aria-label", button.title);
-    button.onclick = () => go(index);
-    $("progress").append(button);
-    return button;
-  });
+  const catalog = [
+    { id: "dev", label: "Desarrollo", steps: development },
+    ...cases,
+  ];
+  let story, chapters, playback, steps, example, team, unmount;
+  const title = (chapter) =>
+    chapter.title ?? $(chapter.id).querySelector("h1").textContent;
+  const pageFor = (chapter) =>
+    story.id === "dev" ? $(chapter.id) : $("story-page");
+  function selectCase(next) {
+    const paused = playback?.paused ?? reduced.matches;
+    story = next;
+    chapters = story.steps;
+    playback = player(reduced.matches, chapters);
+    playback.paused = paused || reduced.matches;
+    example = {};
+    $("case-label").textContent = "Recorrido · " + story.label;
+    const finance = ["finance", "personal"].includes(story.id);
+    if (finance) $("choose-funds").setAttribute("aria-current", "true");
+    else $("choose-funds").removeAttribute("aria-current");
+    for (const entry of catalog) {
+      const item = $("choose-" + entry.id);
+      if (entry === story) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    }
+    $("progress").replaceChildren();
+    steps = chapters.map((chapter, index) => {
+      const button = document.createElement("button");
+      button.title = index + 1 + ". " + title(chapter);
+      button.setAttribute("aria-label", button.title);
+      button.onclick = () => go(index);
+      $("progress").append(button);
+      return button;
+    });
+    display();
+  }
+  for (const entry of catalog) {
+    $("choose-" + entry.id).onclick = () => {
+      if (chooser.open) chooser.close();
+      selectCase(entry);
+    };
+  }
 
   // Rebuild geometry only if the set of actors or furniture changes.
   let built;
   function configure() {
-    const key = [scene.mode, scene.upper, alternate].join("/");
+    const key = [team.id, scene.mode, scene.upper, alternate].join("/");
     if (view && key !== built) {
       view.configure({
         staff: scene.staff,
@@ -57,7 +96,7 @@ async function start({ frames, budget }) {
         badge.setAttribute("aria-hidden", "true");
         const name = document.createElement("span");
         const visitor = person.id === subCEO.id;
-        name.textContent = visitor ? "Sub-CEO de Diseño" : person.title;
+        name.textContent = visitor ? "Sub-CEO de " + team.floor : person.title;
         const status = document.createElement("strong");
         status.textContent = visitor
           ? scene.upper
@@ -69,26 +108,30 @@ async function start({ frames, budget }) {
       }),
     );
 
-    $("trip-status").textContent = scene.phase;
+    updateTrip();
     overview(false);
   }
 
+  function updateTrip() {
+    $("trip-status").textContent = scene.phase;
+    if (story.id === "consulting" && scene.mode)
+      $("visit-state").textContent = scene.phase + " · " + team.floor;
+  }
   function overview(all = true) {
     const follow = !all && scene.mode ? subCEO : undefined;
     const room = all ? rooms[0] : scene.room;
     $("room").textContent = scene.upper
-      ? "Planta de Diseño"
+      ? "Planta de " + team.floor
       : follow
         ? "Visita a Dirección"
-        : room.id === "all"
-          ? "Planta principal"
-          : room.label;
+        : (team.location ??
+          (room.id === "all" ? "Planta principal" : room.label));
     view?.location(room, follow);
     draw(0, true);
   }
 
   function draw(dt, instant = false) {
-    if (!view || list) return;
+    if (!view || list || unmount) return;
     view.invalidate();
     view.draw(playback.elapsed, dt, instant);
   }
@@ -108,15 +151,19 @@ async function start({ frames, budget }) {
     $("team-view").hidden = true;
     $("fallback").hidden = false;
     showList(true);
+    if (unmount) $("list").hidden = true;
   }
 
   function loadScene() {
+    const current = chapters[playback.index];
+    team = teamFor(story, current, example);
     scene = shot(
       frames,
-      chapters[playback.index],
+      current,
       playback.elapsed,
       playback.paused,
       alternate,
+      team,
     );
     configure();
   }
@@ -133,22 +180,44 @@ async function start({ frames, budget }) {
   function display() {
     const { index } = playback;
     const current = chapters[index];
-    const page = $(current.id);
+    const page = pageFor(current);
     const last = index === chapters.length - 1;
     const moveFocus =
       $("pages").contains(document.activeElement) ||
       (index === 0 && document.activeElement === $("back"));
+    for (const c of development) $(c.id).hidden = $(c.id) !== page;
+    $("story-page").hidden = story.id === "dev";
+    closePreview();
+    $("story-page").replaceChildren();
+    if (story.id !== "dev")
+      renderExample(page, story, current, example, {
+        manual,
+        loadScene,
+        openPreview,
+        visitStop,
+      });
     chapters.forEach((c, i) => {
-      $(c.id).hidden = i !== index;
       steps[i].classList.toggle("passed", i < index);
       if (i === index) steps[i].setAttribute("aria-current", "step");
       else steps[i].removeAttribute("aria-current");
     });
-    $("label").textContent = page.dataset.label;
+    const prefix =
+      story.id === "finance"
+        ? "Firma · "
+        : story.id === "personal"
+          ? "Personal · "
+          : "";
+    $("label").textContent = prefix + (current.label ?? page.dataset.label);
     $("counter").textContent =
       number(index + 1) + " / " + number(chapters.length);
     $("announce").textContent =
-      "Paso " + (index + 1) + " de " + chapters.length + ". " + title(current);
+      story.label +
+      ". Paso " +
+      (index + 1) +
+      " de " +
+      chapters.length +
+      ". " +
+      title(current);
     $("back").disabled = index === 0;
     $("next-text").textContent = last ? "Volver al inicio" : "Siguiente";
     if (moveFocus) $("next").focus({ preventScroll: true });
@@ -164,6 +233,33 @@ async function start({ frames, budget }) {
     controls();
   }
 
+  function closePreview() {
+    if (!unmount) return;
+    unmount();
+    unmount = undefined;
+    $("preview-host").replaceChildren();
+    $("preview-host").hidden = true;
+    $("scene-heading").hidden = false;
+    $("toolbar").hidden = false;
+    showList(list);
+  }
+  function openPreview() {
+    $("scene-heading").hidden = true;
+    $("zoom").hidden = true;
+    $("world").hidden = true;
+    $("list").hidden = true;
+    const host = $("preview-host");
+    host.hidden = false;
+    unmount = mountPreview(host, {
+      variant: example.variant ?? "bakery",
+      onChange(value) {
+        manual();
+        example.variant = value;
+      },
+    });
+  }
+  $("preview-host").addEventListener("focusin", manual);
+  $("preview-host").addEventListener("pointerdown", manual);
   function manual() {
     playback.auto = false;
     controls();
@@ -173,14 +269,18 @@ async function start({ frames, budget }) {
     const fromNext = document.activeElement === $("next");
     playback.go(index);
     display();
-    const page = $(chapters[playback.index].id);
-    if (fromNext && page.querySelector("button,summary")) {
+    const page = pageFor(chapters[playback.index]);
+    if (
+      fromNext &&
+      page.querySelector("button,summary,input,select,textarea")
+    ) {
       page.tabIndex = -1;
       page.focus({ preventScroll: true });
     }
   }
   function restart() {
     playback.restart();
+    example = {};
     if (!missing) showList(false);
     display();
   }
@@ -206,7 +306,13 @@ async function start({ frames, budget }) {
   for (const [id, action] of Object.entries(commands))
     if ($(id)) $(id).onclick = action;
   document.addEventListener("keydown", (event) => {
-    if (help.open || event.defaultPrevented) return;
+    if (
+      help.open ||
+      chooser.open ||
+      $("preview-host").contains(event.target) ||
+      event.defaultPrevented
+    )
+      return;
     const command = shortcut(event);
     if (!command) return;
     event.preventDefault();
@@ -216,6 +322,7 @@ async function start({ frames, budget }) {
   $("auto").onclick = () => {
     const index = playback.index;
     playback.toggleAuto();
+    if (index !== playback.index) example = {};
     if (index !== playback.index) display();
     else {
       if (playback.auto) loadScene();
@@ -227,14 +334,17 @@ async function start({ frames, budget }) {
     showList(!list);
   };
   $("pages").addEventListener("focusin", (event) => {
-    if (event.target.matches("button,summary")) manual();
+    if (event.target.matches("button,summary,input,select,textarea")) manual();
   });
+  function visitStop(stop) {
+    playback.paused = true;
+    manual();
+    scene.stop(stop);
+    configure();
+  }
   for (const stop of ["outbound", "meeting", "return"]) {
     $(stop).onclick = () => {
-      playback.paused = true;
-      manual();
-      scene.stop(stop);
-      configure();
+      visitStop(stop);
     };
   }
   for (const [key, ratio] of [
@@ -277,7 +387,7 @@ async function start({ frames, budget }) {
     frames.at(-1).length;
   $("loading").hidden = true;
   $("poc").hidden = false;
-  display();
+  selectCase(catalog[0]);
   reduced.addEventListener("change", () => {
     playback.motion(reduced.matches);
     controls();
@@ -306,14 +416,14 @@ async function start({ frames, budget }) {
   function animate(now) {
     const dt = previous ? Math.min((now - previous) / 1000, 0.2) : 0;
     previous = now;
-    if (!document.hidden && !help.open && !playback.paused) {
+    if (!document.hidden && !help.open && !chooser.open && !playback.paused) {
       const index = playback.index;
       playback.tick(dt);
       if (index !== playback.index) display();
       else {
         const { upper, phase } = scene;
         scene.step(dt);
-        if (phase !== scene.phase) $("trip-status").textContent = scene.phase;
+        if (phase !== scene.phase) updateTrip();
         if (upper !== scene.upper) configure();
         else draw(dt);
       }

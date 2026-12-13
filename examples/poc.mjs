@@ -27,6 +27,10 @@ const files = new Map([
   ["/poc.css", new URL("../src/view/poc.css", import.meta.url)],
   ["/poc.mjs", new URL("../src/view/poc.mjs", import.meta.url)],
   ["/tour.mjs", new URL("../src/view/tour.mjs", import.meta.url)],
+  ["/poc-cases.mjs", new URL("../src/view/poc-cases.mjs", import.meta.url)],
+  ["/poc-lab.mjs", new URL("../src/view/poc-lab.mjs", import.meta.url)],
+  ["/poc-web.mjs", new URL("../src/view/poc-web.mjs", import.meta.url)],
+  ["/poc-web.css", new URL("../src/view/poc-web.css", import.meta.url)],
 ]);
 for (const path of [
   "/stage.mjs",
@@ -65,7 +69,7 @@ export function createPoc() {
       ? "application/json"
       : req.url === "/"
         ? "text/html"
-        : req.url === "/poc.css"
+        : req.url.endsWith(".css")
           ? "text/css"
           : "text/javascript";
     try {

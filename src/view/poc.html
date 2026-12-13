@@ -6,6 +6,7 @@
     <title>Recorrido guiado · The AI Office</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/poc.css" />
+    <link rel="stylesheet" href="/poc-web.css" />
     <script type="module" src="/poc.mjs"></script>
   </head>
   <body>
@@ -60,7 +61,7 @@
         </svg>
         The AI Office
       </div>
-      <span class="context">Recorrido guiado</span>
+      <span class="context" id="case-label">Recorrido guiado</span>
       <span class="badge">Simulación local</span>
       <button
         id="keys"
@@ -74,10 +75,49 @@
         ><span>Reiniciar</span>
       </button>
     </header>
+    <nav id="routes" aria-label="Elegir recorrido">
+      <button id="choose-dev">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" /></svg
+        >Desarrollo
+      </button>
+      <button id="choose-sysadmin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="8" rx="2" />
+          <rect x="2" y="14" width="20" height="7" rx="2" />
+          <path d="M6 7h1m4 0h6M6 17.5h1m4 0h6" /></svg
+        >Sistemas
+      </button>
+      <button id="choose-soc">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z" />
+          <path d="m8 12 3 3 5-6" /></svg
+        >SOC
+      </button>
+      <button id="choose-funds" aria-haspopup="dialog" aria-controls="chooser">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 20V9h5v11m0 0V4h6v16m0 0v-7h5v7M2 20h20" /></svg
+        >Finanzas
+        <svg class="down" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      <button id="choose-web">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="3" width="20" height="18" rx="2" />
+          <path d="M2 8h20m-14 0v13M6 5.5h.2" /></svg
+        >Agencia web
+      </button>
+      <button id="choose-consulting">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg
+        >Consultora TI
+      </button>
+    </nav>
     <div id="loading" role="status">Abriendo la oficina…</div>
     <main id="poc" hidden>
-      <section class="scene" aria-label="Oficina del proyecto Portal">
-        <div class="scene-heading">
+      <section class="scene" aria-label="Oficina del recorrido">
+        <div class="scene-heading" id="scene-heading">
           <div class="location">
             <svg aria-hidden="true"><use href="#i-map" /></svg
             ><span id="room">Planta principal</span>
@@ -94,7 +134,8 @@
           <p id="fallback" hidden>Vista de equipo · 3D no disponible</p>
           <ul id="people"></ul>
         </div>
-        <div class="toolbar">
+        <div id="preview-host" hidden></div>
+        <div class="toolbar" id="toolbar">
           <div id="zoom">
             <button id="less" aria-label="Alejar" title="Alejar">−</button>
             <button
@@ -119,6 +160,7 @@
         </div>
         <nav id="progress" aria-label="Ir a un paso"></nav>
         <div id="pages">
+          <article id="story-page" hidden></article>
           <article id="brief" data-label="El encargo">
             <h1>Un alta más sencilla</h1>
             <p>
@@ -333,6 +375,25 @@
       </section>
       <div id="announce" class="sr" role="status"></div>
     </main>
+    <dialog id="chooser" aria-labelledby="chooser-title">
+      <div class="guide-head">
+        <span class="kicker">Finanzas</span
+        ><button aria-label="Cerrar selector" id="cancel-case">×</button>
+      </div>
+      <h2 id="chooser-title">Elige un escenario</h2>
+      <p>
+        Ejemplos con cifras ficticias, sin recomendaciones de inversión ni
+        transacciones.
+      </p>
+      <button id="choose-finance">
+        <b>Firma de inversión</b
+        ><small>Concilia movimientos y revisa el informe.</small>
+      </button>
+      <button id="choose-personal">
+        <b>Finanzas personales</b
+        ><small>Prepara y comprueba un presupuesto.</small>
+      </button>
+    </dialog>
     <dialog id="help" aria-labelledby="help-title">
       <h2 id="help-title">Atajos de teclado</h2>
       <div class="row">

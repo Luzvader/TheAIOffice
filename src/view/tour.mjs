@@ -15,8 +15,8 @@ export const chapters = [
   { id: "finish", frame: 5, room: "break" },
 ];
 
-export function player(reduced) {
-  const last = chapters.length - 1;
+export function player(reduced, itinerary = chapters) {
+  const last = itinerary.length - 1;
   return {
     index: 0,
     elapsed: 0,
@@ -53,13 +53,18 @@ export function player(reduced) {
     tick(dt) {
       if (this.paused) return;
       this.elapsed += dt;
-      if (this.auto && this.elapsed >= (chapters[this.index].seconds ?? 16))
+      if (this.auto && this.elapsed >= (itinerary[this.index].seconds ?? 16))
         this.go(this.index + 1);
     },
   };
 }
 
 export function shortcut({ key, target, altKey, ctrlKey, metaKey, shiftKey }) {
+  if (
+    target?.isContentEditable ||
+    ["INPUT", "SELECT", "TEXTAREA"].includes(target?.tagName)
+  )
+    return;
   if (altKey || ctrlKey || metaKey || shiftKey) return;
   if (key === " " && ["BUTTON", "SUMMARY"].includes(target?.tagName)) return;
   return new Map([
@@ -73,11 +78,12 @@ export function shortcut({ key, target, altKey, ctrlKey, metaKey, shiftKey }) {
 }
 
 // A chapter is self-contained, including when opened out of order or paused.
-export function shot(frames, chapter, elapsed, paused, alternate) {
+export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
   const people = cast(frames[chapter.frame]).map((p) => ({
     ...p,
     name: staff[p.id - 1].name,
-    title: staff[p.id - 1].title,
+    title: team.roles?.[p.id - 1] ?? staff[p.id - 1].title,
+    color: team.colors?.[p.id - 1] ?? p.color,
   }));
   const style = design(
     alternate
@@ -91,9 +97,9 @@ export function shot(frames, chapter, elapsed, paused, alternate) {
           moonChair: "#e0953d",
           bouquet: true,
         }
-      : {},
+      : team.style,
   );
-  const intro = chapter.id === "brief" && day(style);
+  const intro = chapter.frame === 0 && day(style);
   const trip = chapter.id === "floors" && visit(1, "both");
   const motion = activity(style);
   motion.update(people, true, !!trip);
