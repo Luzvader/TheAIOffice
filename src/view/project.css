@@ -163,21 +163,11 @@
   }
   #studio.in-project #rooms {
     bottom: 0;
-    width: min(100%, 590px);
-    justify-content: space-around;
+    max-width: 100%;
     gap: 0;
-  }
-  #studio.in-project #rooms button {
-    min-width: 0;
-    flex: 1;
-    padding: 3px 0;
-    font-size: clamp(9px, 2.4vw, 12px);
   }
 }
 @media (max-width: 510px), (max-height: 550px) {
-  #studio.in-project #rooms button span {
-    display: none;
-  }
   #studio.in-project #rooms button {
     min-height: 44px;
   }
@@ -193,6 +183,6 @@
     padding-bottom: 0;
   }
   #studio.in-project #rooms {
-    width: 48vw;
+    max-width: calc(100% - 300px);
   }
 }
