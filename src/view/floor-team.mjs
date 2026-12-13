@@ -17,18 +17,19 @@ const states = {
 };
 const priority = ["draft", "accepted", "planned", "review", "running"];
 
-export function crew(floor) {
-  const links = new Map(staff.map(({ id }) => [id, []]));
+export function crew(floor, team = staff) {
+  const links = new Map(team.map(({ id }) => [id, []]));
   const desks = new Map();
-  const scene = staff.map(({ id, role }) => ({
+  const scene = team.map(({ id, role }) => ({
     desk: id,
     role,
     state: "draft",
     version: 1,
   }));
+  const agents = new Map(scene.map((agent) => [agent.desk, agent]));
   function assign(desk, item) {
     links.get(desk).push(item.id);
-    const actor = scene[desk - 1];
+    const actor = agents.get(desk);
     const state = states[item.state];
     if (priority.indexOf(state) > priority.indexOf(actor.state))
       actor.state = state;

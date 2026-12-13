@@ -5,7 +5,9 @@ const icons = { planned: "📋", running: "💻", review: "🔎", accepted: "✅
 
 // Use fixed desk and meeting poses. Only an authorized snapshot can move
 // an agent to a different phase, even when animations are running.
-export function deskPose(actor, state) {
+export function deskPose(actor, scene) {
+  const state =
+    scene.find((agent) => agent.desk === actor.id)?.state ?? "draft";
   const meeting = state === "planned" || (state === "review" && actor.id === 5);
   const pose = sample(actor, meeting ? 34 : 1);
   if ((state === "draft" || state === "accepted") && pose.action === "type")
@@ -53,6 +55,16 @@ export function floorScene(select) {
         staff.find((p) => p.id === id),
       );
   }
+  // A lost rendering context must never clear a valid board or its controls.
+  function draw(dt, instant) {
+    try {
+      view.draw(time, dt, instant);
+      return !failed;
+    } catch {
+      fallback();
+      return false;
+    }
+  }
   function run(now) {
     if (!active || failed) return;
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
@@ -61,8 +73,7 @@ export function floorScene(select) {
       time += dt;
       view.invalidate();
     }
-    view.draw(time, dt, paused);
-    frame = requestAnimationFrame(run);
+    if (draw(dt, paused)) frame = requestAnimationFrame(run);
   }
   function controls() {
     pause.textContent = paused ? "Reanudar" : "Pausar";
@@ -83,8 +94,8 @@ export function floorScene(select) {
     rendered = active;
     canvas.hidden = camera.hidden = false;
     $("#no-scene").hidden = true;
-    view.draw(time, 0, switched || paused);
-    if (!frame) frame = requestAnimationFrame(run);
+    if (draw(0, switched || paused) && !frame)
+      frame = requestAnimationFrame(run);
   }
   async function start() {
     try {
@@ -95,12 +106,15 @@ export function floorScene(select) {
         (p) => select(p.id),
         () => {
           following = null;
-          select(null, true);
+          select(null, { keepCamera: true });
         },
       );
       view.configure({
-        sample: (actor) => deskPose(actor, active.scene[actor.id - 1].state),
+        staff,
+        sample: (actor) => deskPose(actor, active.scene),
+        // Renderers with animated assignments must suppress scripted cards.
         cards: () => [],
+        ambientTime: 0,
       });
       paint();
     } catch {
@@ -119,13 +133,16 @@ export function floorScene(select) {
     frame = last = time = 0;
     active = following = rendered = null;
     canvas.hidden = camera.hidden = true;
-    for (const bubble of messages.children) bubble.hidden = true;
+    for (const bubble of messages.children) {
+      bubble.hidden = true;
+      bubble.textContent = "";
+    }
   }
   canvas.addEventListener("webglcontextlost", fallback);
   room.onchange = () => {
     const target = rooms.find((r) => r.id === room.value);
     following = null;
-    select(null, true);
+    select(null, { keepCamera: true });
     view.location(target);
   };
   $("#zoom-in").onclick = () => view.magnify(1.3);

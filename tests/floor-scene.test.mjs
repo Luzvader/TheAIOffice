@@ -162,3 +162,25 @@ test("la cámara recibe coordenadas locales aunque el lienzo no ocupe toda la ve
   canvas.onpointerup(hit);
   assert.equal(picked?.id, 1);
 });
+
+test("el estado y la postura de cada agente siguen su ID al reordenar el equipo", async () => {
+  const { crew } = await import("../src/view/floor-team.mjs");
+  const { staff } = await import("../src/view/day.mjs");
+  const { deskPose } = await import("../src/view/floor-scene.mjs");
+  const ordered = crew(floor);
+  const reversed = crew(floor, staff.toReversed());
+  assert.deepEqual(reversed.scene, ordered.scene.toReversed());
+  assert.deepEqual(reversed.links, ordered.links);
+  assert.deepEqual(reversed.desks, ordered.desks);
+  for (const person of staff) {
+    const pose = deskPose(person, reversed.scene);
+    assert.deepEqual(pose, deskPose(person, ordered.scene));
+    if (person.id === 5) assert.equal(pose.action, "check");
+    if (person.id === ordered.desks.get("aa"))
+      assert.equal(pose.action, "type");
+    if (person.id === ordered.desks.get("bb"))
+      assert.equal(pose.action, "talk");
+    if (!ordered.links.get(person.id).length)
+      assert.equal(pose.emoji, undefined);
+  }
+});

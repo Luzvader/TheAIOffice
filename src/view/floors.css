@@ -233,6 +233,22 @@ article,
     #e0d1bb
   );
 }
+.viewport[data-floor="1"] {
+  background: radial-gradient(
+    ellipse at 42% 42%,
+    #fff8df,
+    #d6e6de 77%,
+    #bad2cc
+  );
+}
+.viewport[data-floor="2"] {
+  background: radial-gradient(
+    ellipse at 42% 42%,
+    #fff7ed,
+    #e1dee9 77%,
+    #cac6d8
+  );
+}
 #floor-view,
 #bubbles {
   position: absolute;

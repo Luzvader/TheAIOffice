@@ -115,17 +115,21 @@ function floorButton(f) {
   return control;
 }
 
+const people = new Map(staff.map((person) => [person.id, person]));
 function displayName(desk) {
-  return desk === 1 && selected ? "Sub-CEO " + selected : staff[desk - 1].name;
+  return desk === 1 && selected ? "Sub-CEO " + selected : people.get(desk).name;
 }
 
-function selectAgent(desk, keepCamera = false) {
+function selectAgent(desk, { keepCamera = false, showAgent = false } = {}) {
   if (!board || busy || dialog.open) return;
   focused = desk;
   if (!keepCamera) scene.focus(desk);
   $("#tasks").scrollTop = 0;
   renderWork(current());
-  if (desk) {
+  if (showAgent) {
+    $('[data-key="agent-' + desk + '"]').focus({ preventScroll: true });
+    $(".viewport").scrollIntoView({ block: "center" });
+  } else if (desk) {
     $("#results").focus({ preventScroll: true });
     if (matchMedia("(max-width:900px)").matches)
       $("#results").scrollIntoView({ block: "start" });
@@ -137,7 +141,7 @@ function selectAgent(desk, keepCamera = false) {
 function renderWork(f) {
   const focus = document.activeElement.dataset.key;
   const controls = projection.scene.map(({ desk, state }) => {
-    const person = staff[desk - 1];
+    const person = people.get(desk);
     const label = displayName(desk);
     const description =
       desk === 1 ? (selected ? "Dirección" : "CEO") : person.title;
@@ -158,10 +162,17 @@ function renderWork(f) {
     return control;
   });
   $("#agents").replaceChildren(...controls);
+  $("#floor-caption").textContent = focused
+    ? level(f) +
+      " · " +
+      displayName(focused) +
+      " · " +
+      activityLabels[projection.scene.find((p) => p.desk === focused).state]
+    : level(f);
   const title = focused
     ? displayName(focused) +
       " · " +
-      (focused === 1 ? boss(f) : staff[focused - 1].title)
+      (focused === 1 ? boss(f) : people.get(focused).title)
     : "Objetivos y tareas";
   $("#results").textContent = title;
   $("#show-all").hidden = !focused;
@@ -198,7 +209,7 @@ function card(item, f) {
   const desk = projection.desks.get(item.id);
   const agent = button(
     displayName(desk),
-    () => selectAgent(desk),
+    () => selectAgent(desk, { showAgent: true }),
     "link-agent",
   );
   agent.title = "Ver agente en la oficina";
@@ -330,7 +341,7 @@ function render() {
       " tareas pendientes en Principal. Puedes crear una planta y delegar las que sean independientes.";
 
   $("#office").hidden = false;
-  $("#floor-caption").textContent = level(f);
+  $("#viewport").dataset.floor = String(f.number % 3);
   renderWork(f);
   scene.update(f.number, projection.scene, focused);
   if (focus)
@@ -365,6 +376,11 @@ function clear() {
   scene.clear();
   projection = renderedFloor = focused = detail = null;
   $("#agents").replaceChildren();
+  $("#suggestion p").textContent =
+    $("#level").textContent =
+    $("h1").textContent =
+      "";
+  delete $("#viewport").dataset.floor;
   $("#floor-caption").textContent =
     $("#results").textContent =
     $("#summary").textContent =

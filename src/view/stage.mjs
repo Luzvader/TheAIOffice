@@ -132,7 +132,8 @@ export function stage(
     zoom = clamp(zoom * ratio, 0.7, maxScale / base);
     dirty = true;
   }
-  let poseAt = sample;
+  let poseAt = sample,
+    ambientTime;
   function draw(t, dt, instant) {
     const rw = canvas.clientWidth,
       rh = canvas.clientHeight;
@@ -222,7 +223,7 @@ export function stage(
     marker.position.set(selected?.x ?? 0, 0.104, selected?.z ?? 0);
     marker.scale.setScalar(selected ? 1.44 : 0.0001);
     animate(
-      poseAt === sample ? t : 0,
+      ambientTime ?? t,
       frames.some((p) => p.action === "coffee"),
     );
     actors.update();
@@ -314,8 +315,9 @@ export function stage(
     location,
     magnify,
     draw,
-    configure({ sample: next = sample } = {}) {
-      poseAt = next;
+    configure(options = {}) {
+      poseAt = options.sample ?? sample;
+      ambientTime = options.ambientTime;
       dirty = true;
     },
     invalidate() {
