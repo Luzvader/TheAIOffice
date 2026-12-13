@@ -3,6 +3,7 @@ import { activity, cast } from "./activity.mjs";
 import { runPath, subscribe, watchFloors } from "./link.mjs";
 import { settings, floorName } from "./settings.mjs";
 import { visit, subCEO } from "./visit.mjs";
+import { mountAudio } from "./audio-panel.mjs";
 
 const actions = {
   walk: "En camino",
@@ -32,7 +33,7 @@ function caption(tag, text) {
   return element;
 }
 
-export async function studio(project, labels) {
+export async function studio(project, labels, adapters = {}) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const speeds = [1, 1.5, 2, 0.5];
   let speed = 0,
@@ -81,6 +82,36 @@ export async function studio(project, labels) {
     },
     invite,
   });
+  const followsFloors = remote && query.get("floors") === "1";
+  let authorized = [],
+    poses = [];
+  const audio = (adapters.mountAudio ?? mountAudio)(
+    $("studio"),
+    () => ({
+      poses,
+      focus:
+        poses[staff.findIndex((person) => person.id === selected?.id)]?.place ??
+        current.id,
+    }),
+    () => {
+      menu(false);
+      options.close();
+    },
+  );
+  function silence() {
+    poses = [];
+    audio.update({ active: false, paused });
+  }
+  function syncAudio() {
+    audio.update({
+      active:
+        online() &&
+        !noGPU &&
+        !$("studio").hidden &&
+        (!followsFloors || authorized.includes(floor)),
+      paused,
+    });
+  }
   function sample(person, t) {
     if (person.id === 9)
       return (
@@ -142,6 +173,7 @@ export async function studio(project, labels) {
     }
   }
   function configure(rebuild = true) {
+    poses = [];
     floor = visitor?.floor ?? options.active();
     options.displayFloor(floor);
     const style = options.style(floor);
@@ -275,6 +307,7 @@ export async function studio(project, labels) {
     setNext();
     icon($("pause"), stopped ? "play" : "pause");
     label($("pause"), stopped ? "Reproducir" : "Pausar");
+    syncAudio();
     const rate = String(speeds[speed]).replace(".", ",") + "×";
     $("tempo").querySelector("span").textContent = rate;
     label($("tempo"), "Cambiar velocidad · " + rate);
@@ -375,11 +408,12 @@ export async function studio(project, labels) {
       renderDetails();
       lastDetail = now;
     }
-    view.draw(time, dt, reduced.matches);
+    poses = view.draw(time, dt, reduced.matches) ?? poses;
     frame = requestAnimationFrame(loop);
   }
   function portal() {
     cancelAnimationFrame(frame);
+    silence();
     $("studio").hidden = true;
     $("project").hidden = false;
     $("back").focus();
@@ -393,8 +427,10 @@ export async function studio(project, labels) {
     frame = requestAnimationFrame(loop);
   }
   function fallback() {
+    noGPU = true;
+    silence();
+    $("sound-toggle").hidden = true;
     if (live) {
-      noGPU = true;
       $("studio").classList.add("no-gpu");
       $("team-menu").hidden = false;
       view = { configure() {}, location() {}, draw() {}, invalidate() {} };
@@ -409,7 +445,7 @@ export async function studio(project, labels) {
   $("project").hidden = true;
   $("to-project").onclick = portal;
   try {
-    const { stage } = await import("./stage.mjs");
+    const stage = adapters.stage ?? (await import("./stage.mjs")).stage;
     view = stage($("view"), $("speeches"), follow, () => {
       selected = null;
       if (trip) trip.follow = false;
@@ -420,7 +456,7 @@ export async function studio(project, labels) {
     if (!live) return;
   }
   configure();
-  view.draw(time, 0, true);
+  poses = view.draw(time, 0, true) ?? [];
   $("view").onclick = (e) => {
     if (
       options.connection() &&
@@ -506,6 +542,9 @@ export async function studio(project, labels) {
   });
   function update(snapshot) {
     if (!snapshot) {
+      connected = false;
+      authorized = [];
+      silence();
       stopEvents?.();
       stopFloors?.();
       $("journey-label").textContent = "";
@@ -584,25 +623,33 @@ export async function studio(project, labels) {
       const path = example ? "/local/events" : runPath(scope, query.get("run"));
       stopEvents = subscribe(path, (snapshot) => {
         update(snapshot);
-        if (connected && remote && query.get("floors") === "1" && !stopFloors)
-          startWatching();
+        if (connected && followsFloors && !stopFloors) startWatching();
       });
       function startWatching() {
         stopFloors = watchFloors(scope, (board) => {
           if (!board) {
             $("floor-message").textContent = "Plantas no disponibles.";
-            board = { levels: [0], visits: [] };
+            update(null);
+            return;
           }
-          guests = guests.filter((n) => board.levels.includes(n));
-          if (
-            trip &&
-            (!board.levels.includes(0) || !board.levels.includes(trip.level))
-          ) {
+          const { levels, visits } = board;
+          const cancelTrip =
+            trip && (!levels.includes(0) || !levels.includes(trip.level));
+          const revoked =
+            cancelTrip ||
+            (authorized.includes(floor) && !levels.includes(floor));
+          // The fallback floor is only a display choice. Wait for a fresh
+          // confirmation before playing there after a revocation.
+          authorized = revoked ? [] : levels;
+          if (revoked) silence();
+          guests = guests.filter((n) => levels.includes(n));
+          if (cancelTrip) {
             guests = [];
             finish();
           }
-          options.setLevels(board.levels);
-          if (connected) for (const level of board.visits) invite(level);
+          options.setLevels(levels);
+          if (connected) for (const level of visits) invite(level);
+          syncAudio();
         });
       }
     } catch {
@@ -610,9 +657,9 @@ export async function studio(project, labels) {
     }
   }
   window.addEventListener("hashchange", () => location.reload());
-  window.addEventListener("pagehide", () => {
-    stopEvents?.();
-    stopFloors?.();
+  window.addEventListener("pagehide", (e) => {
+    if (live) update(null);
+    if (!e.persisted) audio.dispose();
   });
   window.addEventListener("pageshow", (e) => {
     if (live && e.persisted) location.reload();

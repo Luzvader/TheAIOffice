@@ -10,6 +10,7 @@
     <title>The AI Office</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="audio.css" />
     <link rel="stylesheet" href="office.css" />
     <script type="module" src="office.mjs"></script>
   </head>
@@ -80,6 +81,12 @@
         <g id="i-minus"><path d="M5 12h14" /></g>
         <g id="i-plus"><path d="M5 12h14m-7-7v14" /></g>
         <g id="i-reset"><path d="M4.6 9a8 8 0 1 1-.2 5M3 4v6h6" /></g>
+        <g id="i-muted"><path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5" /></g>
+        <g id="i-speaker">
+          <path
+            d="M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"
+          />
+        </g>
         <g id="i-close"><path d="m6 6 12 12M6 18 18 6" /></g>
       </defs>
     </svg>
@@ -131,6 +138,16 @@
           </button>
           <button id="to-project" class="hud" aria-label="Encargo de Portal">
             <svg><use href="#i-project" /></svg><span>Encargo</span>
+          </button>
+          <button
+            id="sound-toggle"
+            class="hud"
+            aria-label="Sonido"
+            title="Sonido"
+            aria-expanded="false"
+            aria-controls="sound-menu"
+          >
+            <svg><use href="#i-muted" /></svg>
           </button>
           <button
             id="expand"
@@ -283,6 +300,73 @@
         </div>
         <div id="members"></div>
         <p id="members-empty" role="status" hidden></p>
+      </section>
+      <section class="hud" id="sound-menu" aria-label="Sonido" hidden>
+        <div class="menu-title">
+          Sonido
+          <button id="close-sound" aria-label="Cerrar sonido">
+            <svg><use href="#i-close" /></svg>
+          </button>
+        </div>
+        <div class="channel">
+          <label
+            ><input
+              id="effects"
+              type="checkbox"
+              role="switch"
+              autocomplete="off"
+            />Efectos de la oficina</label
+          >
+          <p>
+            Voces, teclas y café. Al elegir una sala, oirás mejor lo que pasa en
+            ella.
+          </p>
+          <div class="level">
+            <input
+              id="effects-level"
+              type="range"
+              min="0"
+              max="100"
+              value="60"
+              aria-label="Volumen de efectos"
+            />
+            <span id="effects-value" aria-hidden="true"></span>
+          </div>
+        </div>
+        <div class="channel">
+          <label
+            ><input
+              id="music"
+              type="checkbox"
+              role="switch"
+              autocomplete="off"
+            />Música</label
+          >
+          <div id="music-style" role="radiogroup" aria-label="Estilo musical">
+            <label
+              ><input
+                type="radio"
+                name="style"
+                value="standard"
+                checked
+              />Estándar</label
+            >
+            <label><input type="radio" name="style" value="lofi" />Lo-fi</label>
+            <label><input type="radio" name="style" value="jazz" />Jazz</label>
+          </div>
+          <div class="level">
+            <input
+              id="music-level"
+              type="range"
+              min="0"
+              max="100"
+              value="35"
+              aria-label="Volumen de música"
+            />
+            <span id="music-value" aria-hidden="true"></span>
+          </div>
+        </div>
+        <p id="sound-status" role="status"></p>
       </section>
       <section id="following" class="hud" hidden>
         <div>

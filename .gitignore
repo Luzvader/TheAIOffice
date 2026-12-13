@@ -125,6 +125,12 @@ GEMINI.md
 !/tests/view.test.mjs
 
 !/tests/scene.test.mjs
+!/tests/audio.test.mjs
+!/src/view/audio.css
+!/src/view/audio-panel.mjs
+!/src/view/audio.mjs
+!/src/view/score.mjs
+!/src/view/sounds.mjs
 !/examples/office.mjs
 !/src/view/day.mjs
 !/src/view/shapes.mjs
