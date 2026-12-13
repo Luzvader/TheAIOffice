@@ -1,0 +1,203 @@
+.delivery-signup,
+.delivery-site {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  font:
+    0.875rem/1.4 system-ui,
+    sans-serif;
+}
+
+.delivery-signup {
+  display: grid;
+  gap: 0.5rem;
+  padding: clamp(0.65rem, 2vw, 1rem);
+  border: 1px solid #ded5c2;
+  border-radius: 0.9rem;
+  background: #fffaf0;
+  color: #233d35;
+}
+
+.delivery-signup .delivery-signup-title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.delivery-signup .delivery-signup-rule {
+  color: #57351f;
+  font-weight: 650;
+}
+
+.delivery-signup .delivery-signup-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.3rem 0.6rem;
+  margin: 0;
+}
+
+.delivery-signup .delivery-signup-value {
+  margin: 0;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid #d6dacd;
+  border-radius: 0.35rem;
+  background: #fffef9;
+  color: #233d35;
+}
+
+.delivery-signup .delivery-signup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.delivery-signup .delivery-signup-button {
+  flex: 1 1 6rem;
+  block-size: auto;
+  min-block-size: 44px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #24594d;
+  border-radius: 0.5rem;
+  background: #24594d;
+  color: #fff;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.delivery-signup .delivery-signup-button:focus-visible {
+  outline: 2px solid #005fa3;
+  outline-offset: 2px;
+}
+
+.delivery-signup .delivery-signup-status {
+  min-block-size: 2em;
+  padding: 0.3rem 0.55rem;
+  border-inline-start: 3px solid #528175;
+  background: #e8efe7;
+}
+
+.delivery-site {
+  container-type: inline-size;
+  border: 1px solid #bfb9aa;
+  color: #233c34;
+}
+
+.delivery-site--bakery {
+  border-radius: 0.9rem;
+  background: #fff0d6;
+  color: #552a1d;
+  font-family: Georgia, serif;
+}
+
+.delivery-site--studio {
+  background: #e8eee8;
+  color: #193e37;
+}
+
+.delivery-site .delivery-site-brand,
+.delivery-site .delivery-site-detail {
+  padding: 0.48rem 0.72rem;
+}
+
+.delivery-site .delivery-site-brand {
+  border-block-end: 1px solid currentColor;
+  font-weight: 750;
+}
+
+.delivery-site .delivery-site-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34%);
+}
+
+.delivery-site .delivery-site-copy {
+  align-self: center;
+  padding: clamp(0.6rem, 3cqi, 1.4rem);
+}
+
+.delivery-site .delivery-site-title {
+  margin: 0 0 0.25em;
+  color: inherit;
+  font-size: clamp(1.17rem, 6cqi, 2.8rem);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+
+.delivery-site .delivery-site-intro,
+.delivery-site .delivery-site-note {
+  font-size: 0.82rem;
+}
+
+.delivery-site .delivery-site-art {
+  min-block-size: clamp(4.5rem, 23cqi, 11rem);
+}
+
+.delivery-site--bakery .delivery-site-art {
+  background:
+    repeating-linear-gradient(
+        124deg,
+        transparent 0 11%,
+        #f6c880 12% 14%,
+        transparent 15% 23%
+      )
+      52% 43% / 43% 38% no-repeat,
+    radial-gradient(
+        ellipse at 42% 42%,
+        #ebb06c 0 22%,
+        #b76334 35%,
+        transparent 36%
+      )
+      center / 82% 100% no-repeat,
+    #793e2a;
+}
+
+.delivery-site--studio .delivery-site-hero {
+  grid-template-columns: minmax(0, 36%) minmax(0, 1fr);
+}
+
+.delivery-site--studio .delivery-site-art {
+  grid-area: 1 / 1;
+  background:
+    linear-gradient(#215448, #215448) 15% 73% / 49% 41% no-repeat,
+    linear-gradient(#77968a, #77968a) 81% 24% / 41% 65% no-repeat,
+    repeating-linear-gradient(0deg, #afc3b6 0 1px, transparent 1px 12px),
+    repeating-linear-gradient(90deg, #afc3b6 0 1px, #dbe7db 1px 12px);
+}
+
+.delivery-site .delivery-site-detail {
+  border-block-start: 1px solid currentColor;
+}
+
+.delivery-site .delivery-site-detail-title {
+  display: block;
+  font: inherit;
+  font-weight: 750;
+}
+
+.delivery-site--sketch {
+  border: 1px dashed #64716c;
+  border-radius: 0;
+  background: #f1f3ee;
+  color: #33423a;
+  font-family: system-ui, sans-serif;
+}
+
+.delivery-site--sketch .delivery-site-title {
+  font-size: clamp(1.05rem, 4cqi, 1.5rem);
+  letter-spacing: normal;
+}
+
+.delivery-site--sketch .delivery-site-stage {
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.delivery-site--sketch .delivery-site-art {
+  background:
+    linear-gradient(33deg, transparent 49.5%, #68786d 50%, transparent 50.5%),
+    linear-gradient(-33deg, transparent 49.5%, #68786d 50%, transparent 50.5%),
+    #e0e5dd;
+  border: 1px dashed #64716c;
+  margin: 0.4rem;
+}
