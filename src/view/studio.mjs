@@ -112,9 +112,9 @@ export async function studio(project, labels, adapters = {}) {
       options.close();
     },
   );
-  function silence() {
+  function silence(reset = false) {
     poses = [];
-    audio.update({ active: false, paused });
+    audio.update({ active: false, paused, reset });
   }
   function syncAudio() {
     audio.update({
@@ -420,6 +420,13 @@ export async function studio(project, labels, adapters = {}) {
     renderDetails();
   }
 
+  function draw(dt, instant) {
+    try {
+      poses = view.draw(time, dt, instant) ?? poses;
+    } catch {
+      fallback();
+    }
+  }
   let lastDetail = 0;
   function loop(now) {
     if ($("studio").hidden || (projectMode && !connected)) return;
@@ -437,7 +444,7 @@ export async function studio(project, labels, adapters = {}) {
       renderDetails();
       lastDetail = now;
     }
-    poses = view.draw(time, dt, reduced.matches) ?? poses;
+    draw(dt, reduced.matches);
     frame = requestAnimationFrame(loop);
   }
   function portal() {
@@ -490,7 +497,8 @@ export async function studio(project, labels, adapters = {}) {
   }
   if (!projectMode) {
     configure();
-    poses = view.draw(time, 0, true) ?? [];
+    draw(0, true);
+    if (!live && noGPU) return;
   }
   $("view").onclick = (e) => {
     if (
@@ -663,7 +671,7 @@ export async function studio(project, labels, adapters = {}) {
       clear() {
         cancelAnimationFrame(frame);
         connected = false;
-        silence();
+        silence(true);
         plan = floorPlan = undefined;
         roster = [];
         rooms = defaults;
@@ -699,12 +707,13 @@ export async function studio(project, labels, adapters = {}) {
         if (first) {
           $("view").hidden = false;
           $("speeches").hidden = false;
-          poses = view.draw(time, 0, true) ?? [];
+          draw(0, true);
           open();
         }
       },
     });
   } else if (live) {
+    window.addEventListener("offline", () => update(null));
     try {
       if (remote && location.protocol !== "https:")
         throw new Error("HTTPS_REQUIRED");
@@ -720,12 +729,16 @@ export async function studio(project, labels, adapters = {}) {
             update(null);
             return;
           }
+          if (board.suspended) {
+            authorized = [];
+            silence();
+            return;
+          }
           const { levels, visits } = board;
           const cancelTrip =
             trip && (!levels.includes(0) || !levels.includes(trip.level));
           const revoked =
-            cancelTrip ||
-            (authorized.includes(floor) && !levels.includes(floor));
+            cancelTrip || (options.has(floor) && !levels.includes(floor));
           // The fallback floor is only a display choice. Wait for a fresh
           // confirmation before playing there after a revocation.
           authorized = revoked ? [] : levels;

@@ -117,6 +117,7 @@ export function mountAudio(root, scene, onOpen = () => {}) {
     player.mix({ ...levels, style: preferences.style });
   }
   function update(state) {
+    if (state.reset) for (const id of channels) $(id).checked = false;
     active = state.active;
     paused = state.paused;
     if (!active) show(false);
