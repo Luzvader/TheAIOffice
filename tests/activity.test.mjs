@@ -448,8 +448,7 @@ test("dos líderes aprovechan ambos grupos y una planificación simultánea empi
   }
   assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
 });
-test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
-  const { studio } = await import("../src/view/studio.mjs");
+function studioDOM(t) {
   class Element {
     children = [];
     textContent = "";
@@ -457,7 +456,9 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
     style = {};
     classList = { add() {}, toggle() {} };
     setAttribute() {}
-    addEventListener() {}
+    addEventListener(name, fn) {
+      this["on" + name] = fn;
+    }
     replaceChildren(...items) {
       this.children = items;
     }
@@ -480,11 +481,16 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   }
-  let source;
+  let source, frame;
+  const events = {};
   const globals = {
     matchMedia: () => ({ matches: false }),
     Option: Element,
-    window: { addEventListener() {} },
+    window: {
+      addEventListener(name, fn) {
+        events[name] = fn;
+      },
+    },
     EventSource: class {
       constructor(path) {
         this.path = path;
@@ -494,7 +500,10 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
         this.closed = true;
       }
     },
-    requestAnimationFrame: () => {},
+    requestAnimationFrame: (fn) => {
+      frame = fn;
+    },
+    cancelAnimationFrame() {},
     location: {
       protocol: "http:",
       hash: "#project=example&run=49352346-c810-4e27-acbf-149e65a5d19c",
@@ -504,7 +513,9 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
       querySelectorAll: () => [],
       createElementNS: () => new Element(),
       createElement: () => new Element(),
-      addEventListener() {},
+      addEventListener(name, fn) {
+        this["on" + name] = fn;
+      },
     },
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -515,11 +526,21 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
       else delete globalThis[name];
     });
   }
+  return { get, events, stream: () => source, tick: () => frame(100) };
+}
+test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get, stream } = studioDOM(t);
+  const calls = [];
+  const adapters = {
+    mountAudio: () => ({ update: (state) => calls.push(state), dispose() {} }),
+  };
   const labels = { draft: "Borrador", running: "En curso" };
-  await studio({}, labels);
-  assert.equal(source, undefined);
+  await studio({}, labels, adapters);
+  assert.equal(stream(), undefined);
   location.protocol = "https:";
-  await studio({}, labels);
+  await studio({}, labels, adapters);
+  const source = stream();
   const roles = ["ceo", "leader", ...Array(5).fill("specialist")];
   const emit = (state, version) =>
     source.onmessage({
@@ -533,6 +554,11 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
   assert.match(get("members").children.at(-1).textContent, /En curso/);
   source.onerror();
   assert.ok(source.closed);
+  assert.equal(calls.at(-1)?.active, false);
+  assert.equal(
+    calls.some((state) => state.active),
+    false,
+  );
   assert.equal(get("members").children.length, 0);
   assert.equal(get("live").textContent, "Sin conexión");
 });
@@ -628,4 +654,136 @@ test("RRHH conserva puesto y título al recuperar el flujo, incluso sin silla li
   assert.equal(members.at(-1).title, "RRHH");
   assert.equal(members.at(-1).id, undefined);
   stop();
+});
+
+test("una sola mezcla sigue las poses dibujadas y exige una planta confirmada", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get, stream, tick, events } = studioDOM(t);
+  location.protocol = "https:";
+  location.hash += "&floors=1";
+  let poll,
+    session = "one",
+    levels = [0];
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    poll = fn;
+  });
+  t.mock.method(globalThis, "fetch", async () => ({
+    ok: true,
+    headers: { get: () => session },
+    json: async () => ({
+      project: "example",
+      user: "leo",
+      floors: levels.map((number) => ({ number, items: [] })),
+    }),
+  }));
+  let inspect,
+    disposed = false,
+    draw,
+    staff;
+  const calls = [];
+  const adapters = {
+    stage: () => ({
+      configure(options) {
+        staff = options.staff;
+      },
+      location() {},
+      invalidate() {},
+      draw() {
+        return draw;
+      },
+    }),
+    mountAudio(root, read) {
+      assert.equal(root, get("studio"));
+      assert.equal(inspect, undefined);
+      inspect = read;
+      return {
+        update(state) {
+          calls.push(state);
+        },
+        dispose() {
+          disposed = true;
+        },
+      };
+    },
+  };
+  await studio({}, { running: "En curso" }, adapters);
+  assert.equal(typeof inspect, "function");
+  const active = () => calls.at(-1).active;
+  const emit = (version) =>
+    stream().onmessage({
+      data: JSON.stringify([
+        { desk: 17, role: "hr", state: "running", version },
+      ]),
+    });
+  assert.equal(active(), false);
+  emit(1);
+  assert.equal(active(), false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(active(), true);
+  assert.equal(staff.length, 1);
+  get("members").children[0].onclick();
+  assert.equal(get("who").textContent, "Puesto 17 · RRHH");
+  draw = [{ place: "sun", action: "type" }];
+  tick();
+  assert.equal(inspect().poses, draw);
+  assert.equal(inspect().focus, "sun");
+  draw = undefined;
+  tick();
+  assert.equal(inspect().focus, "sun");
+  get("pause").onclick();
+  assert.deepEqual(calls.at(-1), { active: true, paused: true });
+  levels = [0, 1];
+  await poll();
+  get("floors").children[1].onclick();
+  assert.deepEqual(inspect().poses, []);
+  draw = [{ place: "moon", action: "talk" }];
+  tick();
+  assert.equal(inspect().poses, draw);
+  levels = [0];
+  await poll();
+  assert.equal(active(), false);
+  assert.deepEqual(inspect().poses, []);
+  await poll();
+  assert.equal(active(), true);
+  session = "two";
+  await poll();
+  emit(2);
+  get("pause").onclick();
+  assert.equal(active(), false);
+  assert.deepEqual(inspect().poses, []);
+  events.pagehide({ persisted: false });
+  assert.ok(disposed);
+});
+
+test("el audio de la sesión sin plantas se corta al perder el flujo o WebGL", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get, stream } = studioDOM(t);
+  location.protocol = "https:";
+  for (const reason of ["events", "gpu"]) {
+    let active;
+    await studio(
+      {},
+      {},
+      {
+        stage: () => ({
+          configure() {},
+          location() {},
+          draw() {},
+          invalidate() {},
+        }),
+        mountAudio: () => ({
+          update(state) {
+            active = state.active;
+          },
+          dispose() {},
+        }),
+      },
+    );
+    stream().onmessage({ data: "[]" });
+    assert.equal(active, true);
+    if (reason === "events") stream().onerror();
+    else get("view").onwebglcontextlost();
+    get("pause").onclick();
+    assert.equal(active, false);
+  }
 });
