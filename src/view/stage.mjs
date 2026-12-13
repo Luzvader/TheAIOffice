@@ -302,7 +302,15 @@ export function stage(
     renderer.render(scene, camera);
     return frames;
   }
-  function hit(x, y) {
+  function localPoint(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect?.();
+    return {
+      x: ((clientX - (rect?.left ?? 0)) * width) / (rect?.width || width),
+      y: ((clientY - (rect?.top ?? 0)) * height) / (rect?.height || height),
+    };
+  }
+  function hit(clientX, clientY) {
+    const { x, y } = localPoint(clientX, clientY);
     let best = Math.max(15, scale * 0.76),
       person = null;
     puppets.forEach(({ px, py }, i) => {
@@ -374,8 +382,9 @@ export function stage(
   };
   return {
     configure,
-    atConnection(x, y) {
-      if (!mode || moved) return false;
+    atConnection(clientX, clientY) {
+      if (!mode || moved || !width || !height) return false;
+      const { x, y } = localPoint(clientX, clientY);
       const ray = new T.Raycaster();
       ray.setFromCamera(
         { x: (2 * x) / width - 1, y: 1 - (2 * y) / height },
