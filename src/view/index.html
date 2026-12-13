@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="audio.css" />
     <link rel="stylesheet" href="office.css" />
     <link rel="stylesheet" href="project.css" />
+    <link rel="stylesheet" href="staffing.css" />
     <script type="module" src="office.mjs"></script>
   </head>
   <body>
@@ -238,7 +239,14 @@
           ></label>
           <p id="run-empty">Sin encargos compartidos.</p>
           <p id="run-state"></p>
+          <p id="project-occupancy"></p>
           <fieldset id="profile-editor" hidden>
+            <h2>Equipo del proyecto</h2>
+            <div id="project-staffing"></div>
+            <p>
+              Las altas se guardan al añadirlas. Puedes editar cada puesto
+              abajo.
+            </p>
             <h2>Identidad de la oficina</h2>
             <div class="paired">
               <label
@@ -375,6 +383,10 @@
         <div id="floor-panel" hidden>
           <h2>Ir a una oficina</h2>
           <div id="floors"></div>
+          <div id="floor-team-settings" hidden>
+            <h2>Equipo de esta planta</h2>
+            <div id="floor-staffing"></div>
+          </div>
           <label
             >Conexión entre plantas<select id="connection-type">
               <option value="both">Escalera y ascensor</option>

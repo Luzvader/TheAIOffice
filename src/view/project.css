@@ -55,7 +55,7 @@
   color: #8e3219;
   font-weight: 600;
 }
-#project-panel input:not([type="checkbox"]),
+#project-panel input:not([type="checkbox"], .staffing-panel *),
 #project-gate input {
   font: inherit;
   width: 100%;
@@ -102,11 +102,11 @@
 #studio #project-panel input[type="file"] {
   padding: 8px;
 }
-#studio #project-panel button:not(.primary) {
+#studio #project-panel button:not(.primary, .staffing-panel *) {
   background: #f7e7d4;
   font-size: 14px;
 }
-#studio #project-panel button:hover:not(.primary) {
+#studio #project-panel button:hover:not(.primary, .staffing-panel *) {
   background: #fad4ac;
 }
 #studio #project-panel .paired {

@@ -1,4 +1,6 @@
 import { design, layoutKey, loadLayout, saveLayout } from "./layout.mjs";
+import { capacity } from "./staffing.mjs";
+import { mountStaffing } from "./staffing-ui.mjs";
 import { runPath } from "./link.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +53,66 @@ export function settings({
     } catch {
       return false;
     }
+  }
+  const teams = new Map();
+  const staffingKey = (n) => "office.staffing.v1/" + scope + "/" + n;
+  let mountedFloor, unmount;
+  function staffing(n) {
+    if (!teams.has(n)) {
+      let source, value;
+      try {
+        source = storage.getItem(staffingKey(n));
+        if (source) value = capacity(8, JSON.parse(source));
+      } catch {
+        // La jornada puede continuar con los ocho puestos iniciales.
+      }
+      teams.set(n, { source, value: value ?? capacity(8) });
+    }
+    return teams.get(n).value;
+  }
+  function showStaffing(n, refreshPanel = false) {
+    if (!refreshPanel && mountedFloor === n) return;
+    unmount?.();
+    unmount = undefined;
+    mountedFloor = n;
+    $("floor-team-settings").hidden = n === undefined;
+    if (n === undefined) return;
+    unmount = mountStaffing($("floor-staffing"), {
+      base: 8,
+      settings: staffing(n),
+      onChange(next) {
+        const entry = teams.get(n);
+        const value = capacity(8, next, entry.value);
+        const key = staffingKey(n);
+        let stale = false,
+          saved = false;
+        try {
+          stale = storage.getItem(key) !== entry.source;
+          if (!stale) {
+            const source = JSON.stringify(value);
+            storage.setItem(key, source);
+            entry.source = source;
+            saved = true;
+          }
+        } catch {
+          // Sin almacenamiento, conservar los cambios en esta pestaña.
+        }
+        if (stale) {
+          teams.delete(n);
+          showStaffing(n, true);
+          change();
+          $("settings-status").textContent =
+            "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
+          $("floor-staffing").querySelector('[data-staffing="limit"]')?.focus();
+          return false;
+        }
+        entry.value = value;
+        $("settings-status").textContent = saved
+          ? ""
+          : "Equipo aplicado solo a esta pestaña.";
+        change();
+      },
+    });
   }
   const inputs = [...document.querySelectorAll("[data-design]")];
   for (const input of [
@@ -279,7 +341,9 @@ export function settings({
       levels = next;
       select(levels.includes(active) ? active : (levels[0] ?? 0));
     },
-    displayFloor(n) {
+    staffing,
+    displayFloor(n, editable) {
+      showStaffing(editable && !remote && !example ? n : undefined);
       $("floor-link").querySelector("span").textContent = floorName(n);
     },
   };

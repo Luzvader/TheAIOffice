@@ -11,6 +11,8 @@ import { activity, cast } from "./activity.mjs";
 import { runPath, subscribe, watchFloors } from "./link.mjs";
 import { settings, floorName } from "./settings.mjs";
 import { visit, subCEO } from "./visit.mjs";
+import { extraStaff } from "./staffing.mjs";
+import { wingLayout, wingPose } from "./expansion.mjs";
 import { mountAudio } from "./audio-panel.mjs";
 
 const actions = {
@@ -71,6 +73,7 @@ export async function studio(project, labels, adapters = {}) {
     staff = [],
     guests = [],
     main,
+    wing,
     guided;
   let trip = null,
     visitor,
@@ -147,6 +150,7 @@ export async function studio(project, labels, adapters = {}) {
       );
     if (tasks() && !(trip && person.id === 1 && !person.desk))
       return main.pose(person.id);
+    if (person.id >= 10) return wingPose(wing, person);
     if (trip && person.id === 1)
       return {
         ...guided(person, 14),
@@ -199,8 +203,9 @@ export async function studio(project, labels, adapters = {}) {
   }
   function configure(rebuild = true) {
     poses = [];
+    const previousFloor = floor;
     floor = visitor?.floor ?? options.active();
-    options.displayFloor(floor);
+    options.displayFloor(floor, !tasks() && !trip);
     const style = options.style(floor);
     guided = day(style);
     if (rebuild) {
@@ -216,6 +221,10 @@ export async function studio(project, labels, adapters = {}) {
           ...(tasks() ? roster.filter((p) => p.id) : demo),
           ...(trip ? [lead] : []),
         ];
+    if (!tasks()) {
+      staff.push(...extraStaff(8, options.staffing(floor)));
+      wing = wingLayout(staff);
+    }
     // A project may delegate before the selected run has published a CEO desk.
     if (!floor && trip && !staff.some((p) => p.id === 1))
       staff.unshift({ ...demo[0], name: "CEO", title: "Dirección principal" });
@@ -229,6 +238,7 @@ export async function studio(project, labels, adapters = {}) {
     });
     const previousPerson = selected;
     const retained =
+      previousFloor === floor &&
       !trip &&
       previousPerson?.desk &&
       staff.find(
@@ -518,13 +528,17 @@ export async function studio(project, labels, adapters = {}) {
   $("view").addEventListener("webglcontextlost", fallback);
   $("loading").hidden = true;
   $("back").hidden = false;
+  function localRoster(rows) {
+    const people = cast(rows);
+    for (const p of people)
+      if (p.id >= 1 && p.id <= demo.length) p.name = demo[p.id - 1].name;
+    return people;
+  }
   $("back").onclick = () => {
     const snap = project.snapshot();
     if (snap.some((p) => p.state !== "draft") || portalActivity) {
       portalActivity = snap.some((p) => p.state !== "draft");
-      roster = portalActivity
-        ? cast(snap).map((p) => ({ ...p, name: demo[p.id - 1].name }))
-        : [];
+      roster = portalActivity ? localRoster(snap) : [];
       configure();
       $("tour").hidden = !portalActivity;
     }
@@ -612,8 +626,7 @@ export async function studio(project, labels, adapters = {}) {
         ? "Motor local"
         : "En directo"
       : "Sin conexión";
-    const next = cast(snapshot ?? []);
-    if (example) for (const p of next) p.name = demo[p.id - 1].name;
+    const next = example ? localRoster(snapshot ?? []) : cast(snapshot ?? []);
     const same =
       connected &&
       JSON.stringify(next.map((p) => [p.id, p.desk, p.role])) ===
@@ -706,8 +719,11 @@ export async function studio(project, labels, adapters = {}) {
           navigation();
           configure();
         } else {
-          for (const actor of roster)
-            actor.state = people.find((p) => p.desk === actor.desk).state;
+          for (const actor of roster) {
+            const row = people.find((p) => p.desk === actor.desk);
+            actor.state = row.state;
+            actor.version = row.version;
+          }
           main.update(roster, paused || noGPU);
           editor?.details(selected);
           renderDetails();

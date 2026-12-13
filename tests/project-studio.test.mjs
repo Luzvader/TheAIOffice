@@ -215,14 +215,31 @@ test("solo el inventario exacto de módulos de vista está disponible para el se
     assert.equal(studioAsset(path), undefined);
 });
 
-async function openEditor(t, location = {}, hidden = false) {
-  const { projectUI } = await import("../src/view/project-ui.mjs");
+function mockPage(t, location, hidden) {
   const plan = make();
   class Element {
     value = "";
     textContent = "";
     hidden = true;
     classList = { add() {}, remove() {}, toggle() {} };
+    children = [];
+    dataset = {};
+    style = {};
+    addEventListener() {}
+    getContext() {
+      return {};
+    }
+    append(...items) {
+      this.children.push(...items);
+    }
+    add(item) {
+      this.children.push(item);
+    }
+    setAttribute() {}
+    querySelector() {
+      return new Element();
+    }
+
     focus() {}
     replaceChildren(...children) {
       this.value = children[0]?.value ?? "";
@@ -241,15 +258,23 @@ async function openEditor(t, location = {}, hidden = false) {
     if (!nodes.has(id)) nodes.set(id, new Element());
     return nodes.get(id);
   };
-  let scene,
-    saved = plan,
+  let saved = plan,
     logout,
     post,
     offline = false;
   const csrf = "c".repeat(43);
   const globals = {
     window: new EventTarget(),
-    document: Object.assign(new EventTarget(), { getElementById: get, hidden }),
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: () => {},
+    cancelAnimationFrame: () => {},
+    document: Object.assign(new EventTarget(), {
+      getElementById: get,
+      hidden,
+      createElement: () => new Element(),
+      createElementNS: () => new Element(),
+      querySelectorAll: () => [],
+    }),
     history: { replaceState() {} },
     location: { protocol: "https:", hash: "", ...location },
     Option: class {
@@ -270,12 +295,21 @@ async function openEditor(t, location = {}, hidden = false) {
       if (path.endsWith("tasks")) return Response.json({ tasks: [] });
       if (options.method === "POST") {
         post = JSON.parse(options.body);
-        saved = make(post);
+        assert.equal(options.headers["X-Office-CSRF"], csrf);
+        if (post.agentTeams || post.agentLimit || saved.agents.length > 5) {
+          saved = extended(
+            post.agentTeams ?? saved.agentTeams ?? [],
+            post.agentLimit ?? saved.agentLimit ?? 12,
+            saved,
+          );
+          for (const row of post.agents ?? [])
+            Object.assign(saved.agents[row.desk - 1], row);
+          if (post.name) saved.name = post.name;
+        } else saved = make(post);
       }
       return Response.json(saved);
     },
   };
-  t.after(() => get("switch-project").onclick());
   for (const [name, value] of Object.entries(globals)) {
     const old = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true });
@@ -284,6 +318,28 @@ async function openEditor(t, location = {}, hidden = false) {
       else delete globalThis[name];
     });
   }
+  return {
+    get,
+    plan,
+    csrf,
+    get logout() {
+      return logout;
+    },
+    get post() {
+      return post;
+    },
+    disconnect() {
+      offline = true;
+    },
+  };
+}
+
+async function openEditor(t, location = {}, hidden = false) {
+  const { projectUI } = await import("../src/view/project-ui.mjs");
+  t.after(() => get("switch-project").onclick());
+  const page = mockPage(t, location, hidden);
+  const { get } = page;
+  let scene;
   const ui = projectUI({
     options: { setProject() {}, close() {}, show() {} },
     clear: () => {
@@ -298,25 +354,10 @@ async function openEditor(t, location = {}, hidden = false) {
   });
   const submit = () => get("gate-form").onsubmit({ preventDefault() {} });
 
-  return {
-    get,
-    plan,
-    ui,
-    submit,
-    csrf,
-    get scene() {
-      return scene;
-    },
-    get logout() {
-      return logout;
-    },
-    get post() {
-      return post;
-    },
-    disconnect() {
-      offline = true;
-    },
-  };
+  page.ui = ui;
+  page.submit = submit;
+  Object.defineProperty(page, "scene", { get: () => scene });
+  return page;
 }
 
 test("las etiquetas, la vista previa y el guardado de cinco nombres TXT coinciden, también al descartar o reabrir", async (t) => {
@@ -654,4 +695,493 @@ test("el color de paredes local también se aplica al plano de proyecto", async 
     if (node.material?.color.getHex() === 0x1122ef) walls++;
   });
   assert.ok(walls > 0);
+});
+
+// El doble conserva la identidad del plano base y simula la respuesta de /office.
+function extended(teams, limit = 12, initial = make()) {
+  const plan = structuredClone(initial);
+  plan.agentLimit = limit;
+  plan.agentTeams = [...teams];
+  for (let i = plan.agents.length - 5; i < teams.length; i++) {
+    const leader = teams.indexOf(teams[i]) === i;
+    plan.agents.push({
+      id: "agent-" + i.toString(16).padStart(24, "0"),
+      desk: i + 6,
+      roomId: "annex",
+      role: leader ? "leader" : "specialist",
+      title: (leader ? "Líder · " : "Equipo · ") + teams[i],
+      name: "Agente " + (i + 6),
+      look: i % 8,
+      x: 4 + 8 * (i % 4),
+      y: plan.height + 4 + 8 * Math.floor(i / 4),
+    });
+  }
+  return plan;
+}
+
+test("un plano v1 conserva sus cinco puestos y utiliza el ala para los equipos intercalados", async () => {
+  const { projectLayout, projectStaff, projectActivity } = await import(
+    "../src/view/project.mjs"
+  );
+  const legacy = make();
+  delete legacy.agentLimit;
+  delete legacy.agentTeams;
+  const base = projectLayout(legacy);
+  const plan = extended([
+    "Web",
+    "QA",
+    "Web",
+    "QA",
+    "Web",
+    "Web",
+    "Dirección creativa",
+  ]);
+  Object.assign(plan.agents[7], { name: "Luz", look: 7, gender: "woman" });
+  const floor = projectLayout(plan);
+  assert.deepEqual(floor.seats, base.seats);
+  assert.deepEqual(floor.rooms, base.rooms);
+  const rows = [{ desk: 8, role: "specialist", state: "running", version: 2 }];
+  const staff = projectStaff(plan, rows);
+  assert.equal(staff.length, 12);
+  assert.deepEqual(
+    staff.slice(5).map((a) => a.group),
+    [0, 1, 0, 1, 0, 0, 6],
+  );
+  assert.deepEqual(
+    staff.map((a) => a.id),
+    [1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16],
+  );
+  const chosen = staff[7];
+  assert.equal(chosen.name, "Luz");
+  assert.equal(chosen.gender, "woman");
+  assert.equal(chosen.agentId, plan.agents[7].id);
+  assert.equal(chosen.look, 8);
+  assert.equal(chosen.state, "running");
+  const animation = projectActivity(floor);
+  animation.update(staff, true);
+  animation.step(0.1);
+  const { wingLayout, wingPose } = await import("../src/view/expansion.mjs");
+  const layout = wingLayout(staff);
+  for (const agent of staff.slice(5)) {
+    const pose = animation.pose(agent.id);
+    assert.deepEqual(pose, wingPose(layout, agent));
+    assert.ok(Number.isFinite(pose.x) && Number.isFinite(pose.z));
+  }
+  assert.throws(() => projectStaff(plan, [{ ...rows[0], role: "leader" }]));
+  const full = extended(Array(95).fill("QA"), 100);
+  const people = projectStaff(full, []);
+  assert.equal(people[99].desk, 100);
+  assert.equal(people[99].id, 104);
+  const all = projectActivity(projectLayout(full));
+  all.update(people);
+  assert.ok(Number.isFinite(all.pose(104).z));
+});
+
+test("el editor rechaza ampliaciones incoherentes, identidades repetidas y reducciones de plantilla", async () => {
+  const { projectLayout } = await import("../src/view/project.mjs");
+  const plan = extended(["Web", "Web"]);
+  assert.doesNotThrow(() => projectLayout(plan));
+  for (const bad of [
+    { desk: 8 },
+    { id: plan.agents[0].id },
+    { role: "leader" },
+    { title: "Equipo · QA" },
+    { roomId: "audit" },
+    { x: 1 },
+    { y: 0 },
+    { look: -1 },
+    { gender: "invalid" },
+    { name: "" },
+  ]) {
+    const next = structuredClone(plan);
+    Object.assign(next.agents[6], bad);
+    assert.throws(() => projectLayout(next));
+  }
+  for (const bad of [
+    { agentLimit: 6 },
+    { agentLimit: 101 },
+    { agentTeams: ["Web"] },
+    { agentTeams: ["Web", "\n"] },
+  ])
+    assert.throws(() => projectLayout({ ...plan, ...bad }));
+  assert.throws(() => projectLayout(extended(["Web"]), plan));
+  assert.throws(() => projectLayout(extended(["Web", "QA"]), plan));
+  const other = extended(["Web", "Web", "QA"]);
+  other.agents[5].id = "agent-" + "a".repeat(24);
+  assert.throws(() => projectLayout(other, plan));
+});
+
+function controls(host) {
+  const fields = {};
+  function scan(node) {
+    if (node.dataset?.staffing) fields[node.dataset.staffing] = node;
+    node.children?.forEach(scan);
+  }
+  scan(host);
+  return fields;
+}
+
+test("el panel del proyecto amplía sin publicar el borrador y permite guardar el último puesto", async (t) => {
+  const editor = await openEditor(t, { hash: "#project=web" });
+  const { get, submit } = editor;
+  await flush();
+  const panel = () => controls(get("project-staffing"));
+  const f = panel();
+  assert.ok(f.count);
+  assert.match(f.count.textContent, /5 de 12/);
+  const name = get("agent-name"),
+    pick = get("pick-desk");
+  name.value = "Luciana";
+  name.oninput();
+  f.team.value = "Web";
+  f.size.value = "8";
+  await f.add.onclick();
+  assert.equal(editor.post, undefined);
+  f.size.value = "7";
+  await f.add.onclick();
+  assert.deepEqual(editor.post, { agentTeams: Array(7).fill("Web") });
+  assert.equal(editor.scene.agents.length, 12);
+  assert.equal(pick.children.length, 12);
+  assert.equal(name.value, "Luciana");
+  assert.notEqual(editor.scene.agents[0].name, "Luciana");
+  assert.equal(panel().count, f.count);
+  assert.equal(f.add.disabled, true);
+  f.limit.value = "13";
+  await f.save.onclick();
+  assert.deepEqual(editor.post, { agentLimit: 13 });
+  assert.equal(editor.scene.agents.length, 12);
+  f.team.value = "QA";
+  f.size.value = "1";
+  await f.add.onclick();
+  assert.match(f.count.textContent, /13 de 13/);
+  pick.value = "13";
+  pick.onchange();
+  name.value = "Luz";
+  get("agent-look").value = "6";
+  name.oninput();
+  get("preview-edit").onclick();
+  assert.equal(editor.scene.agents[12].name, "Luz");
+  await get("save-edit").onclick();
+  assert.deepEqual(editor.post, {
+    agents: [
+      { desk: 1, name: "Luciana" },
+      { desk: 13, name: "Luz", look: 6 },
+    ],
+  });
+  const after = editor.scene;
+  get("switch-project").onclick();
+  assert.equal(get("project-staffing").children.length, 0);
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  assert.deepEqual(editor.scene, after);
+  assert.match(panel().count.textContent, /13 de 13/);
+  assert.notEqual(panel().count, f.count);
+});
+
+test("la ocupación es visible en solo lectura y los cambios tardíos no reviven el panel", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  let canEdit = true;
+  const late = Promise.withResolvers();
+  let writes = 0;
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    if (path.endsWith("access")) return Response.json({ canEdit });
+    if (path.endsWith("/office") && options.method === "POST") {
+      writes++;
+      return late.promise;
+    }
+    return original(path, options);
+  });
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  const f = controls(get("project-staffing"));
+  assert.ok(f.add);
+  const pending = f.add.onclick();
+  await flush();
+  await get("save-edit").onclick();
+  assert.equal(writes, 1);
+  visibility(true);
+  canEdit = false;
+  visibility(false);
+  await flush();
+  late.resolve(Response.json(extended(["QA"])));
+  await pending;
+  assert.equal(editor.scene, null);
+  assert.equal(get("project-staffing").children.length, 0);
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  assert.match(get("project-occupancy").textContent, /5 de 12/);
+  assert.equal(get("project-staffing").children.length, 0);
+  await f.add.onclick();
+  assert.equal(writes, 1);
+});
+
+test("el sondeo conserva los nombres pendientes al ampliar y rechaza el retroceso", async (t) => {
+  let refresh;
+  t.mock.method(globalThis, "setTimeout", (fn) => {
+    refresh = fn;
+  });
+  const editor = await openEditor(t);
+  const { get, submit } = editor;
+  const original = globalThis.fetch;
+  let current = make();
+  t.mock.method(globalThis, "fetch", async (path, options) =>
+    path.endsWith("/office") ? Response.json(current) : original(path, options),
+  );
+  get("gate-project").value = "web";
+  submit();
+  await flush();
+  const before = controls(get("project-staffing"));
+  get("agent-name").value = "Mora";
+  get("agent-name").oninput();
+  current = extended(["Datos"]);
+  await refresh();
+  assert.equal(get("agent-name").value, "Mora");
+  assert.equal(get("pick-desk").children.length, 6);
+  assert.notEqual(controls(get("project-staffing")).add, before.add);
+  current = make();
+  await refresh();
+  assert.equal(editor.scene, null);
+  assert.equal(get("project-staffing").children.length, 0);
+});
+
+async function openDay(t, storage, location = {}) {
+  const { studio } = await import("../src/view/studio.mjs");
+  const { get } = mockPage(
+    t,
+    { protocol: "http:", hostname: "127.0.0.1", ...location },
+    false,
+  );
+  window.localStorage = storage;
+  let selected,
+    view,
+    tasks = [];
+  await studio(
+    { online: () => true, snapshot: () => tasks },
+    { draft: "Borrador" },
+    {
+      mountAudio: () => ({ update() {}, dispose() {} }),
+      stage: () => ({
+        configure(options) {
+          view = options;
+        },
+        location(room, person) {
+          selected = person;
+        },
+        draw() {
+          return [];
+        },
+        invalidate() {},
+      }),
+    },
+  );
+  return {
+    get,
+    panel: () => controls(get("floor-staffing")),
+    get staff() {
+      return view.staff;
+    },
+    get selected() {
+      return selected;
+    },
+    pose: (person) => view.sample(person, 0),
+    switchTasks(rows) {
+      tasks = rows;
+      get("to-project").onclick();
+      get("back").onclick();
+    },
+  };
+}
+
+test("la jornada conserva altas independientes por planta y separa el recorrido de los encargos", async (t) => {
+  const data = new Map();
+  const storage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  };
+  await t.test("planta, visita y regreso", async (t) => {
+    const day = await openDay(t, storage);
+    const { get, panel } = day;
+    const main = panel();
+    assert.ok(main.count);
+    assert.match(main.count.textContent, /8 de 12/);
+    main.team.value = "Web";
+    main.size.value = "4";
+    await main.add.onclick();
+    assert.equal(day.staff.length, 12);
+    const agent = day.staff[8];
+    assert.equal(agent.desk, 9);
+    assert.equal(agent.id, 10);
+    assert.equal(agent.team, "Web");
+    assert.ok(Number.isFinite(day.pose(agent).x));
+    get("members").children[8].onclick();
+    assert.equal(day.selected, agent);
+    get("add-floor").onclick();
+    assert.equal(day.selected, null);
+    assert.equal(day.staff.length, 8);
+    assert.equal(day.staff[0].id, 9);
+    const upper = panel();
+    assert.match(upper.count.textContent, /8 de 12/);
+    upper.limit.value = "14";
+    await upper.save.onclick();
+    upper.team.value = "Datos";
+    upper.size.value = "5";
+    await upper.add.onclick();
+    assert.equal(day.staff.length, 13);
+    assert.equal(day.staff[8].team, "Datos");
+    assert.equal(new Set(day.staff.map((a) => a.id)).size, 13);
+    get("members").children[8].onclick();
+    get("floors").children[0].onclick();
+    assert.equal(day.selected, null);
+    assert.equal(day.staff.length, 12);
+    assert.equal(day.staff[8].team, "Web");
+    get("destination").value = "1";
+    get("delegate").onclick();
+    assert.equal(day.staff.filter((a) => a.id === 9).length, 1);
+    get("skip-visit").onclick();
+    assert.equal(day.staff.length, 12);
+    day.switchTasks([{ desk: 1, role: "ceo", state: "running", version: 1 }]);
+    assert.equal(day.staff.length, 1);
+    assert.equal(panel().count, undefined);
+    day.switchTasks([]);
+    assert.equal(day.staff.length, 12);
+    assert.match(panel().count.textContent, /12 de 12/);
+    assert.equal(day.staff[8].team, "Web");
+  });
+  await t.test("recarga", async (t) => {
+    const day = await openDay(t, storage);
+    assert.match(day.panel().count.textContent, /12 de 12/);
+    day.get("floors").children[1].onclick();
+    assert.match(day.panel().count.textContent, /13 de 14/);
+    assert.equal(day.staff[8].team, "Datos");
+    const payload = [...data.values()]
+      .map((item) => JSON.parse(item))
+      .filter((v) => v.agentTeams);
+    assert.equal(payload.length, 2);
+    for (const settings of payload)
+      assert.deepEqual(Object.keys(settings).sort(), [
+        "agentLimit",
+        "agentTeams",
+      ]);
+  });
+  await t.test("almacenamiento bloqueado y ajustes dañados", async (t) => {
+    const day = await openDay(t, {
+      getItem: () => JSON.stringify({ agentLimit: 2 }),
+      setItem() {
+        throw Error("blocked");
+      },
+    });
+    assert.equal(day.staff.length, 8);
+    await day.panel().add.onclick();
+    assert.equal(day.staff.length, 11);
+    assert.match(day.get("settings-status").textContent, /pestaña/);
+  });
+});
+
+test("el panel solo aparece en la jornada y el HTML carga los controles compartidos", async (t) => {
+  const page = readFileSync(
+    new URL("../src/view/index.html", import.meta.url),
+    "utf8",
+  );
+  for (const id of ["floor-staffing", "project-staffing", "project-occupancy"])
+    assert.ok(page.includes('id="' + id + '"'));
+  assert.ok(page.includes('href="staffing.css"'));
+  for (const hash of ["#local", "#project=web&run=invalid"])
+    await t.test(hash, async (t) => {
+      const day = await openDay(t, undefined, { hash });
+      assert.equal(day.panel().count, undefined);
+    });
+});
+
+test("los puestos del anexo solo muestran el estado y la versión de su propia publicación", async () => {
+  const { projectStaff, projectLayout, projectActivity } = await import(
+    "../src/view/project.mjs"
+  );
+  const plan = extended(["Web", "Web"]);
+  const idle = projectStaff(plan, []);
+  for (const p of idle) {
+    assert.equal(p.state, undefined);
+    assert.equal(p.version, undefined);
+  }
+  const row = { desk: 7, role: "specialist", state: "running", version: 42 };
+  const partial = projectStaff(plan, [row]);
+  assert.equal(partial[5].state, undefined);
+  assert.equal(partial[6].state, "running");
+  assert.equal(partial[6].version, 42);
+  const scene = projectActivity(projectLayout(plan));
+  scene.update(idle);
+  scene.update(partial);
+  assert.equal(scene.pose(partial[6].id).action, "type");
+});
+
+test("un nombre automático ya usado no bloquea cambios de aspecto ni admite nuevas colisiones", async () => {
+  const { changeSet } = await import("../src/view/editor.mjs");
+  const plan = extended(["Web"]);
+  plan.agents[0].name = "Agente 6";
+  const draft = structuredClone(plan);
+  draft.agents[5].look = 6;
+  assert.deepEqual(changeSet(plan, draft), { agents: [{ desk: 6, look: 6 }] });
+  draft.agents[1].name = "agente 6";
+  assert.throws(() => changeSet(plan, draft), /distinto/);
+  draft.agents[1].name = plan.agents[1].name;
+  draft.agents[0].name = plan.agents[2].name;
+  assert.throws(() => changeSet(plan, draft), /distinto/);
+  draft.agents[0].name = "Destino";
+  assert.deepEqual(changeSet(plan, draft), {
+    agents: [
+      { desk: 1, name: "Destino" },
+      { desk: 6, look: 6 },
+    ],
+  });
+});
+
+test("dos pestañas conservan las altas de la misma planta al guardar un límite obsoleto", async (t) => {
+  const data = new Map();
+  const storage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  };
+  const b = await openDay(t, storage);
+  b.get("add-floor").onclick();
+  b.panel().team.value = "Datos";
+  b.panel().size.value = "2";
+  await b.panel().add.onclick();
+  b.get("floors").children[0].onclick();
+  const stale = b.panel();
+  assert.match(stale.count.textContent, /8 de 12/);
+  await t.test("otra pestaña amplía la principal", async (other) => {
+    const a = await openDay(other, storage);
+    a.panel().team.value = "Web";
+    a.panel().size.value = "1";
+    await a.panel().add.onclick();
+    assert.equal(a.staff[8].team, "Web");
+  });
+  const persisted = new Map(data);
+  stale.limit.value = "14";
+  await stale.save.onclick();
+  assert.deepEqual(data, persisted);
+  assert.match(b.get("settings-status").textContent, /otra pestaña/);
+  assert.equal(b.staff[8].team, "Web");
+  assert.match(b.panel().count.textContent, /9 de 12/);
+  assert.notEqual(b.panel().save, stale.save);
+  await stale.add.onclick();
+  assert.deepEqual(data, persisted);
+  b.panel().limit.value = "14";
+  await b.panel().save.onclick();
+  assert.match(b.panel().count.textContent, /9 de 14/);
+  await t.test(
+    "la recarga conserva cada equipo en su planta",
+    async (other) => {
+      const current = await openDay(other, storage);
+      assert.equal(current.staff[8].team, "Web");
+      assert.match(current.panel().count.textContent, /9 de 14/);
+      current.get("floors").children[1].onclick();
+      assert.equal(current.staff[8].team, "Datos");
+      assert.match(current.panel().count.textContent, /10 de 12/);
+    },
+  );
 });
