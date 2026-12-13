@@ -1138,3 +1138,50 @@ test("un nombre automático ya usado no bloquea cambios de aspecto ni admite nue
     ],
   });
 });
+
+test("dos pestañas conservan las altas de la misma planta al guardar un límite obsoleto", async (t) => {
+  const data = new Map();
+  const storage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  };
+  const b = await openDay(t, storage);
+  b.get("add-floor").onclick();
+  b.panel().team.value = "Datos";
+  b.panel().size.value = "2";
+  await b.panel().add.onclick();
+  b.get("floors").children[0].onclick();
+  const stale = b.panel();
+  assert.match(stale.count.textContent, /8 de 12/);
+  await t.test("otra pestaña amplía la principal", async (other) => {
+    const a = await openDay(other, storage);
+    a.panel().team.value = "Web";
+    a.panel().size.value = "1";
+    await a.panel().add.onclick();
+    assert.equal(a.staff[8].team, "Web");
+  });
+  const persisted = new Map(data);
+  stale.limit.value = "14";
+  await stale.save.onclick();
+  assert.deepEqual(data, persisted);
+  assert.match(b.get("settings-status").textContent, /otra pestaña/);
+  assert.equal(b.staff[8].team, "Web");
+  assert.match(b.panel().count.textContent, /9 de 12/);
+  assert.notEqual(b.panel().save, stale.save);
+  await stale.add.onclick();
+  assert.deepEqual(data, persisted);
+  b.panel().limit.value = "14";
+  await b.panel().save.onclick();
+  assert.match(b.panel().count.textContent, /9 de 14/);
+  await t.test(
+    "la recarga conserva cada equipo en su planta",
+    async (other) => {
+      const current = await openDay(other, storage);
+      assert.equal(current.staff[8].team, "Web");
+      assert.match(current.panel().count.textContent, /9 de 14/);
+      current.get("floors").children[1].onclick();
+      assert.equal(current.staff[8].team, "Datos");
+      assert.match(current.panel().count.textContent, /10 de 12/);
+    },
+  );
+});
