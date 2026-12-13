@@ -301,11 +301,12 @@ export function projectUI({ apply, clear, options, inspect }) {
   $("choose-task").onchange = () => link.select($("choose-task").value);
   $("switch-project").onclick = () => lock();
   $("leave-project").onclick = async () => {
-    const previous = link;
+    const pending = link.logout();
+    link = undefined;
     lock("Cerrando sesión…");
     $("enter-office").disabled = true;
     try {
-      await previous.logout();
+      await pending;
       lock("Sesión cerrada.");
     } catch {
       lock("No se pudo confirmar el cierre de sesión.");

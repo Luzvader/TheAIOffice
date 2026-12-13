@@ -267,6 +267,7 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
       return Response.json(plan);
     },
   };
+  t.after(() => get("switch-project").onclick());
   for (const [name, value] of Object.entries(globals)) {
     const old = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { value, configurable: true });
@@ -287,7 +288,6 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
       ui.details(scene.agents.find((a) => a.desk === desk));
     },
   });
-  t.after(() => get("switch-project").onclick());
   const submit = () => get("gate-form").onsubmit({ preventDefault() {} });
   get("gate-project").value = "..";
   submit();
