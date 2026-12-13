@@ -220,3 +220,8 @@ GEMINI.md
 !/src/view/staffing.css
 
 !/src/view/poc-staff.mjs
+
+!/tests/site.test.mjs
+
+!/src/view/site.mjs
+!/src/view/site.d.mts
