@@ -38,6 +38,8 @@ En el servidor, ejecuta `await migrateQueue(pool)` y crea la [cola](src/queue.ts
 3. `claim(sessionId, projectId)` devuelve un pendiente del mismo autor o `null`. Solo la adjudicación devuelve `leaseId`. El ejecutor simulado dispone de 60 segundos para confirmar con `settle(sessionId, projectId, { attemptId, leaseId, used, evidenceId })`. El gasto debe estar entre cero y la reserva. Repetir la misma confirmación conserva el saldo.
 4. Si se pierde el resultado, usa `lost(sessionId, projectId, { attemptId, leaseId })`. Al caducar el plazo también se considera incierto. Se mantiene la reserva hasta que el gestor del proyecto compruebe el resultado y llame a `reconcile(sessionId, projectId, { attemptId, used, evidenceId })`. Para liberar pendientes sin ejecutar usa `cancel(sessionId, projectId, attemptId)`. Dar de baja a un miembro invalida sus pendientes y deja en conciliación los intentos en curso.
 
+Si el límite autorizado para el primer pendiente ha cambiado, `claim` devuelve un error de política y mantiene su reserva. El gestor debe revisar y cancelar el pendiente que ya no procede para que puedan avanzar los siguientes.
+
 Al reiniciar, `list(sessionId, projectId)` permite consultar los intentos propios o los del proyecto para su gestor. Vuelve a llamar a `claim` para recoger pendientes. La cola conserva sus intentos por separado del motor en memoria. El servidor sigue siendo responsable de las transiciones del plan, de validar evidencias y de persistir sus eventos. Un nuevo intento exige una nueva versión en cola y una nueva reserva.
 
 ## Un encargo de ejemplo

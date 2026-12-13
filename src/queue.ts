@@ -297,11 +297,12 @@ export function createQueue(pool: Pool, config: Config) {
       } else if (!actor.manager) throw new Error("DENIED");
 
       if (op.kind === "lost") {
-        if (attempt.state === "uncertain") return;
-        if (attempt.state !== "running") throw new Error("INVALID_STATE");
+        // La caducidad proyecta incertidumbre. Una pérdida confirmada debe persistirla.
+        if (attempt.state !== "running" && attempt.state !== "uncertain")
+          throw new Error("INVALID_STATE");
         await db.query(
           `UPDATE office.queue_attempts SET state='uncertain'
-          WHERE workspace_id=$1 AND project_id=$2 AND attempt_id=$3`,
+          WHERE state='running' AND workspace_id=$1 AND project_id=$2 AND attempt_id=$3`,
           key,
         );
         return;
