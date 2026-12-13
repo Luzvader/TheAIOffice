@@ -1,10 +1,10 @@
-import type { Pool, PoolClient } from "pg";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { accessId, createIdentity, type AccessConfig } from "./access.ts";
 import { createStoredRun, saveHires, type RunOptions } from "./hiring-store.ts";
 import { taskRole } from "./office.ts";
 import { taskCommand, type TaskEvent } from "./tasks.ts";
-import { transaction } from "./migrations.ts";
+import { transaction, type Database } from "./migrations.ts";
 
 export { migrate } from "./hiring-store.ts";
 
@@ -109,7 +109,7 @@ async function append(db: PoolClient, e: TaskEvent) {
   );
 }
 
-export function createPostgresOffice(pool: Pool, config: AccessConfig) {
+export function createPostgresOffice(pool: Database, config: AccessConfig) {
   const identify = createIdentity(config);
   const { workspaceId, isActiveUser } = config;
 

@@ -28,6 +28,24 @@ El [adaptador HTTPS](src/identity.ts) es independiente de la demo. Ejecuta `awai
 
 Las copias de la base incluyen sesiones y mensajes. Una restauración puede recuperar sesiones revocadas después de la copia. Mantén los ensayos aislados y usa solo datos ficticios.
 
+## Probar las oficinas por proyecto
+
+Con los requisitos de sesiones web y persistencia, ejecuta `node --test tests/floor-plan.test.mjs tests/product.test.mjs`. Las pruebas crean instalaciones, proyectos y personas ficticias en PostgreSQL temporal. Comprueban los planos, los permisos, el recorrido de alta móvil y la recuperación tras una objeción. El ejecutor simula únicamente ese ejemplo de alta, aunque cambie el resumen. No utiliza modelos ni servicios externos.
+
+Para usar el [adaptador de producto](src/product.ts) en tu servidor de pruebas, ejecuta `await migrateProduct(pool)` y pasa `createProductHandler(pool, config)` a `https.createServer`. Incluye las migraciones de sesiones y de cola y usa la configuración y las protecciones de las sesiones web. Crea los proyectos con `createPostgresOffice`, añade a quien revisará el encargo y prepara las tres cuotas del autor con `provision` en la cola. Para reproducir el ejemplo asigna 100 tokens en cada nivel.
+
+Estas rutas se añaden a `/projects/{projectId}` y requieren afiliación vigente.
+
+- `GET /office` devuelve el plano y el equipo. `GET /office.svg` muestra el dibujo. La primera consulta o encargo genera la oficina con una semilla aleatoria que se conserva al reiniciar. Cada proyecto tiene sus propios identificadores de oficina y agente.
+- `POST /office` actualiza los campos indicados y conserva los demás, también al editar cada puesto. Solo puede hacerlo el manager del proyecto. Antes de confirmar el cambio se vuelve a consultar su rol, con un plazo de 250 ms para esta segunda comprobación. Por ejemplo, `{"name":"Estudio","theme":"sea","agents":[{"desk":3,"name":"Mar","look":2}]}`. Los temas son `sea`, `sun`, `grove` e `iris`. Los puestos van del 1 al 5 y los estilos del 0 al 7. Enviar `{"reset":true}` restaura los valores iniciales. La distribución y las identidades permanecen intactas.
+- `POST /previews` con `{ threadId, summary, reviewerId }` prepara una vista privada en la sesión propietaria del hilo. Escribe el resumen por separado. Revisa su texto, el destino local, los recursos vacíos, la persona revisora y el límite de 60 tokens. Cada edición requiere una nueva vista previa.
+- `POST /tasks` con `{ previewId, approved: true }` comparte esa versión en los siguientes 15 minutos. El equipo recibe el resumen aprobado. Los mensajes se quedan en el hilo. Repetir la aprobación recupera el encargo sin duplicar el gasto.
+- `GET /tasks` lista los encargos compartidos. Usa el `correlationId` para consultar `GET /tasks/{correlationId}` y el canal de eventos de la sesión web.
+
+El CEO delega en UX y la líder abre puestos de diseño y QA. La persona designada para revisar debe ser otro miembro del proyecto. Con POST bajo `/tasks/{correlationId}`, esa persona envía `{ "version": 1 }` a `/object` porque falta la prueba sin correo. El autor envía `{ "version": 2 }` a `/correct` para repetir QA. La persona revisora comprueba la evidencia y envía `{ "version": 3 }` a `/accept`. La entrega conserva las pruebas por agente y los 45 tokens de gasto simulado. Dar de baja a cualquiera de los participantes invalida el trabajo pendiente incluso si se le vuelve a dar acceso.
+
+Cada etapa se confirma en una transacción. Si falta saldo o el historial y los justificantes difieren del informe, se rechaza la operación y la cola conserva su estado inicial. El ejecutor indica el identificador de su propio intento al llamar a `claim` para dejar intactos los demás pendientes. Esta simulación ejecuta cada intento en la petición HTTPS. Solo reanuda las etapas de este ejemplo.
+
 ## Probar la persistencia
 
 Para `npm run check` y `npm test` necesitas PostgreSQL 16 con sus herramientas de servidor y cliente en Linux o macOS. Ejecuta las pruebas con un usuario sin privilegios de root. Comprueba que `pg_config --bindir` apunta al directorio de los binarios de la versión 16. Si usas Homebrew, puedes seleccionarlo con `export PATH="$(brew --prefix postgresql@16)/bin:$PATH"`.
@@ -70,6 +88,25 @@ El CEO recibe el encargo de mejorar el alta de clientes. La responsable de UX lo
 El plan asigna **8.500 de 10.000 tokens**. El límite de 5.000 de UX ya incluye el trabajo de sus dos especialistas. Son cifras de planificación, sin gasto real.
 
 El [proyecto ficticio](examples/project.json) define miembros, permisos y modelos disponibles. El [plan de ejemplo](examples/plan.json) incluye el objetivo, el criterio de aceptación y el esfuerzo de cada puesto. Para cada encargo se elige la tarifa más baja que respeta el esfuerzo y la restricción local. El plan completo se rechaza si una tarea excede su autoridad o carece de modelo compatible.
+
+## Probar la bóveda de claves API
+
+Con PostgreSQL 16 en el PATH, ejecuta `node --test tests/postgres-vault.test.mjs`. Las [pruebas](tests/postgres-vault.test.mjs) generan claves efímeras y ensayan el acceso de dos personas, revocaciones, firmas concurrentes, rotación y restauración en otra base. Solo usan datos ficticios.
+
+En el servidor, ejecuta `await migrateVault(pool)` y crea la [bóveda](src/postgres-vault.ts) con `createPostgresVault(pool, config)`. La migración incluye las sesiones web. Para cada `workspaceId`, configura estos componentes de confianza.
+
+- `keyFor(workspaceId, version)` devuelve un `KeyObject` secreto de 32 bytes de custodia externa. La versión inicial es 1. Usa una clave aleatoria independiente por instalación y versión.
+- `accessFor(workspaceId, userId)` devuelve `{ role, permissions }` vigentes o `null` para denegar el acceso. Ambos adaptadores son síncronos y se ejecutan en el servidor.
+- `reauthenticate(code, signal)` valida y consume un código de un uso. Debe devolver `{ workspaceId, userId, mfa, authenticatedAt }` en dos segundos. Expresa el instante de autenticación en milisegundos Unix. La bóveda admite menos de 60 segundos de antigüedad y exige MFA a los administradores.
+- `recoveryKey` es la clave pública Ed25519 de la instalación. Mantén la privada fuera del servicio y separada de las claves de cifrado.
+
+Usa el token de sesión web para `seal(token, value)`. El servidor cifra con AES-256-GCM antes de escribir en PostgreSQL y vincula cada valor a instalación, titular, identificador y versión. `list(token)` devuelve solo referencias `{ id, ownerId }`. `reveal(token, id, code)` exige reautenticación incluso al titular. Consultar claves ajenas requiere el rol `admin`, el permiso `api:read-all` o una firma de recuperación. El permiso `api:use` no permite consultar claves ajenas.
+
+Para recuperar el acceso, pide `challenge(token, "list")` o `challenge(token, "reveal", id)`. Verifica el alcance y firma el mensaje UTF-8 fuera del servidor. Pasa `{ message, signature }` como último argumento de `list` o `reveal`, con la firma en un `Buffer`. Cada desafío dura 60 segundos, reemplaza al anterior de esa sesión y sirve una sola vez para la operación solicitada.
+
+El titular o un administrador puede retirar una referencia con `revoke(token, id, code)`. La baja en el proveedor se gestiona aparte. Para cambiar la maestra, prepara la siguiente versión externa y llama como administrador a `rotate(token, code)`. Se vuelven a cifrar todas las entradas de la instalación en una transacción. La auditoría guarda actor, operación, referencia, fecha, vía de acceso y resultado. Si falla el registro, la bóveda deniega la operación.
+
+Conserva fuera de las copias las versiones de clave maestra necesarias para restaurarlas. Tras restaurar en un entorno aislado, revoca las sesiones de la instalación recuperada en `office.web_sessions` y elimina sus desafíos de `office.vault_challenges` antes de reabrir el acceso. Filtra ambas operaciones por `workspace_id`. Comprueba la lectura con sesiones nuevas y la versión de maestra correspondiente. El ejemplo no incluye un gestor de claves real, rutas HTTP para la bóveda ni entrega de claves a agentes.
 
 ## Límites de privacidad
 

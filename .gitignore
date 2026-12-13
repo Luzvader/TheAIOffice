@@ -19,6 +19,8 @@
 !/src/hiring.ts
 !/src/hiring-store.ts
 !/src/vault.ts
+!/src/postgres-vault.ts
+!/src/vault-schema.ts
 
 !/examples/
 /examples/*
@@ -36,8 +38,14 @@
 !/src/identity.ts
 !/src/sessions.ts
 !/tests/identity.test.mjs
+!/tests/floor-plan.test.mjs
+!/tests/product.test.mjs
+!/src/floor-plan.ts
+!/src/product.ts
+!/src/team.ts
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
+!/tests/postgres-vault.test.mjs
 !/tests/publication.test.mjs
 
 !/src/tasks.ts

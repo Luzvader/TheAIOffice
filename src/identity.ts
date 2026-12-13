@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 import { TLSSocket } from "node:tls";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId } from "./access.ts";
 import { createSessions, type Provider } from "./sessions.ts";
@@ -57,7 +57,28 @@ function reply(res: ServerResponse, status: number, value?: unknown) {
   res.end(JSON.stringify(value));
 }
 
-export function createIdentityHandler(pool: Pool, config: Config) {
+export type ProjectRequest = {
+  db: PoolClient;
+  workspaceId: string;
+  projectId: string;
+  userId: string;
+  sessionHash: string;
+  role: "admin" | "manager" | "member";
+  verifyRole: () => Promise<void>;
+  route: string;
+  post: boolean;
+  input: unknown;
+};
+
+type Extension = (
+  request: ProjectRequest,
+) => Promise<{ json: unknown } | { svg: string }>;
+
+export function createIdentityHandler(
+  pool: Pool,
+  config: Config,
+  extension?: Extension,
+) {
   const { origin, workspaceId, ttlSeconds = 3600 } = config;
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin)
@@ -136,7 +157,41 @@ export function createIdentityHandler(pool: Pool, config: Config) {
       /^\/projects\/([^/]+)\/(threads|runs)(?:\/([^/]+)(?:\/(messages|events))?)?$/.exec(
         path,
       );
-    if (!match) throw new Error("DENIED");
+    if (!match) {
+      // Las rutas adicionales de confianza comparten las comprobaciones de
+      // origen, sesión y afiliación. Solo se responde después de confirmar.
+      const extra = /^\/projects\/([^/]+)\/(.+)$/.exec(path);
+      if (!extension || !extra) throw new Error("DENIED");
+      const projectId = accessId.parse(extra[1]);
+      const input = post ? await body(req) : undefined;
+      const result = await sessions.authorized(
+        token,
+        projectId,
+        (db, [, , userId, sessionHash], role, verifyRole) =>
+          extension({
+            db,
+            workspaceId,
+            projectId,
+            userId,
+            sessionHash,
+            role,
+            verifyRole,
+            route: extra[2]!,
+            post,
+            input,
+          }),
+      );
+      if ("svg" in result) {
+        res.writeHead(200, {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Content-Security-Policy":
+            "default-src 'none'; frame-ancestors 'none'; sandbox",
+        });
+        res.end(result.svg);
+        return;
+      }
+      return reply(res, 200, result.json);
+    }
     const [, id, kind, raw, suffix] = match;
     const project = accessId.parse(id);
     const ref = z.uuidv4().optional().parse(raw);
