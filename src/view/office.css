@@ -193,6 +193,7 @@ fieldset {
   min-width: 0;
 }
 .team {
+  --muted: #445149;
   background-color: #e4e6d9;
   background-image: radial-gradient(#c9cbbb 0.8px, transparent 1px);
   background-size: 12px 12px;
@@ -383,11 +384,16 @@ label {
 textarea,
 input {
   border-radius: 7px;
-  border: 1px solid #939d91;
+  border: 1px solid #6f7a6d;
   background: white;
   min-width: 0;
   width: 100%;
   padding: 0.68rem;
+}
+textarea::placeholder,
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 textarea {
   resize: vertical;
