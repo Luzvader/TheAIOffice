@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId, createIdentity, type AccessConfig } from "./access.ts";
 import { taskCommand, type TaskEvent } from "./tasks.ts";
+import { taskRole } from "./office.ts";
 import { transaction } from "./migrations.ts";
 
 export { migrate } from "./migrations.ts";
@@ -18,14 +19,7 @@ const event = z.strictObject({
   commandId: ref,
   version: z.int32().positive(),
   desk: z.int().min(1).max(100),
-  role: z.enum([
-    "ceo",
-    "leader",
-    "infrastructure",
-    "ciso",
-    "specialist",
-    "auditor",
-  ]),
+  role: taskRole,
   state: z.enum([
     "draft",
     "planned",

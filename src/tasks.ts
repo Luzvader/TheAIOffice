@@ -128,7 +128,10 @@ export function createTaskRun({
     return actor.data.userId;
   }
   const creator = identify(sessionId);
-  const { assignments } = planWork(policy, creator, proposal);
+  const { assignments, hires, inventory } = planWork(policy, creator, proposal);
+  const hiringId = assignments.find((a) => a.role === "hr")?.id;
+  const pending = new Set(hires.map((h) => h.resourceId));
+  const needsHire = new Set<string>();
   const correlationId = randomUUID();
   const events: TaskEvent[] = [];
   const tasks = new Map<string, Task>();
@@ -165,7 +168,12 @@ export function createTaskRun({
     );
   }
 
-  assignments.forEach(({ id, parentId, role }, index) => {
+  assignments.forEach(({ id, parentId, role, resources }, index) => {
+    if (
+      (parentId && needsHire.has(parentId)) ||
+      resources?.some((key) => pending.has(key))
+    )
+      needsHire.add(id);
     const task: Task = {
       id,
       parentId,
@@ -273,6 +281,12 @@ export function createTaskRun({
         return emit("planned");
       case "queue":
         requireState("planned");
+        if (
+          hiringId &&
+          needsHire.has(task.id) &&
+          tasks.get(hiringId)?.state !== "accepted"
+        )
+          throw new Error("HIRING_PENDING");
         return emit("queued");
       case "start":
         requireState("queued");
@@ -352,6 +366,13 @@ export function createTaskRun({
   // Solo scene y changes son proyecciones públicas. El cursor cuenta eventos ya recibidos.
   return {
     dispatch,
+    inventory(session: string) {
+      if (identify(session) !== creator) throw new Error("FORBIDDEN");
+      const installed = [...(inventory?.installed ?? [])];
+      if (hiringId && tasks.get(hiringId)?.state === "accepted")
+        installed.push(...pending);
+      return { workspaceId, projectId, installed };
+    },
     history(session: string) {
       identify(session);
       return events.slice();
