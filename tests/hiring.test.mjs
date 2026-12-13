@@ -200,6 +200,65 @@ test("RRHH necesita saldo del CEO, un puesto libre y un modelo local compatible"
   assert.throws(simulate, /INVALID_PLAN/);
 });
 
+test("una líder pide refuerzo al CEO para su equipo incluso antes de crear puestos", () => {
+  const { leader, proposal, simulate } = fixture();
+  proposal.tasks.splice(2, 2);
+  leader.teamRequest = [{ capability: "preview", kind: "plugin" }];
+  const { hires, assignments } = simulate();
+  assert.equal(hires[0].requestedBy, "ux");
+  assert.equal(hires[0].taskId, "ux");
+  assert.equal(assignments[1].parentId, "plan");
+  assert.deepEqual(assignments[2].resources, ["reader"]);
+  proposal.tasks[2].teamRequest = leader.teamRequest;
+  assert.throws(simulate, /INVALID_PLAN|HIERARCHY/);
+});
+
+test("una incorporación pendiente no retrasa trabajo ya cubierto", () => {
+  const f = fixture();
+  f.staffing.catalog[0].capabilities.push("preview");
+  f.staffing.inventory.installed = ["reader"];
+  f.design.requires = [{ capability: "layout" }];
+  f.qa.requires = [{ capability: "preview" }];
+  const run = f.run();
+  const send = commands(run);
+  for (const id of ["plan", "ux", "qa"]) send(id, "plan");
+  send("qa", "queue");
+  assert.deepEqual(
+    f.simulate().assignments.find((t) => t.id === "qa").resources,
+    ["reader"],
+  );
+});
+
+test("se prioriza una sola incorporación que cubre varias necesidades dentro del saldo", () => {
+  const { staffing, design, qa, simulate } = fixture();
+  staffing.tokensPerHire = 300;
+  staffing.catalog.push(candidate("combined", "agent", "layout", "preview"));
+  design.requires = [{ capability: "layout" }];
+  qa.requires = [{ capability: "preview" }];
+  assert.deepEqual(
+    simulate().hires.map((h) => h.resourceId),
+    ["combined"],
+  );
+});
+
+test("si se cancela un puesto solo se activan los recursos que siguen haciendo falta", () => {
+  const f = fixture();
+  f.design.requires = [{ capability: "layout" }, { capability: "preview" }];
+  f.qa.requires = [{ capability: "preview" }];
+  const run = f.run();
+  const send = commands(run);
+  send("plan", "plan");
+  send("design", "cancel");
+  send("hr", "plan");
+  send("hr", "queue");
+  send("hr", "start", { attemptId: "trial" });
+  send("hr", "submit", { attemptId: "trial", evidenceId: "passed" });
+  send("hr", "accept", {}, "leo");
+  assert.deepEqual(run.inventory("ines").installed, ["reader"]);
+  send("qa", "cancel");
+  assert.deepEqual(run.inventory("ines").installed, ["reader"]);
+});
+
 function commands(run) {
   let seq = 0;
   return (taskId, action, fields = {}, user = "ines") =>
