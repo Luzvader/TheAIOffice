@@ -33,6 +33,7 @@
 !/tests/identity.test.mjs
 !/tests/access.test.mjs
 !/tests/vault.test.mjs
+!/tests/postgres-vault.test.mjs
 !/tests/publication.test.mjs
 
 !/src/tasks.ts
