@@ -981,6 +981,7 @@ async function openDay(t, storage, location = {}, { reduced, ...motion } = {}) {
   let selected,
     current,
     view,
+    choose,
     tasks = [];
   await studio(
     { online: () => true, snapshot: () => tasks },
@@ -988,8 +989,9 @@ async function openDay(t, storage, location = {}, { reduced, ...motion } = {}) {
     {
       ...motion,
       mountAudio: () => ({ update() {}, dispose() {} }),
-      stage: () => ({
+      stage: (_canvas, _speeches, pick) => ({
         configure(options) {
+          choose = pick;
           view = options;
         },
         location(room, person) {
@@ -1010,6 +1012,10 @@ async function openDay(t, storage, location = {}, { reduced, ...motion } = {}) {
     get current() {
       return current;
     },
+    pick: (id) => choose({ id }),
+    label: (i) => get("members").children[i].children[1].textContent,
+    detail: (i) =>
+      get("members").children[i].children[1].children[0].textContent,
     get view() {
       return view;
     },
@@ -1048,7 +1054,7 @@ test("la jornada conserva altas independientes por planta y separa el recorrido 
     const agent = day.staff[8];
     assert.equal(agent.desk, 9);
     assert.equal(agent.id, 10);
-    assert.equal(agent.team, "Web");
+    assert.match(day.detail(8), /Web/);
     assert.ok(Number.isFinite(day.pose(agent).x));
     get("members").children[8].onclick();
     assert.equal(day.selected, agent);
@@ -1064,13 +1070,13 @@ test("la jornada conserva altas independientes por planta y separa el recorrido 
     upper.size.value = "5";
     await upper.add.onclick();
     assert.equal(day.staff.length, 13);
-    assert.equal(day.staff[8].team, "Datos");
+    assert.match(day.detail(8), /Datos/);
     assert.equal(new Set(day.staff.map((a) => a.id)).size, 13);
     get("members").children[8].onclick();
     get("floors").children[0].onclick();
     assert.equal(day.selected, null);
     assert.equal(day.staff.length, 12);
-    assert.equal(day.staff[8].team, "Web");
+    assert.match(day.detail(8), /Web/);
     get("destination").value = "1";
     get("delegate").onclick();
     assert.equal(day.staff.filter((a) => a.id === 9).length, 1);
@@ -1082,14 +1088,14 @@ test("la jornada conserva altas independientes por planta y separa el recorrido 
     day.switchTasks([]);
     assert.equal(day.staff.length, 12);
     assert.match(panel().count.textContent, /12 de 12/);
-    assert.equal(day.staff[8].team, "Web");
+    assert.match(day.detail(8), /Web/);
   });
   await t.test("recarga", async (t) => {
     const day = await openDay(t, storage);
     assert.match(day.panel().count.textContent, /12 de 12/);
     day.get("floors").children[1].onclick();
     assert.match(day.panel().count.textContent, /13 de 14/);
-    assert.equal(day.staff[8].team, "Datos");
+    assert.match(day.detail(8), /Datos/);
     const payload = [...data.values()]
       .map((item) => JSON.parse(item))
       .filter((v) => v.agentTeams);
@@ -1194,7 +1200,7 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
     a.panel().team.value = "Web";
     a.panel().size.value = "1";
     await a.panel().add.onclick();
-    assert.equal(a.staff[8].team, "Web");
+    assert.match(a.detail(8), /Web/);
   });
   const persisted = new Map(data);
   stale.limit.value = "14";
@@ -1203,7 +1209,7 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
   await stale.save.onclick();
   assert.deepEqual(data, persisted);
   assert.match(b.get("floor-team-status").textContent, /otra pestaña/);
-  assert.equal(b.staff[8].team, "Web");
+  assert.match(b.detail(8), /Web/);
   assert.match(b.panel().count.textContent, /9 de 12/);
   assert.notEqual(b.panel().save, stale.save);
   await stale.add.onclick();
@@ -1223,10 +1229,10 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
     "la recarga conserva cada equipo en su planta",
     async (other) => {
       const current = await openDay(other, storage);
-      assert.equal(current.staff[8].team, "Web");
+      assert.match(current.detail(8), /Web/);
       assert.match(current.panel().count.textContent, /9 de 14/);
       current.get("floors").children[1].onclick();
-      assert.equal(current.staff[8].team, "Datos");
+      assert.match(current.detail(8), /Datos/);
       assert.match(current.panel().count.textContent, /10 de 12/);
     },
   );
@@ -1293,7 +1299,7 @@ test("dos altas simultáneas comparan y guardan dentro del bloqueo de su planta"
         ["read", key, key],
         ["write", key, key],
       ]);
-      assert.equal(a.staff[8].team, "Web");
+      assert.match(a.detail(8), /Web/);
     },
   );
   const persisted = values.get(key);
@@ -1307,7 +1313,7 @@ test("dos altas simultáneas comparan y guardan dentro del bloqueo de su planta"
       .slice(2)
       .every(([op, k, held]) => op === "read" && k === key && held === key),
   );
-  assert.equal(b.staff[8].team, "Web");
+  assert.match(b.detail(8), /Web/);
   assert.match(b.get("floor-team-status").textContent, /otra pestaña/);
   assert.equal(b.panel().team.value, "Datos");
   assert.equal(b.panel().size.value, "2");
@@ -1422,7 +1428,7 @@ test("el editor usa la semilla del plano y conserva la selección al ampliar y p
   get("agent-name").oninput();
   get("preview-edit").onclick();
   assert.equal(scene.selected.desk, 7);
-  assert.equal(scene.selected.name, "Luz");
+  assert.match(scene.get("who").textContent, /^Luz ·/);
   checkStudio(scene, site, 7);
   assert.equal(scene.pose(scene.selected).x, site.seats[6].x);
   get("switch-project").onclick();
@@ -1511,7 +1517,7 @@ test("los eventos dispersos se sientan sin cambiar sus ids ni heredar el aforo d
     scene.staff.map((a) => a.id),
     cast(rows).map((a) => a.id),
   );
-  assert.equal(scene.staff[0].name, "Vera");
+  assert.equal(scene.label(0), "Vera");
   assert.equal(new Set(scene.staff.map((p) => p.desk)).size, 3);
   assert.equal(scene.staff[0].desk, 1);
   assert.deepEqual(
@@ -1603,7 +1609,7 @@ test("una sesión de eventos actualiza el puesto publicado aunque se represente 
   const second = { desk: 99, role: "specialist", state: "running", version: 1 };
   scene.emit([first, second]);
   checkStudio(scene, officeLayout("web"), 2);
-  assert.equal(scene.staff[0].name, "Puesto 90");
+  assert.equal(scene.label(0), "Puesto 90");
   scene.get("members").children[0].onclick();
   const id = scene.selected.id;
   scene.emit([{ ...first, version: 2, state: "review" }, second]);
@@ -1615,7 +1621,7 @@ test("una sesión de eventos actualiza el puesto publicado aunque se represente 
     second,
   ]);
   assert.equal(scene.selected.id, id);
-  assert.equal(scene.selected.name, "Puesto 90");
+  assert.match(scene.get("who").textContent, /^Puesto 90 ·/);
   assert.equal(scene.get("task").textContent, "En revisión");
   checkStudio(scene, officeLayout("web"), 3);
 });
@@ -1714,4 +1720,145 @@ test("dos salas de la misma banda se conectan directamente por su pasillo", asyn
   }
   assert.equal(scene.pose(1).place, "sun");
   assert.ok(maxX < site.lane - 0.5);
+});
+
+function visualOnly(avatar) {
+  const visual = ["id", "desk", "look", "color", "group", "role"];
+  assert.ok(Number.isInteger(avatar.id));
+  assert.deepEqual(
+    Object.keys(avatar).filter((key) => !visual.includes(key)),
+    [],
+  );
+}
+
+test("el motor recibe avatares visuales y la interfaz resuelve al equipo local por id", async (t) => {
+  const scene = await openDay(t);
+  scene.panel().team.value = "Soporte";
+  scene.panel().size.value = "1";
+  await scene.panel().add.onclick();
+  scene.staff.forEach(visualOnly);
+  const old = scene.view;
+  const person = scene.staff[8];
+  scene.pick(person.id);
+  assert.equal(scene.selected, person);
+  visualOnly(scene.selected);
+  assert.match(scene.get("who").textContent, /Agente 9 · Líder · Soporte/);
+  assert.equal(scene.pose(person).x, seatFor(scene.view.site, person).x);
+  scene.get("add-floor").onclick();
+  assert.equal(old.sample(person, 0), null);
+  assert.deepEqual(old.cards(), []);
+  scene.get("floors").children[0].onclick();
+  scene.switchTasks([{ desk: 95, role: "hr", state: "running", version: 1 }]);
+  scene.staff.forEach(visualOnly);
+  scene.pick(scene.staff[0].id);
+  visualOnly(scene.selected);
+  assert.match(scene.get("who").textContent, /Puesto 95 · RRHH/);
+  assert.equal(scene.get("task").textContent, "En curso");
+});
+
+test("seleccionar el avatar de un proyecto conserva nombre, edición y aspecto dentro de Studio", async (t) => {
+  const scene = await openDay(t, undefined, {
+    protocol: "https:",
+    pathname: "/studio",
+    hash: "#project=web",
+  });
+  await flush();
+  const { get } = scene;
+  const f = controls(get("project-staffing"));
+  f.team.value = "Datos";
+  f.size.value = "1";
+  await f.add.onclick();
+  scene.staff.forEach(visualOnly);
+  scene.pick(scene.staff[5].id);
+  get("edit-desk").onclick();
+  assert.equal(get("pick-desk").value, "6");
+  get("agent-name").value = "Luz";
+  get("agent-look").value = "6";
+  get("agent-name").oninput();
+  get("preview-edit").onclick();
+  scene.staff.forEach(visualOnly);
+  visualOnly(scene.selected);
+  assert.equal(scene.selected.look, 7);
+  assert.equal(scene.selected, scene.staff[5]);
+  assert.match(get("who").textContent, /Luz · Líder · Datos/);
+  get("members").children[0].onclick();
+  visualOnly(scene.selected);
+  assert.equal(scene.selected, scene.staff[0]);
+});
+
+test("la jornada sin WebGL mantiene la plantilla, el acceso a Portal y el audio inactivo", async (t) => {
+  const { studio } = await import("../src/view/studio.mjs");
+  for (const failure of ["context", "configure", "draw", "lost"])
+    await t.test(failure, async (t) => {
+      const { get, frame } = mockPage(
+        t,
+        { protocol: "http:", hostname: "127.0.0.1" },
+        false,
+      );
+      let lost;
+      const audio = [];
+      const canvas = get("view");
+      canvas.addEventListener = (type, fn) => {
+        if (type === "webglcontextlost") lost = fn;
+      };
+      if (failure === "context") canvas.getContext = () => null;
+      get("sound-toggle").hidden = false;
+      const project = { online: () => true, snapshot: () => [] };
+      await studio(
+        project,
+        {},
+        {
+          mountAudio: () => ({
+            update: (state) => audio.push(state),
+            dispose() {},
+          }),
+          stage: () => ({
+            configure() {
+              if (failure === "configure") throw Error("webgl");
+            },
+            draw() {
+              if (failure === "draw") throw Error("webgl");
+              return [];
+            },
+            location() {},
+            invalidate() {},
+          }),
+        },
+      );
+      if (failure === "lost") {
+        assert.ok(audio.some((s) => s.active));
+        audio.length = 0;
+        lost();
+      }
+      assert.equal(get("studio").hidden, false);
+      assert.equal(get("team-menu").hidden, false);
+      assert.equal(get("members").children.length, 8);
+      assert.equal(get("sound-toggle").hidden, true);
+      assert.equal(get("to-project").hidden, false);
+      const f = controls(get("floor-staffing"));
+      f.limit.value = "14";
+      await f.save.onclick();
+      assert.match(f.count.textContent, /8 de 14/);
+      f.team.value = "Web";
+      f.size.value = "2";
+      await f.add.onclick();
+      assert.equal(get("members").children.length, 10);
+      get("members").children[8].onclick();
+      assert.match(get("who").textContent, /Web/);
+      get("to-project").onclick();
+      assert.equal(get("studio").hidden, true);
+      assert.equal(get("project").hidden, false);
+      assert.equal(get("back").hidden, false);
+      get("back").onclick();
+      frame(300);
+      assert.equal(get("studio").hidden, false);
+      assert.equal(get("project").hidden, true);
+      assert.equal(get("members").children.length, 10);
+      assert.match(
+        controls(get("floor-staffing")).count.textContent,
+        /10 de 14/,
+      );
+      assert.ok(audio.length > 0);
+      assert.ok(audio.every((s) => !s.active));
+    });
 });
