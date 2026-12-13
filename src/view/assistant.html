@@ -114,6 +114,7 @@
                   ><small id="count">0 / 2000</small>
                 </div>
               </div>
+              <p role="status" id="draft-status"></p>
               <p role="status" id="notice"></p>
               <div class="row actions">
                 <small id="policy"
@@ -129,6 +130,27 @@
                 </button>
               </div>
             </form>
+            <div class="row draft-actions">
+              <button
+                id="to-office"
+                type="button"
+                aria-describedby="draft-help"
+                disabled
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M10 5H4v15h15v-6M14 4h6v6M20 4l-10 10" />
+                </svg>
+                Probar en la oficina
+              </button>
+              <button id="save-prompt" type="button" hidden>
+                Guardar encargo
+              </button>
+              <small id="draft-help"
+                >La oficina abre otra pestaña con el caso y el texto del
+                encargo. Las notas adjuntas, la respuesta y el acceso privado se
+                quedan aquí.</small
+              >
+            </div>
           </section>
           <section
             class="panel"
@@ -383,6 +405,13 @@
         La guía es una simulación. El asistente usa un planificador de reglas en
         este equipo o una conexión que actives desde la terminal. Solo se admite
         una por proceso.
+      </p>
+      <p>
+        Los borradores de la oficina se abren sin credenciales. Para probar un
+        proveedor autorizado, vuelve a la pestaña privada del asistente, elige
+        el mismo caso y recupera el texto del cuaderno con «Usar como encargo».
+        Selecciona el proveedor en Destino y revisa el envío antes de
+        confirmarlo.
       </p>
       <p>
         Desde la carpeta del proyecto, detén la guía con Ctrl+C y elige una

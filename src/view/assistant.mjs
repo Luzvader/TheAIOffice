@@ -1,3 +1,6 @@
+// A missing optional asset must not block the planner or notebook.
+const handoff = await import("./poc-handoff.mjs").catch(() => null);
+
 const cases = new Map([
   [
     "dev",
@@ -101,11 +104,16 @@ export async function mountAssistant({
   root = document,
   page = window,
   request = fetch,
+  transfer = handoff,
   loadBrain = () => import("./brain.mjs"),
 } = {}) {
   const hash = page.location.hash.slice(1);
-  let access = sessionCode(hash);
-  if (!cases.has(hash) && hash)
+  const receiving = transfer
+    ? transfer.isDraftLink()
+    : hash.startsWith("draft=");
+  const incoming = receiving ? transfer?.receiveDraft("assistant") : null;
+  let access = receiving ? null : sessionCode(hash);
+  if (!incoming && !cases.has(hash) && hash)
     page.history.replaceState(null, "", page.location.pathname);
   const $ = (id) => root.getElementById(id);
   const text = (id, value) => {
@@ -132,7 +140,9 @@ export async function mountAssistant({
   let profile = null,
     active = null,
     approval = null,
-    disposed = false;
+    disposed = false,
+    transferring = false,
+    revision = 0;
   let book = null,
     name = "",
     generation = 0,
@@ -170,6 +180,10 @@ export async function mountAssistant({
     $("cancel").hidden = !active;
     $("request-form").setAttribute("aria-busy", String(!!active));
     text("action", local() ? "Generar plan" : "Revisar envío");
+    const valid = validPrompt();
+    $("to-office").disabled = !transfer || transferring || !valid;
+    $("save-prompt").hidden = !book;
+    $("save-prompt").disabled = !valid;
     $("save-answer").hidden = !book || $("result").hidden;
     text("count", [...$("prompt").value].length + " / 2000");
     const count = selected.size;
@@ -206,6 +220,9 @@ export async function mountAssistant({
     state();
   }
   function changed() {
+    revision++;
+    $("locked").inert = false;
+    text("draft-status", "");
     interrupt(
       active || approval
         ? "La solicitud anterior se canceló al modificar el encargo."
@@ -237,6 +254,36 @@ export async function mountAssistant({
     );
     changed();
   }
+  function validPrompt() {
+    const value = $("prompt").value;
+    return !!value.trim() && validText(value, 2000);
+  }
+  bind("to-office", async () => {
+    if (!transfer || disposed || transferring || !validPrompt()) return;
+    const stamp = revision;
+    transferring = true;
+    state();
+    text("draft-status", "Esperando a la oficina…");
+    let received = false;
+    try {
+      received = await transfer.sendDraft("office", {
+        caseId: current,
+        prompt: $("prompt").value,
+      });
+    } catch {
+      // Keep the text available for an explicit retry.
+    } finally {
+      transferring = false;
+      if (!disposed) state();
+    }
+    if (!disposed && revision === stamp)
+      text(
+        "draft-status",
+        received
+          ? "La oficina recibió el borrador en otra pestaña."
+          : "No se pudo confirmar la entrega. Comprueba si el navegador permite abrir pestañas y vuelve a intentarlo.",
+      );
+  });
   function draft() {
     return {
       caseId: current,
@@ -279,7 +326,7 @@ export async function mountAssistant({
   async function run(confirmed) {
     if (active || approval || disposed) return;
     const payload = confirmed?.payload ?? draft();
-    if (!payload.prompt || !validText($("prompt").value, 2000)) {
+    if (!validPrompt()) {
       text("notice", "Escribe un encargo de hasta 2000 caracteres.");
       $("prompt").focus();
       return;
@@ -506,6 +553,7 @@ export async function mountAssistant({
     ["restore", "Restaurar copia"],
   ]) {
     bind(operation === "unlock" ? "open-book" : operation + "-book", () => {
+      if ($("locked").inert) return;
       mode = operation;
       text("access-title", label);
       text("access-submit", label);
@@ -579,7 +627,52 @@ export async function mountAssistant({
     button.className = "subtle";
     return button;
   }
+  async function useNote(note, version) {
+    if (!book || version !== searchId) return;
+    const value = note.text;
+    if (!value.trim() || !validText(value, 2000)) {
+      text(
+        "memory-status",
+        "El encargo admite hasta 2000 caracteres. Revisa la nota antes de usarla.",
+      );
+      return;
+    }
+    const stamp = revision;
+    const previous = $("prompt").value;
+    const unchanged = () =>
+      version === searchId &&
+      stamp === revision &&
+      previous === $("prompt").value;
+    try {
+      const latest = await book.list(current);
+      if (!unchanged()) return;
+      if (!latest.some((item) => item.id === note.id && item.text === value))
+        throw new Error("CONFLICT");
+    } catch (error) {
+      if (unchanged()) memoryError(error);
+      return;
+    }
+    if (
+      previous &&
+      previous !== value &&
+      !page.confirm(
+        "¿Sustituir el borrador actual por esta nota? Se desmarcarán todas las notas adjuntas.",
+      )
+    )
+      return;
+    selected.clear();
+    $("prompt").value = value;
+    changed();
+    text("memory-status", "");
+    text(
+      "draft-status",
+      "Nota copiada al borrador. Puedes editarla antes de enviarla.",
+    );
+    $("prompt").focus();
+    return refresh();
+  }
   function noteRow(note) {
+    const version = searchId;
     const row = el("li", "");
     const label = el("label", "");
     const mark = el("input", "");
@@ -609,6 +702,7 @@ export async function mountAssistant({
         if (page.confirm("¿Borrar esta nota del cuaderno?"))
           return write((b) => b.remove(current, note.id), "Nota borrada.");
       }),
+      noteButton("Usar como encargo", () => useNote(note, version)),
     );
     row.append(label, tools);
     return row;
@@ -668,6 +762,9 @@ export async function mountAssistant({
     $("note").focus();
   }
   bind("new-note", () => edit());
+  bind("save-prompt", () => {
+    if (validPrompt()) edit($("prompt").value);
+  });
   bind("save-answer", () => edit($("answer").textContent));
   bind("close-edit", clearEditor);
   $("edit").oncancel = clearEditor;
@@ -796,7 +893,35 @@ export async function mountAssistant({
   });
   chooseCase(current);
   destination();
-  return connect();
+  if (!transfer)
+    text(
+      "draft-help",
+      "La transferencia entre pestañas no está disponible. Puedes seguir usando el asistente y tu cuaderno.",
+    );
+  if (!receiving) return connect();
+
+  const stamp = revision;
+  // Wait for the case before opening a notebook dialog that a case change would clear.
+  $("locked").inert = true;
+  text("draft-status", "Recibiendo el borrador de la oficina…");
+  const received = await incoming?.catch(() => null);
+  $("locked").inert = false;
+  if (disposed || stamp !== revision) return;
+  if (!received) {
+    text(
+      "draft-status",
+      "No se pudo recibir el borrador. Vuelve a intentarlo desde la oficina.",
+    );
+    return;
+  }
+  chooseCase(received.caseId);
+  $("prompt").value = received.prompt;
+  changed();
+  text(
+    "draft-status",
+    "Borrador recibido. Puedes editarlo sin enviarlo a un modelo. Para guardarlo, abre o crea un cuaderno y pulsa «Guardar encargo».",
+  );
+  $("prompt").focus();
 }
 
 if (typeof document !== "undefined") void mountAssistant();

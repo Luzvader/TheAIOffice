@@ -326,6 +326,24 @@ label + small {
 #included {
   padding-inline: 6px;
 }
+.draft-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  border-top: 1px solid var(--rule);
+  padding-top: 16px;
+  margin-top: 18px;
+}
+#draft-help {
+  font-size: 13px;
+  flex: 1 1 26ch;
+}
+#draft-status:not(:empty) {
+  color: var(--green);
+  background: var(--mint);
+  border-radius: 9px;
+  padding: 10px 13px;
+  margin-top: 12px;
+}
 .actions {
   margin-top: 20px;
 }
@@ -566,11 +584,15 @@ dd {
     padding: 18px;
     border-radius: 17px;
   }
+  .draft-actions,
   .actions {
     align-items: stretch;
     flex-direction: column;
     gap: 12px;
     margin-top: 14px;
+  }
+  #draft-help {
+    flex: none;
   }
   .actions small {
     max-width: none;
