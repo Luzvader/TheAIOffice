@@ -273,3 +273,62 @@ test("cancelar desde borrador cierra todos los puestos de inmediato", () => {
   assert.ok(run.scene("leo").every((item) => item.state === "cancelled"));
   assert.throws(() => send("ux", "plan"), /TRANSITION/);
 });
+
+test("validar el plan exige un límite válido, al creador y a su superior ya planificado", () => {
+  for (const maxAttempts of [0, -1, 1.5, "2"]) {
+    assert.throws(() => setup({ maxAttempts }), /INVALID_POLICY/);
+  }
+  assert.throws(() => setup({ policy: null }), /INVALID_POLICY/);
+  const { send, run } = setup();
+  assert.throws(() => send("plan", "plan", {}, "leo"), /FORBIDDEN/);
+  assert.throws(() => send("ux", "plan"), /PARENT/);
+  assert.equal(run.changes("leo").length, 5);
+});
+
+test("cancelar un superior que ya confirmó espera a su último hijo y conserva los cierres previos", () => {
+  const { send, last, start, run } = setup();
+  const ceo = start("plan");
+  const lead = start("ux");
+  const audit = start("audit");
+  send("audit", "submit", { ...audit, evidenceId: "report" });
+  send("audit", "accept", {}, "leo");
+  send("ux", "cancel");
+  send("plan", "cancel");
+  assert.throws(() => send("plan", "cancel"), /TRANSITION/);
+  send("plan", "confirm-cancel", ceo);
+  assert.equal(last("plan").state, "cancelling");
+  assert.throws(() => send("plan", "confirm-cancel", ceo), /TRANSITION/);
+  send("ux", "confirm-cancel", lead);
+  assert.equal(last("plan").state, "cancelled");
+  assert.equal(last("audit").state, "accepted");
+  const versions = new Map();
+  for (const item of run.changes("leo")) {
+    assert.equal(item.version, (versions.get(item.desk) ?? 0) + 1);
+    versions.set(item.desk, item.version);
+  }
+});
+
+test("un fallo definitivo del superior espera a que se resuelvan sus hijos", () => {
+  const { send, last, start } = setup({ maxAttempts: 1 });
+  const ceo = start("plan");
+  assert.throws(() => send("plan", "fail", ceo), /CHILDREN/);
+  assert.equal(last("plan").state, "running");
+  send("ux", "cancel");
+  send("audit", "cancel");
+  send("plan", "fail", ceo);
+  assert.equal(last("plan").state, "failed");
+});
+
+test("una sesión distinta de la misma persona tampoco permite certificar el trabajo propio", () => {
+  const { send, start, members, run } = setup();
+  members.set("alias", { ...members.get("ines") });
+  const first = start("plan");
+  send("plan", "submit", { ...first, evidenceId: "output" });
+  assert.throws(() => send("plan", "accept", {}, "alias"), /SELF_REVIEW/);
+  const history = run.history("leo");
+  assert.throws(() => {
+    history[0].state = "accepted";
+  }, TypeError);
+  history.length = 0;
+  assert.equal(run.history("ines").length, 9);
+});
