@@ -153,6 +153,110 @@ test("un proyecto nuevo hereda agente, skill y plugin después de restaurar, sin
   assert.deepEqual(options.policy.staffing, { tokensPerHire: 150 });
 });
 
+test("sin configurar RRHH el proyecto nuevo puede usar lo ya aprobado y no contratar", async (t) => {
+  const { repo } = await setup(t);
+  await hire(repo);
+  await repo.createProject("eli", "two");
+  const options = job("two");
+  delete options.policy.staffing;
+  const run = await repo.startRun("eli", "two", options);
+  assert.deepEqual((await run.staffing("eli")).hires, []);
+  assert.deepEqual((await run.inventory("eli")).installed, [
+    "contrast",
+    "designer",
+    "reader",
+  ]);
+  const send = commands(run);
+  await send("plan", "plan", {}, "eli");
+  await send("plan", "queue", {}, "eli");
+  await send("plan", "start", { attemptId: "active" }, "eli");
+  await send(
+    "plan",
+    "request-hire",
+    { attemptId: "active", requires: [needs[1]] },
+    "eli",
+  );
+  await assert.rejects(
+    send(
+      "plan",
+      "request-hire",
+      { attemptId: "active", requires: [{ capability: "new" }] },
+      "eli",
+    ),
+    /NO_CAPABILITY/,
+  );
+  const staffing = await run.staffing("eli");
+  assert.deepEqual(staffing.assignments[0].resources, ["contrast"]);
+  assert.equal(staffing.reservedTokens, 8500);
+  assert.equal(options.policy.staffing, undefined);
+});
+
+test("sin tarifa un catálogo explícito acota la reutilización sin autorizar nuevas altas", async (t) => {
+  const { repo } = await setup(t);
+  await hire(repo);
+  await repo.createProject("eli", "two");
+  const options = job("two");
+  const settings = options.policy.staffing;
+  delete settings.tokensPerHire;
+  const run = await repo.startRun("eli", "two", options);
+  assert.deepEqual((await run.staffing("eli")).hires, []);
+  settings.catalog[0].revision = "v2";
+  await assert.rejects(repo.startRun("eli", "two", options), /BUDGET/);
+  settings.catalog = [];
+  await assert.rejects(repo.startRun("eli", "two", options), /NO_CAPABILITY/);
+});
+
+test("un inventario reenviado no valida una revisión nueva del mismo recurso", async (t) => {
+  const { repo } = await setup(t);
+  const original = await hire(repo);
+  const options = job("one");
+  const settings = options.policy.staffing;
+  settings.inventory = await original.inventory("ines");
+  settings.catalog[0].revision = "v2";
+  const updated = await repo.startRun("ines", "one", options);
+  assert.deepEqual(
+    (await updated.staffing("ines")).hires.map((h) => h.resourceId),
+    ["designer"],
+  );
+  assert.deepEqual((await updated.inventory("ines")).installed, [
+    "contrast",
+    "reader",
+  ]);
+});
+
+test("los perfiles de nube no agotan el catálogo de un proyecto exclusivamente local", async (t) => {
+  const { repo } = await setup(t);
+  await hire(repo);
+  for (let batch = 0; batch < 25; batch++) {
+    const options = job("one");
+    const profiles = Array.from({ length: 20 }, (_, i) => {
+      const id = "cloud-" + (batch * 20 + i);
+      return { ...profile(id, "plugin", id), location: "cloud" };
+    });
+    options.policy.staffing = { tokensPerHire: 1, catalog: profiles };
+    const leader = options.proposal.tasks[1];
+    leader.localOnly = false;
+    leader.requires = profiles.map(({ id }) => ({ capability: id }));
+    const run = await repo.startRun("ines", "one", options);
+    const send = commands(run);
+    await send("plan", "plan");
+    await review(send);
+    await send("hr", "accept", {}, "leo");
+  }
+  await repo.createProject("eli", "two");
+  const next = job("two");
+  next.policy.localOnly = true;
+  next.proposal.tasks[0].localOnly = true;
+  next.policy.staffing = { tokensPerHire: 1 };
+  const run = await repo.startRun("eli", "two", next);
+  assert.deepEqual((await run.inventory("eli")).installed, [
+    "contrast",
+    "designer",
+    "reader",
+  ]);
+  assert.deepEqual((await run.staffing("eli")).hires, []);
+});
+
 test("se aplica la política del destino y la misma referencia con una revisión distinta requiere validación", async (t) => {
   const { repo } = await setup(t);
   await hire(repo);
