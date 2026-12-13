@@ -27,13 +27,12 @@ export function story() {
     cycle.advance("finish");
     return { decision, working, review, accepted: cycle.snapshot() };
   }
-  const correction = repeat("design", "correct");
   return {
     frames,
     revisions: {
-      dev: correction,
-      finance: correction,
-      sysadmin: repeat("qa", "fail"),
+      dev: repeat("design", "correct"),
+      finance: repeat("ux", "correct"),
+      sysadmin: repeat("design", "fail"),
     },
     budget: { reserved: reservedTokens, limit: policy.tokenLimit },
   };
@@ -45,6 +44,22 @@ const files = new Map([
   ["/assistant.css", new URL("../src/view/assistant.css", import.meta.url)],
   ["/assistant.mjs", new URL("../src/view/assistant.mjs", import.meta.url)],
   ["/brain.mjs", new URL("../src/view/brain.mjs", import.meta.url)],
+  ["/poc-briefs.mjs", new URL("../src/view/poc-briefs.mjs", import.meta.url)],
+  ["/poc-handoff.mjs", new URL("../src/view/poc-handoff.mjs", import.meta.url)],
+  [
+    "/poc-deliveries.mjs",
+    new URL("../src/view/poc-deliveries.mjs", import.meta.url),
+  ],
+  [
+    "/poc-deliveries.css",
+    new URL("../src/view/poc-deliveries.css", import.meta.url),
+  ],
+  [
+    "/poc-timeline.mjs",
+    new URL("../src/view/poc-timeline.mjs", import.meta.url),
+  ],
+  ["/poc-run.mjs", new URL("../src/view/poc-run.mjs", import.meta.url)],
+  ["/poc-run.css", new URL("../src/view/poc-run.css", import.meta.url)],
   ["/poc.css", new URL("../src/view/poc.css", import.meta.url)],
   ["/poc.mjs", new URL("../src/view/poc.mjs", import.meta.url)],
   ["/tour.mjs", new URL("../src/view/tour.mjs", import.meta.url)],

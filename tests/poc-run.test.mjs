@@ -39,8 +39,8 @@ test("el ensayo de corrección y reintento solo modifica la tarea afectada y no 
   ]);
   for (const [id, index] of [
     ["dev", 2],
-    ["finance", 2],
-    ["sysadmin", 3],
+    ["finance", 1],
+    ["sysadmin", 2],
   ]) {
     const r = revisions[id];
     assert.deepEqual(Object.keys(r).sort(), [

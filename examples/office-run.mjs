@@ -44,7 +44,7 @@ export function officeRun() {
     if (
       step !== 3 ||
       repeated ||
-      !["design", "qa"].includes(id) ||
+      !["design", "ux"].includes(id) ||
       !["correct", "fail"].includes(action)
     )
       throw new Error("INVALID_STEP");
