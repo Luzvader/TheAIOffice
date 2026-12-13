@@ -237,7 +237,8 @@ function geometry(svg, kind) {
 
 test("el SVG comparte todas las salas, pasillos y puestos de la planta 3D con cualquier aforo", () => {
   const seed = randomUUID();
-  const px = (value) => Number((64 * value).toFixed(3));
+  // Al escribir las coordenadas el SVG representa -0 y 0 de forma idéntica.
+  const px = (value) => Number((64 * value).toFixed(3)) || 0;
   let lastWidth = 0,
     lastHeight = 0;
   for (let limit = 5; limit <= 100; limit++) {
@@ -461,4 +462,13 @@ test("los nombres de reserva respetan las equivalencias del editor y las persona
     assert.equal(plan.agents[desk - 1].name, name);
   const draft = { ...plan, theme: plan.theme === "sea" ? "iris" : "sea" };
   assert.equal(changeSet(plan, draft).theme, draft.theme);
+});
+
+test("el SVG rechaza números de puesto ambiguos, repetidos o fuera de aforo", () => {
+  const plan = createOfficePlan("norte", "portal", randomUUID());
+  for (const desk of ["1", 1.5, 2, 0, 13]) {
+    const invalid = structuredClone(plan);
+    invalid.agents[0].desk = desk;
+    assert.throws(() => renderOfficePlan(invalid), /INVALID_DESK/);
+  }
 });

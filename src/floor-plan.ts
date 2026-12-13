@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { accessId } from "./access.ts";
+// El generador se distribuye con las vistas y tsc no lo copia a dist.
+import {
+  officeLayout,
+  type Room as SiteRoom,
+  type Seat,
+  type Site,
+} from "../src/view/site.mjs";
 import {
   agentLimit,
   agentTeams,
@@ -272,6 +279,9 @@ export function createOfficePlan(
 }
 
 type Plan = ReturnType<typeof createOfficePlan>;
+type PrintablePlan = Omit<Plan, "agentTeams" | "agentLimit"> &
+  Partial<Pick<Plan, "agentTeams" | "agentLimit">>;
+type Person = Plan["agents"][number];
 function escapeText(value: string) {
   return value
     .replaceAll("&", "&amp;")
@@ -279,7 +289,12 @@ function escapeText(value: string) {
     .replaceAll(">", "&gt;");
 }
 
-function avatar(person: Plan["agents"][number], ink: string, accent: string) {
+// Misma escala en los dos ejes. Redondear solo al escribir las coordenadas del SVG.
+function px(units: number) {
+  return Number((units * 64).toFixed(3));
+}
+
+function avatar(person: Person, ink: string, accent: string) {
   const hair = ["#302836", "#774831", "#301f22", "#d17d38"][person.look % 4];
   const complexion = [
     "#ffcb9c",
@@ -293,16 +308,16 @@ function avatar(person: Plan["agents"][number], ink: string, accent: string) {
   ][person.look];
   const name = escapeText(person.name);
   const title = escapeText(person.title);
+  // En una fila hay 2,12 unidades (135,68 px) entre centros de puesto.
   const fitTitle =
-    person.title.length > 15
-      ? ` textLength="${Math.min(212, person.title.length * 8)}" lengthAdjust="spacingAndGlyphs"`
+    person.title.length > 7
+      ? ` textLength="${Math.min(126, person.title.length * 9.5)}" lengthAdjust="spacingAndGlyphs"`
       : "";
   const fit =
-    person.name.length > 7
-      ? ` textLength="${Math.min(103, person.name.length * 10)}" lengthAdjust="spacingAndGlyphs"`
+    person.name.length > 5
+      ? ` textLength="${Math.min(113, person.name.length * 11)}" lengthAdjust="spacingAndGlyphs"`
       : "";
-  return `<g transform="translate(${person.x * 32} ${person.y * 32})">
-  <title>${title} · ${name}</title>
+  return `<title>Puesto ${person.desk} · ${title} · ${name}</title>
   <rect x="-46" y="-25" width="92" height="48" rx="8" fill="#302d2b" opacity=".16"/>
   <rect x="-46" y="-30" width="92" height="48" rx="7" fill="#efb875" stroke="#996234" stroke-width="2"/>
   <path d="M-23 -22h46v16h-46z" fill="#344255"/><path d="M-19 -19h30m-30 6h16" stroke="#bce2cc" stroke-width="2"/>
@@ -313,10 +328,30 @@ function avatar(person: Plan["agents"][number], ink: string, accent: string) {
   <circle r="19" fill="${hair}"/><circle cy="3" r="15" fill="${complexion}"/>
   <path d="${person.look < 4 ? "M-16 0q1-24 24-14L17 0Q7 0 2-8Q-4 0-16 0" : "M-16 -1Q-20-19-4-18Q16-22 16 0Q2-9-16-1"}" fill="${hair}"/>
   <path d="M-6 2v2m12-2v2M-4 10q4 3 8 0" fill="none" stroke="#382832" stroke-width="2.5" stroke-linecap="round"/>
-  <rect x="-57" y="36" width="114" height="29" rx="14" fill="${ink}"/>
-  <text y="56" fill="white" font-size="16" font-weight="700" text-anchor="middle"${fit}>${name}</text>
-  <text y="83" font-size="15" text-anchor="middle"${fitTitle}>${title}</text>
- </g>`;
+  <rect x="-61" y="15" width="122" height="28" rx="13" fill="${ink}"/>
+  <text y="35" fill="white" font-size="18" font-weight="700" text-anchor="middle"${fit}>${name}</text>
+  <text y="60" font-size="17" font-weight="600" text-anchor="middle"${fitTitle}>${title}</text>`;
+}
+
+function renderSeat(
+  site: Site,
+  seat: Seat,
+  person: Person | undefined,
+  ink: string,
+  accent: string,
+) {
+  const x = px(seat.x - site.left),
+    y = px(seat.z - site.back);
+  const empty = `<title>Puesto ${seat.desk} libre</title>
+    <rect x="-46" y="-30" width="92" height="48" rx="7" stroke="${ink}" stroke-width="2.5" stroke-dasharray="6 4" fill="#fffdf5"/>
+    <rect x="-18" y="-21" width="36" height="14" rx="3" fill="#dadfd6"/>
+    <rect x="-16" y="5" width="32" height="20" rx="8" fill="#fffdf5" stroke="${ink}" stroke-width="2"/>
+    <text y="51" font-size="20" font-weight="700" text-anchor="middle" fill="${ink}">Libre</text>`;
+  return `<g data-desk="${seat.desk}" transform="translate(${x} ${y})">
+    ${person ? avatar(person, ink, accent) : empty}
+    <circle cx="-44" cy="-27" r="17" fill="${person ? ink : "#fffdf5"}" stroke="${ink}" stroke-width="2"/>
+    <text x="-44" y="-21" text-anchor="middle" fill="${person ? "white" : ink}" font-size="${seat.desk === 100 ? 15 : 18}" font-weight="700">${seat.desk}</text>
+  </g>`;
 }
 
 function furniture(meeting: boolean, color: string) {
@@ -333,68 +368,127 @@ function furniture(meeting: boolean, color: string) {
  <path d="M-43-10h16m-16 6h10m54 2h14" stroke="${color}" stroke-width="3"/>`;
 }
 
-// SVG autónomo. Los nombres solo se insertan como texto escapado.
-export function renderOfficePlan(plan: Plan) {
+const plant =
+  '<circle r="15" fill="#be7850"/><ellipse rx="23" ry="9" transform="rotate(35)" fill="#508457"/><ellipse rx="9" ry="22" transform="rotate(35)" fill="#75a45b"/><circle r="7" fill="#abd078"/>';
+
+function renderRoom(
+  site: Site,
+  r: SiteRoom,
+  i: number,
+  ink: string,
+  tint: string,
+) {
+  const x = px(r.x - r.w / 2 - site.left),
+    y = px(r.z - r.d / 2 - site.back);
+  const w = px(r.w),
+    h = px(r.d);
+  const doorY = px(r.door - r.z + r.d / 2);
+  const desks = r.kind === "desks";
+  const furnished = r.kind === "meeting" || r.kind === "break";
+  // El espacio central entre ambas filas de puestos queda libre para el rótulo.
+  const labelX = desks ? w / 2 - 100 : 22,
+    labelY = desks ? h / 2 : 37;
+  return `<g data-room="${r.id}" transform="translate(${x} ${y})">
+    <rect width="${w}" height="${h}" fill="${i % 2 ? "#fff9e9" : "#f5efdd"}" stroke="#293435" stroke-width="6"/>
+    <rect width="${w}" height="${h}" fill="url(#boards)"/>
+    <g transform="translate(${w / 2} ${doorY})">
+      <path d="M-39 0h78" stroke="${tint}" stroke-width="8"/>
+      <path d="M-39 0v-32" stroke="${ink}" stroke-width="5"/>
+      <path d="M-39 -32q39 0 39 32" stroke="${ink}" stroke-dasharray="4 4" stroke-width="2" fill="none"/>
+    </g>
+    <path d="M${w / 2 - 64} ${doorY ? 0 : h}h128" stroke="#67a6bc" stroke-width="7"/>
+    <g transform="translate(${labelX} ${labelY})">
+      <circle cx="18" r="18" fill="${ink}"/>
+      <text x="18" y="6" text-anchor="middle" fill="white" font-size="18" font-weight="700">${i + 1}</text>
+      <text x="48" y="9" font-size="27" font-weight="700">${r.label}</text>
+    </g>
+    ${desks ? "" : `<g transform="translate(${w - 40} 40)">${plant}</g>`}
+    ${furnished ? `<g transform="translate(${w / 2} ${h / 2 + 6}) scale(1.45)">${furniture(r.kind === "meeting", ink)}</g>` : ""}
+  </g>`;
+}
+
+function renderAisles(site: Site, ink: string, tint: string) {
+  const lane = px(site.lane - site.left);
+  const start = px(site.aisles[0]! - site.back),
+    end = px(site.aisles.at(-1)! - site.back);
+  return `<path d="M${lane} ${start}V${end}" stroke="${ink}" stroke-width="3" stroke-dasharray="8 10" opacity=".42"/>
+    ${site.aisles
+      .map(
+        (
+          z,
+          i,
+        ) => `<g data-aisle="${i + 1}" transform="translate(0 ${px(z - site.back)})">
+      <path d="M175 0H${lane}" stroke="${ink}" stroke-width="3" stroke-dasharray="8 10" opacity=".42"/>
+      <circle cx="${lane}" r="7" fill="${ink}"/>
+      ${
+        i === 0
+          ? `<path d="M0 -34v68" stroke="${tint}" stroke-width="8"/>
+      <path d="M-28 0H22M8-14L23 0 8 14" stroke="${ink}" stroke-width="6" fill="none"/>`
+          : ""
+      }
+      <text x="42" y="7" font-size="22" font-weight="700" fill="${ink}">${i === 0 ? "Entrada" : "Pasillo " + (i + 1)}</text>
+    </g>`,
+      )
+      .join("")}`;
+}
+
+// Los datos históricos del plano v1 se conservan en la API. Para dibujar,
+// tanto la planta como los puestos proceden de la misma geometría que en 3D.
+export function renderOfficePlan(plan: PrintablePlan) {
+  const site = officeLayout(plan.id, plan.agentLimit);
+  const staff = new Map(plan.agents.map((person) => [person.desk, person]));
+  if (
+    staff.size !== plan.agents.length ||
+    plan.agents.some(
+      (a) => !Number.isInteger(a.desk) || !site.seats[a.desk - 1],
+    )
+  )
+    throw new RangeError("INVALID_DESK");
   const [ink, tint, accent] = palettes[plan.theme];
-  const width = plan.width * 32,
-    baseHeight = plan.height * 32;
-  const additional = plan.agents.length - positions.length;
-  const annexHeight = Math.ceil(additional / 4) * 8 * 32;
-  const height = baseHeight + annexHeight;
-  const entryLeft = plan.entrance.x === 0;
-  const plant =
-    '<circle r="15" fill="#be7850"/><ellipse rx="23" ry="9" transform="rotate(35)" fill="#508457"/><ellipse rx="9" ry="22" transform="rotate(35)" fill="#75a45b"/><circle r="7" fill="#abd078"/>';
-  const rooms = plan.rooms
-    .map((r, i) => {
-      const w = r.width * 32,
-        h = r.height * 32;
-      const doorY = r.y === 0 ? h : 0;
-      const staff = plan.agents.filter((a) => a.roomId === r.id);
-      return `<g transform="translate(${r.x * 32} ${r.y * 32})">
-     <rect width="${w}" height="${h}" fill="${i % 2 ? "#fff9e9" : "#f5efdd"}" stroke="#293435" stroke-width="6"/>
-     <rect width="${w}" height="${h}" fill="url(#boards)"/>
-     <path d="M${w / 2 - 36} ${doorY}h72" stroke="${tint}" stroke-width="8"/>
-     <path d="M${w / 2 - 36} ${doorY}v${doorY ? -36 : 36}" stroke="${ink}" stroke-width="5"/>
-     <path d="M${w / 2 - 36} ${doorY + (doorY ? -36 : 36)}q36 0 36 ${doorY ? 36 : -36}" stroke="${ink}" stroke-dasharray="3 4" fill="none"/>
-     <path d="M${w / 2 - 57} ${doorY ? 0 : h}h114" stroke="#67a6bc" stroke-width="7"/>
-     <g transform="translate(0 ${doorY ? 0 : 26})"><circle cx="28" cy="30" r="14" fill="${ink}"/><text x="28" y="35" text-anchor="middle" fill="#fff" font-size="14">${i + 1}</text>
-     <text x="50" y="36" font-size="19" font-weight="700">${r.label}</text></g>
-     <g transform="translate(${w - 35} 38)">${plant}</g>
-     ${!staff.length ? `<g transform="translate(${w / 2} ${h / 2 + 12})">${furniture(r.id === "meet", ink)}</g>` : ""}
-    </g>`;
+  const width = px(site.width),
+    height = px(site.depth);
+  const scale = width / 1152;
+  const outerWidth = width + 88 * scale,
+    outerHeight = height + 180 * scale;
+  const free = site.limit - staff.size;
+  const available = free === 1 ? "1 libre" : free + " libres";
+  const meetings =
+    site.meetings === 1
+      ? "1 sala de reuniones"
+      : site.meetings + " salas de reuniones";
+  const rooms = new Map(site.rooms.map((r) => [r.id, r.label]));
+  const summary = site.seats
+    .map(({ desk, roomId }) => {
+      const person = staff.get(desk);
+      const occupant = person
+        ? escapeText(person.name + " · " + person.title)
+        : "libre";
+      return desk + " · " + rooms.get(roomId) + " · " + occupant;
     })
-    .join("");
-  const annex = additional
-    ? `<g transform="translate(0 ${baseHeight})">
-      <rect width="${width}" height="${annexHeight}" fill="#f5efdd" stroke="#293435" stroke-width="6"/>
-      <rect width="${width}" height="${annexHeight}" fill="url(#boards)"/>
-      <text x="26" y="41" font-size="19" font-weight="700" fill="${ink}">Ampliación de equipos</text>
-      <path d="M${width / 2 - 36} 0h72" stroke="${tint}" stroke-width="8"/>
-      <path d="M${width / 2 - 36} 0v36" stroke="${ink}" stroke-width="5"/>
-      <g transform="translate(${width - 35} 38)">${plant}</g>
-    </g>`
-    : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width + 104} ${height + 196}" role="img" aria-labelledby="office summary" preserveAspectRatio="xMidYMin meet" font-family="system-ui,sans-serif" fill="#213334">
+    .join(", ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${outerWidth} ${outerHeight}" role="img" aria-labelledby="office" aria-describedby="summary" preserveAspectRatio="xMidYMin meet" font-family="system-ui,sans-serif" fill="#213334">
    <title id="office">${escapeText(plan.name)}</title>
-   <desc id="summary">Entrada a la ${entryLeft ? "izquierda" : "derecha"}. El pasillo une las seis salas. ${plan.agents.map((a) => escapeText(a.name + " · " + a.title)).join(", ")}.</desc>
+   <desc id="summary">Aforo de ${site.limit} puestos. ${staff.size} ocupados y ${available}. ${meetings}. Entrada a la izquierda. Puestos del plano por número. ${summary}.</desc>
    <defs>
-     <pattern id="boards" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 0H16" opacity=".08" stroke="#8a6135" stroke-width="2"/></pattern>
+     <pattern id="boards" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 0H20" opacity=".08" stroke="#8a6135" stroke-width="2"/></pattern>
    </defs>
-   <rect width="${width + 104}" height="${height + 196}" fill="#f6f3eb"/>
-   <text x="52" y="40" font-weight="700" font-size="15" letter-spacing="3" fill="${ink}">THE AI OFFICE</text>
-   <text x="50" y="87" font-weight="800" font-size="35" ${plan.name.length > 22 ? 'textLength="710" lengthAdjust="spacingAndGlyphs"' : ""}>${escapeText(plan.name)}</text>
-   <text x="${width + 52}" y="82" text-anchor="end" font-size="18" font-weight="600">6 salas · ${plan.agents.length} puestos</text>
-   <g transform="translate(52 120)">
+   <rect width="${outerWidth}" height="${outerHeight}" fill="#f6f3eb"/>
+   <g transform="scale(${scale})">
+     <text x="44" y="39" font-weight="700" font-size="15" letter-spacing="3" fill="${ink}">THE AI OFFICE</text>
+     <text x="42" y="84" font-weight="800" font-size="35" ${plan.name.length > 20 ? 'textLength="745" lengthAdjust="spacingAndGlyphs"' : ""}>${escapeText(plan.name)}</text>
+     <text x="1196" y="39" text-anchor="end" font-size="18" font-weight="600">${site.rooms.length} estancias · ${site.limit} puestos</text>
+     <text x="1196" y="83" text-anchor="end" font-size="24" font-weight="700" fill="${ink}">${staff.size} ocupados · ${available}</text>
+   </g>
+   <g transform="translate(${44 * scale} ${114 * scale})">
     <rect x="4" y="9" width="${width}" height="${height}" fill="#9e998c" opacity=".45"/>
     <rect width="${width}" height="${height}" fill="${tint}" stroke="#293435" stroke-width="7"/>
-    ${rooms}${annex}
-    <g transform="translate(${plan.entrance.x * 32} ${plan.entrance.y * 32})">
-      <path d="M0 -34v68" stroke="${tint}" stroke-width="8"/>
-      <path d="M-30 0H22M8-14L23 0 8 14" stroke="${ink}" stroke-width="6" fill="none" transform="scale(${entryLeft ? 1 : -1} 1)"/>
-      <text x="${entryLeft ? 42 : -42}" y="6" font-size="17" font-weight="800" text-anchor="${entryLeft ? "start" : "end"}">Entrada</text>
+    ${renderAisles(site, ink, tint)}
+    ${site.rooms.map((r, i) => renderRoom(site, r, i, ink, tint)).join("")}
+    ${site.seats.map((seat) => renderSeat(site, seat, staff.get(seat.desk), ink, accent)).join("")}
+    <g transform="translate(0 ${height}) scale(${scale})">
+      <text y="45" font-size="16" letter-spacing="1.6" font-weight="600" fill="${ink}">PLANO DE DISTRIBUCIÓN</text>
+      <text x="1152" y="45" font-size="17" font-weight="600" text-anchor="end">${meetings}</text>
     </g>
-    ${plan.agents.map((a) => avatar(a, ink, accent)).join("")}
-    <text x="0" y="${height + 51}" font-size="16" letter-spacing="1.6" font-weight="600" fill="${ink}">PLANO DE DISTRIBUCIÓN</text>
    </g>
  </svg>`;
 }
