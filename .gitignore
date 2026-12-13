@@ -68,3 +68,11 @@ GEMINI.md
 .codex/
 .claude/
 .agents/
+
+# Vista local con datos ficticios.
+!/src/view/
+/src/view/*
+!/src/view/index.html
+!/src/view/office.css
+!/src/view/office.mjs
+!/tests/view.test.mjs
