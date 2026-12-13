@@ -92,3 +92,5 @@ GEMINI.md
 !/src/view/office.css
 !/src/view/office.mjs
 !/tests/view.test.mjs
+
+!/tests/floors.test.mjs
