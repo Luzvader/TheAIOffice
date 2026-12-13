@@ -29,11 +29,19 @@ export function cast(snapshot) {
             ? [2, 6]
             : role === "auditor"
               ? [5]
-              : [lead + 1, lead + 2, 3, 4, 7, 8];
-      const id = slots.find((n) => !used.has(n));
+              : lead === 2
+                ? [3, 4, 7, 8]
+                : [7, 8, 3, 4];
+      const id =
+        role === "specialist" && !lead
+          ? undefined
+          : slots.find((n) => !used.has(n));
       // Task projections omit team names. Only specialists follow the
       // most recent leader; office-wide roles share a separate group.
-      if (role === "leader") group = desk;
+      if (role === "leader") {
+        group = desk;
+        lead = id;
+      }
       if (!id) {
         const look = ((desk - 1) % staff.length) + 1;
         return {
@@ -47,7 +55,6 @@ export function cast(snapshot) {
         };
       }
       used.add(id);
-      if (role === "leader") lead = id;
       return {
         ...staff[id - 1],
         ...entry,
@@ -286,8 +293,23 @@ export function activity(style) {
   function update(roster, instant = false, visiting = false) {
     const wing = wingLayout(roster);
     extraPoses.clear();
-    for (const p of roster)
-      if (p.id >= 10) extraPoses.set(p.id, wingPose(wing, p));
+    const leaders = new Map();
+    for (const p of roster) {
+      const pose = wingPose(wing, p);
+      if (!pose) continue;
+      extraPoses.set(p.id, pose);
+      if (p.role === "leader") leaders.set(p.group, pose);
+    }
+    // Annex teams meet at their shared table. A board can supply members
+    // in any order, so look up the leader only after collecting the group.
+    for (const p of roster) {
+      if (p.role !== "specialist" || !planned(p.state)) continue;
+      const member = extraPoses.get(p.id);
+      const leader = leaders.get(p.group);
+      if (!member || !leader) continue;
+      Object.assign(leader, { action: "talk", carry: false, emoji: "📋" });
+      Object.assign(member, { action: "talk", emoji: "👍" });
+    }
     updateBase(
       roster.filter((p) => p.id >= 1 && p.id <= 8),
       instant,
