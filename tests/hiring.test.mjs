@@ -367,6 +367,34 @@ test("un lote de RRHH necesita un solo puesto aunque incorpore varios recursos",
   assert.equal(simulate().reservedTokens, 8500);
 });
 
+test("la falta de plaza para RRHH se detecta incluso antes del presupuesto inicial", () => {
+  const { policy, staffing, design, simulate } = fixture();
+  policy.agentLimit = 5;
+  policy.tokenLimit = 1;
+  design.requires = [{ capability: "layout" }];
+  assert.throws(simulate, /AGENT_LIMIT/);
+  staffing.inventory.installed = ["designer"];
+  assert.throws(simulate, /BUDGET/);
+});
+
+test("cancelar un lote conserva su escritorio y no libera otra plaza", () => {
+  const f = fixture();
+  f.policy.agentLimit = 6;
+  f.design.requires = [{ capability: "layout" }];
+  const run = f.run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  send("hr", "cancel");
+  const scene = run.scene("ines");
+  assert.throws(
+    () => send("plan", "request-hire", request(ceo, "preview")),
+    /AGENT_LIMIT/,
+  );
+  assert.deepEqual(run.scene("ines"), scene);
+  assert.equal(scene[1].state, "cancelled");
+  assert.equal(run.staffing("ines").reservedTokens, 8650);
+});
+
 test("sin plazas la líder conserva el intento y puede usar una skill instalada", () => {
   const f = fixture();
   f.policy.agentLimit = 5;

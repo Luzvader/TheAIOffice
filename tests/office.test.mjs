@@ -63,6 +63,26 @@ test("el máximo de la oficina no genera puestos y admite de uno a cien", () => 
   );
 });
 
+test("se comprueba el ámbito y el número de plazas antes de recorrer un plan excesivo", () => {
+  const policy = { ...fixture("project"), agentLimit: 100 };
+  const proposal = fixture("plan");
+  let reads = 0;
+  const sample = proposal.tasks[4];
+  while (proposal.tasks.length < 101) {
+    proposal.tasks.push({
+      ...sample,
+      id: "audit-" + proposal.tasks.length,
+      get goal() {
+        reads++;
+        return sample.goal;
+      },
+    });
+  }
+  assert.throws(() => planWork(policy, "eva", proposal), /FORBIDDEN/);
+  assert.throws(() => planWork(policy, "ines", proposal), /AGENT_LIMIT/);
+  assert.equal(reads, 0);
+});
+
 test("solo la política del servidor puede fijar un máximo entero válido", () => {
   for (const agentLimit of [0, -1, 101, 2.5, "12", true, null, NaN, Infinity])
     assert.throws(() => planWithSeats(5, { agentLimit }), /INVALID_POLICY/);
