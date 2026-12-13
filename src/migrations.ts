@@ -82,14 +82,51 @@ const migrations = [
         REFERENCES office.members
     );
   `,
-].map((sql) => ({
-  sql,
-  checksum: createHash("sha256").update(sql).digest("hex"),
-}));
+];
 
-export async function migrate(pool: Pool, target = migrations.length) {
-  if (!Number.isInteger(target) || target < 1 || target > migrations.length)
-    throw new Error("INVALID_MIGRATION_TARGET");
+// La serie base conserva el registro original. Cada módulo añade su propia serie.
+async function applySeries(
+  db: PoolClient,
+  steps: readonly string[],
+  name?: string,
+) {
+  const { rows } =
+    name === undefined
+      ? await db.query(
+          "SELECT version, checksum FROM office.migrations ORDER BY version",
+        )
+      : await db.query(
+          "SELECT version, checksum FROM office.module_migrations WHERE name = $1 ORDER BY version",
+          [name],
+        );
+  if (rows.length > steps.length) throw new Error("MIGRATION_MISMATCH");
+  for (const [i, sql] of steps.entries()) {
+    const version = i + 1;
+    const checksum = createHash("sha256").update(sql).digest("hex");
+    if (i < rows.length) {
+      if (rows[i].version !== version || rows[i].checksum !== checksum)
+        throw new Error("MIGRATION_MISMATCH");
+      continue;
+    }
+    await db.query(sql);
+    if (name === undefined)
+      await db.query(
+        "INSERT INTO office.migrations (version, checksum) VALUES ($1, $2)",
+        [version, checksum],
+      );
+    else
+      await db.query(
+        "INSERT INTO office.module_migrations (name, version, checksum) VALUES ($1, $2, $3)",
+        [name, version, checksum],
+      );
+  }
+}
+
+async function install(
+  pool: Pool,
+  target: number,
+  extension?: { name: string; steps: readonly string[] },
+) {
   await transaction(pool, async (db) => {
     await db.query(
       "SELECT pg_advisory_xact_lock(hashtext('office.migrations'))",
@@ -101,25 +138,32 @@ export async function migrate(pool: Pool, target = migrations.length) {
         checksum text NOT NULL
       );
     `);
-    const { rows } = await db.query(
-      "SELECT version, checksum FROM office.migrations ORDER BY version",
-    );
-    if (
-      rows.length > target ||
-      rows.some(
-        (row, i) =>
-          row.version !== i + 1 || row.checksum !== migrations[i]?.checksum,
-      )
-    )
-      throw new Error("MIGRATION_MISMATCH");
-
-    for (const [i, migration] of migrations.slice(0, target).entries()) {
-      if (i < rows.length) continue;
-      await db.query(migration.sql);
-      await db.query(
-        "INSERT INTO office.migrations (version, checksum) VALUES ($1, $2)",
-        [i + 1, migration.checksum],
-      );
+    await applySeries(db, migrations.slice(0, target));
+    if (extension) {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS office.module_migrations (
+          name text NOT NULL,
+          version integer NOT NULL,
+          checksum text NOT NULL,
+          PRIMARY KEY (name, version)
+        );
+      `);
+      await applySeries(db, extension.steps, extension.name);
     }
   });
+}
+
+export async function migrate(pool: Pool, target = migrations.length) {
+  if (!Number.isInteger(target) || target < 1 || target > migrations.length)
+    throw new Error("INVALID_MIGRATION_TARGET");
+  await install(pool, target);
+}
+
+// Solo para SQL estático del servidor, nunca para datos de una petición.
+export function migrateModule(
+  pool: Pool,
+  name: string,
+  steps: readonly string[],
+) {
+  return install(pool, migrations.length, { name, steps });
 }

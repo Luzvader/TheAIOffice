@@ -28,6 +28,8 @@
 /tests/*
 !/tests/office.test.mjs
 !/src/access.ts
+!/src/identity.ts
+!/src/sessions.ts
 !/tests/identity.test.mjs
 !/tests/access.test.mjs
 !/tests/vault.test.mjs

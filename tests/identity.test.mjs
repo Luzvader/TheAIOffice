@@ -181,7 +181,7 @@ test("el inicio requiere TLS, origen propio, cabecera y código consumido por el
   for (const headers of [
     { origin: "https://other.invalid" },
     { origin: "" },
-    { host: "other.invalid" },
+    { host: "127.0.0.1:0" },
     { "x-office-csrf": "" },
     { "content-type": "text/plain" },
   ])
@@ -297,7 +297,7 @@ test("la proyección en vivo solo publica puestos y se corta al perder el proyec
   const b = await login(bob);
   const scope = { workspaceId, projectId: "portal" };
   const run = createTaskRun({
-    policy: { ...policy, ...scope },
+    policy: { ...policy, ...scope, members: ["alice", "bob"] },
     proposal: { ...proposal, ...scope },
     sessionId: "alice",
     resolveSession: () => ({ ...scope, userId: "alice" }),
@@ -330,7 +330,7 @@ test("la proyección en vivo solo publica puestos y se corta al perder el proyec
   await call(200, "/projects/web/threads", b);
 });
 
-test("cerrar y revocar desde otro proceso invalida cookies y termina eventos abiertos", async (t) => {
+test("cerrar y revocar desde otra instancia invalida cookies y termina eventos abiertos", async (t) => {
   const { serve, pool, revokeSessions } = await setup(t);
   const { call, login, events } = await serve();
   const other = await serve();
