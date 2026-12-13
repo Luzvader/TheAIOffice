@@ -88,6 +88,15 @@ const validProfile = (p) =>
   ["label", "model", "origin"].every((k) => typeof p[k] === "string" && p[k]) &&
   typeof p.remote === "boolean";
 
+// Distinguish an ordinary case link from a malformed terminal link.
+function sessionCode(fragment) {
+  const values = new URLSearchParams(fragment).getAll("access");
+  if (!values.length) return null;
+  return values.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(values[0])
+    ? values[0]
+    : "";
+}
+
 export async function mountAssistant({
   root = document,
   page = window,
@@ -95,7 +104,7 @@ export async function mountAssistant({
   loadBrain = () => import("./brain.mjs"),
 } = {}) {
   const hash = page.location.hash.slice(1);
-  let access = new URLSearchParams(hash).get("access");
+  let access = sessionCode(hash);
   if (!cases.has(hash) && hash)
     page.history.replaceState(null, "", page.location.pathname);
   const $ = (id) => root.getElementById(id);
@@ -136,7 +145,8 @@ export async function mountAssistant({
 
   async function api(endpoint, body, signal) {
     const headers = {};
-    if (access) headers["X-Office-Session"] = access;
+    if (access && body?.provider !== "builtin")
+      headers["X-Office-Session"] = access;
     if (body) headers["Content-Type"] = "application/json";
     const response = await request("/assistant/" + endpoint, {
       method: body ? "POST" : "GET",
@@ -147,7 +157,7 @@ export async function mountAssistant({
       mode: "same-origin",
       redirect: "error",
       credentials: "omit",
-      referrerPolicy: "no-referrer",
+      referrerPolicy: "same-origin",
     });
     const result = await response.json();
     if (!response.ok || result?.error)
@@ -289,20 +299,60 @@ export async function mountAssistant({
     const preparing = provider && !confirmed;
     const job = {
       controller: new AbortController(),
-      external: provider && !preparing,
+      external: false,
     };
     active = job;
     clearResult();
     state();
-    text(
-      "notice",
-      preparing
-        ? "Preparando la revisión…"
-        : provider
-          ? "Esperando respuesta…"
-          : "Preparando el plan local…",
-    );
     try {
+      if (payload.notes.length) {
+        const source = book,
+          stamp = generation;
+        const attachments = [...selected];
+        const prompt = $("prompt").value;
+        const stillCurrent = () =>
+          active === job &&
+          source === book &&
+          stamp === generation &&
+          prompt === $("prompt").value &&
+          current === payload.caseId &&
+          $("role").value === payload.role &&
+          $("provider").value === payload.provider &&
+          selected.size === attachments.length &&
+          attachments.every(([id, value]) => selected.get(id) === value);
+        text("notice", "Comprobando las notas seleccionadas…");
+        try {
+          if (!source) throw new Error("LOCKED");
+          const latest = await source.list(payload.caseId);
+          if (!stillCurrent()) {
+            if (active === job)
+              interrupt("El encargo cambió. Vuelve a revisarlo.");
+            return;
+          }
+          if (
+            attachments.some(
+              ([id, value]) =>
+                !latest.some((note) => note.id === id && note.text === value),
+            )
+          )
+            throw new Error("CONFLICT");
+        } catch (error) {
+          if (stillCurrent()) {
+            memoryError(error);
+            text("notice", explain(error, "STORAGE"));
+          }
+          return;
+        }
+      }
+      job.external = provider && !preparing;
+      text(
+        "notice",
+        preparing
+          ? "Preparando la revisión…"
+          : provider
+            ? "Esperando respuesta…"
+            : "Preparando el plan local…",
+      );
       const output = await api(
         preparing ? "prepare" : "run",
         confirmed ? { ...payload, ticket: confirmed.ticket } : payload,
@@ -690,7 +740,7 @@ export async function mountAssistant({
     try {
       const { connection } = await api("config", null, controller.signal);
       if (disposed || config !== controller) return;
-      if (validProfile(connection)) {
+      if (access !== "" && validProfile(connection)) {
         profile = connection;
         const option = el("option", profile.label + " · " + profile.model);
         option.value = profile.id;
@@ -701,7 +751,7 @@ export async function mountAssistant({
             profile.label +
             " en Destino.",
         );
-      } else if (access)
+      } else if (access !== null)
         text(
           "connection",
           "Enlace no válido. El planificador local sigue disponible. Revisa Conexiones.",
@@ -722,10 +772,10 @@ export async function mountAssistant({
   page.addEventListener("hashchange", () => {
     if (disposed) return;
     const target = page.location.hash.slice(1);
-    const params = new URLSearchParams(target);
-    if (!params.has("access")) return chooseCase(target);
+    const nextAccess = sessionCode(target);
+    if (nextAccess === null) return chooseCase(target);
     page.history.replaceState(null, "", page.location.pathname);
-    access = params.get("access");
+    access = nextAccess;
     profile = null;
     resetContext(true);
     const option = el("option", "Planificador local");
