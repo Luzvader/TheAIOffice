@@ -30,6 +30,9 @@
 !/tests/vault.test.mjs
 !/tests/publication.test.mjs
 
+!/src/tasks.ts
+!/tests/tasks.test.mjs
+
 # Mantener privados incluso al ampliar carpetas permitidas.
 .env*
 *.key
