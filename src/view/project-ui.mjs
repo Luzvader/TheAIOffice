@@ -45,14 +45,17 @@ export function projectUI({ apply, clear, options, inspect }) {
     preview = undefined;
     $("theme-office").value = draft.theme;
     $("name-office").value = draft.name;
+    listDesks(active ?? 1);
+    forgetFile();
+    feedback();
+  }
+  function listDesks(desk) {
     picker.replaceChildren(
       ...draft.agents.map(
         (a) => new Option(a.title + " · " + a.name, String(a.desk)),
       ),
     );
-    fill(active ?? 1);
-    forgetFile();
-    feedback();
+    fill(desk);
   }
   function fill(desk) {
     picker.value = String(desk);
@@ -218,6 +221,7 @@ export function projectUI({ apply, clear, options, inspect }) {
   function test() {
     changeSet(state.plan, draft);
     preview = structuredClone(draft);
+    listDesks(Number(picker.value));
     paint();
     inspect(Number(picker.value));
     feedback("Vista previa sin guardar.");
