@@ -108,11 +108,16 @@ test("abre en el clic, espera a la otra pestaña y solo confirma la recepción e
     assert.match(page.location.hash, /^#draft=[a-f0-9]{48}$/);
     assert.equal(isDraftLink(), true);
     assert.deepEqual(posts, []);
-    const received = receiveDraft(destination);
+    const applied = [];
+    const received = receiveDraft(destination, (value) => {
+      applied.push({ value, types: posts.map((m) => m.type) });
+      return true;
+    });
     assert.equal(page.location.hash, "");
     assert.equal(isDraftLink(), false);
     assert.equal(await receiveDraft(destination), null);
     assert.deepEqual(await received, draft);
+    assert.deepEqual(applied, [{ value: draft, types: ["ready", "draft"] }]);
     assert.equal(await sent, true);
     assert.deepEqual(
       posts.map((m) => m.type),
@@ -125,7 +130,7 @@ test("abre en el clic, espera a la otra pestaña y solo confirma la recepción e
     posts.length = 0;
     clean();
     const again = visit(href);
-    const stale = receiveDraft(destination);
+    const stale = receiveDraft(destination, () => true);
     again.expire();
     await assert.rejects(stale);
     posts.length = 0;
@@ -153,7 +158,7 @@ test("siete entregas simultáneas quedan aisladas incluso en orden inverso", asy
   assert.equal(new Set([...channels].map((c) => c.name)).size, items.length);
   for (const [i, [url]] of [...opened.entries()].reverse()) {
     visit(url);
-    assert.deepEqual(await receiveDraft("office"), items[i]);
+    assert.deepEqual(await receiveDraft("office", () => true), items[i]);
   }
   assert.ok((await Promise.all(pending)).every(Boolean));
   clean();
@@ -200,7 +205,7 @@ test("respeta enlaces ordinarios y consume el identificador incluso si la ruta o
   ]) {
     const page = visit(url);
     assert.ok(isDraftLink());
-    const result = receiveDraft(id);
+    const result = receiveDraft(id, () => true);
     assert.equal(page.location.hash, "");
     await assert.rejects(result);
   }
@@ -237,7 +242,7 @@ test("un mensaje erróneo o con adjuntos nunca se confirma ni se muestra", async
   const { visit, posts, channels, clean } = tabs(t);
   for (const extra of [{ draft: { ...draft, notes: [] } }, { receipt: "" }]) {
     visit("/#draft=" + token);
-    const result = receiveDraft("office");
+    const result = receiveDraft("office", () => true);
     const [ch] = channels;
     const message = {
       ...posts.at(-1),
@@ -280,7 +285,7 @@ test("cierra los recursos al abandonar, perder el canal o fallar el navegador", 
           }
         };
       const result = incoming
-        ? receiveDraft("office")
+        ? receiveDraft("office", () => true)
         : sendDraft("office", draft);
       const [ch] = channels;
       if (mode === "hide") page.hide();
@@ -295,5 +300,91 @@ test("cierra los recursos al abandonar, perder el canal o fallar el navegador", 
       else assert.equal(await result, false);
       clean();
     }
+  }
+});
+
+test("una entrega descartada o pendiente nunca se confirma al emisor", async (t) => {
+  const { visit, opened, posts, clean } = tabs(t);
+  for (const apply of [
+    undefined,
+    null,
+    () => false,
+    () => undefined,
+    () => 1,
+    () => "true",
+    () => ({}),
+    () => Promise.resolve(true),
+    async () => {
+      throw new Error("Fallo fuera del contrato síncrono");
+    },
+    () => {
+      throw new Error("Fallo al aplicar");
+    },
+  ]) {
+    const source = visit("/");
+    const sent = sendDraft("assistant", draft);
+    const target = visit(opened.at(-1)[0]);
+    const received = receiveDraft("assistant", apply);
+    assert.equal(target.location.hash, "");
+    await assert.rejects(received);
+    assert.equal(
+      posts.some((message) => message.type === "ack"),
+      false,
+    );
+    if (typeof apply !== "function") assert.deepEqual(posts, []);
+    source.expire();
+    assert.equal(await sent, false);
+    posts.length = 0;
+    clean();
+  }
+});
+
+test("aplica una sola vez incluso ante una entrega duplicada durante la aplicación o tras el cierre", async (t) => {
+  const { visit, channels, posts, clean } = tabs(t);
+  visit("/#draft=" + token);
+  let count = 0;
+  const received = receiveDraft("office", (value) => {
+    count++;
+    if (count === 1) deliver(event);
+    value.prompt = "Copia local";
+    return true;
+  });
+  const [ch] = channels;
+  const deliver = ch.onmessage;
+  const event = {
+    origin,
+    data: { ...posts[0], type: "draft", receipt: token, draft },
+  };
+  deliver(event);
+  deliver(event);
+  assert.deepEqual(await received, draft);
+  assert.equal(count, 1);
+  assert.deepEqual(
+    posts.map((m) => m.type),
+    ["ready", "ack"],
+  );
+  clean();
+});
+
+test("el cierre o la caducidad durante la aplicación impiden confirmar el texto", async (t) => {
+  const { visit, channels, posts, clean } = tabs(t);
+  for (const reason of ["hide", "expire", "messageerror"]) {
+    const page = visit("/#draft=" + token);
+    let count = 0;
+    const received = receiveDraft("office", () => {
+      count++;
+      if (reason === "messageerror") ch.onmessageerror();
+      else page[reason]();
+      return true;
+    });
+    const [ch] = channels;
+    ch.onmessage({
+      origin,
+      data: { ...posts.at(-1), type: "draft", receipt: token, draft },
+    });
+    await assert.rejects(received);
+    assert.equal(count, 1);
+    assert.ok(posts.every((message) => message.type === "ready"));
+    clean();
   }
 });

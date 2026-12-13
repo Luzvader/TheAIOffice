@@ -71,6 +71,7 @@ async function setup({
   brain = {},
   transfer,
   duringMount,
+  beforeMount,
 } = {}) {
   const { mountAssistant } = await import("../src/view/assistant.mjs");
   const html = await source("assistant.html");
@@ -125,6 +126,7 @@ async function setup({
     restore: async () => book,
     ...brain,
   });
+  beforeMount?.({ get, page });
   const mounted = mountAssistant({
     root,
     page,
@@ -132,7 +134,7 @@ async function setup({
     transfer,
     loadBrain: async () => ({ createBrain: factory }),
   });
-  duringMount?.({ get, events });
+  duringMount?.({ get, events, page });
   await mounted;
   const click = (id) => get(id).click();
   const change = (id, value) => {
@@ -1007,8 +1009,9 @@ test("recibe texto editable sin acceso, solicitud, adjuntos ni guardado automát
     connection: profile,
     transfer: {
       isDraftLink: () => true,
-      receiveDraft: async (destination) => {
+      receiveDraft: async (destination, apply) => {
         assert.equal(destination, "assistant");
+        assert.equal(apply(draft), true);
         return draft;
       },
     },
@@ -1263,7 +1266,11 @@ test("una entrega pendiente respeta la cancelación, la edición y la salida sin
       hash: "#draft=example",
       transfer: {
         isDraftLink: () => true,
-        receiveDraft: () => incoming.promise,
+        receiveDraft: async (_, apply) => {
+          const value = await incoming.promise;
+          if (apply(value) !== true) throw new Error("Discarded");
+          return value;
+        },
       },
       duringMount({ get, events }) {
         get("open-book").click();
@@ -1358,7 +1365,11 @@ test("espera al caso del borrador antes de habilitar los diálogos del cuaderno"
       hash: "#draft=example",
       transfer: {
         isDraftLink: () => true,
-        receiveDraft: () => incoming.promise,
+        receiveDraft: async (_, apply) => {
+          const value = await incoming.promise;
+          if (apply(value) !== true) throw new Error("Discarded");
+          return value;
+        },
       },
       duringMount({ get }) {
         assert.equal(get("locked").inert, true);
@@ -1371,5 +1382,126 @@ test("espera al caso del borrador antes de habilitar los diálogos del cuaderno"
     assert.equal(ui.get("locked").inert, false);
     ui.click("create-book");
     assert.equal(ui.get("access").open, true);
+  }
+});
+
+test("solo acepta tras escribir caso y texto, y no vuelve a aplicarlos al resolverse el canal", async () => {
+  const incoming = Promise.withResolvers();
+  let deliver;
+  const draft = { caseId: "personal", prompt: "Entrega original" };
+  const ui = await setup({
+    hash: "#draft=example",
+    transfer: {
+      isDraftLink: () => true,
+      receiveDraft(destination, apply) {
+        assert.equal(destination, "assistant");
+        deliver = apply;
+        return incoming.promise;
+      },
+    },
+    duringMount({ get, page }) {
+      assert.equal(typeof deliver, "function");
+      page.history.replaceState(null, "", "/asistente");
+      assert.equal(deliver(draft), true);
+      assert.equal(get("case").value, draft.caseId);
+      assert.equal(get("prompt").value, draft.prompt);
+      assert.equal(get("guide").href, "/#personal");
+      assert.equal(page.location.hash, "#personal");
+      get("prompt").value = "Nueva edición";
+      get("prompt").oninput();
+      incoming.resolve(draft);
+    },
+  });
+  assert.equal(ui.get("prompt").value, "Nueva edición");
+  assert.deepEqual(ui.calls, []);
+});
+
+test("rechaza sin sustituir el trabajo si el texto o el contexto han cambiado antes de la entrega", async () => {
+  for (const action of [
+    "before",
+    "beforeCase",
+    "beforeRole",
+    "edit",
+    "silent",
+    "clear",
+    "case",
+    "role",
+    "hash",
+    "access",
+    "exit",
+  ]) {
+    const incoming = Promise.withResolvers();
+    let deliver;
+    const ui = await setup({
+      hash: "#draft=example",
+      transfer: {
+        isDraftLink: () => true,
+        receiveDraft(_, apply) {
+          deliver = apply;
+          return incoming.promise;
+        },
+      },
+      beforeMount({ get }) {
+        if (action === "before") get("prompt").value = "Antes de cargar";
+        if (action === "beforeCase") get("case").value = "web";
+        if (action === "beforeRole") get("role").value = "auditor";
+      },
+      duringMount({ get, page, events }) {
+        assert.equal(typeof deliver, "function");
+        page.history.replaceState(null, "", "/asistente");
+        if (["edit", "silent", "clear"].includes(action)) {
+          get("prompt").value = "Escrito aquí";
+          if (action !== "silent") get("prompt").oninput();
+          if (action === "clear") {
+            get("prompt").value = "";
+            get("prompt").oninput();
+          }
+        }
+        if (action === "case") {
+          get("case").value = "web";
+          get("case").onchange();
+        }
+        if (action === "role") {
+          get("role").value = "auditor";
+          get("role").onchange();
+        }
+        if (action === "hash") {
+          page.location.hash = "#soc";
+          events.hashchange();
+        }
+        if (action === "access") page.location.hash = "#access=" + nextAccess;
+        if (action === "exit") events.pagehide();
+        const previous = page.location.hash;
+        assert.equal(
+          deliver({ caseId: "finance", prompt: "Entrega descartada" }),
+          false,
+          action,
+        );
+        assert.equal(page.location.hash, previous, action);
+        incoming.reject(new Error("Discarded"));
+      },
+    });
+    const text =
+      action === "before"
+        ? "Antes de cargar"
+        : ["edit", "silent"].includes(action)
+          ? "Escrito aquí"
+          : "";
+    assert.equal(ui.get("prompt").value, text, action);
+    assert.equal(
+      ui.get("case").value,
+      ["case", "beforeCase"].includes(action)
+        ? "web"
+        : action === "hash"
+          ? "soc"
+          : "dev",
+      action,
+    );
+    if (action === "beforeRole") assert.equal(ui.get("role").value, "auditor");
+    assert.doesNotMatch(
+      ui.get("draft-status").textContent,
+      /recibido|recibiendo/i,
+    );
+    assert.deepEqual(ui.calls, []);
   }
 });
