@@ -268,6 +268,288 @@ test("board shows only valid controls for the viewer, worker, manager and review
   item.state = "done";
   assert.deepEqual(actionsFor(lead, rights, item), []);
 });
+const route = (title, kind = "task") => ({
+  action: "route",
+  title,
+  kind,
+  id: randomUUID(),
+});
+const providerRequest = (name = "Studio", member = "leo") => ({
+  action: "proposeProvider",
+  name,
+  member,
+  category: "supplier",
+  hours: 24,
+  specialty: "Branding",
+});
+const decide = (proposal, approve = true) => ({
+  action: "decideProvider",
+  proposal,
+  approve,
+});
+const propose = (item, title) =>
+  step(
+    item,
+    "proposeChange",
+    title ? { change: "revise", title } : { change: "release" },
+  );
+const respond = (item, action) =>
+  step(item, action, { proposal: item.proposal.id });
+
+async function working(t, solo = false) {
+  const office = await setup(t, solo);
+  const { manager, send, board } = office;
+  const worker = solo ? "ines" : "leo";
+  const current = async (viewer) => list(await board(viewer), 1)[0];
+  await manager(open("Design", solo ? undefined : worker));
+  await manager(add("Original design", 1, "delegate"));
+  await send(worker, step(await current(), "start"));
+  return { ...office, current };
+}
+
+test("CEO routes matching tasks, TODOs and instructions without touching work in progress", async (t) => {
+  const { manager, board, current, send } = await working(t);
+  const initial = await current();
+  await manager({ ...open("Product", "sol"), specialty: "Métricas" });
+  const a = route("Design the mobile flow");
+  await manager(a);
+  await manager(a);
+  await manager(route("Revisar METRICAS", "todo"));
+  await manager({
+    ...add("Keep the contrast", 1, "delegate"),
+    kind: "directive",
+  });
+  await manager({ ...add("Collect icons", 1, "delegate"), kind: "todo" });
+  const mine = await board("leo");
+  assert.deepEqual(
+    list(mine, 1).map((i) => i.kind),
+    ["task", "task", "directive", "todo"],
+  );
+  assert.ok(list(mine, 1).every((i) => i.objective));
+  assert.deepEqual(await current(), initial);
+  assert.equal(list(await board("sol"), 2)[0].kind, "todo");
+  assert.ok(!JSON.stringify(mine).includes("METRICAS"));
+  await deny(send("sol", route("Design update")));
+  await deny(
+    send("leo", { ...add("Directive", 1, "delegate"), kind: "directive" }),
+  );
+  await assert.rejects(manager({ ...a, kind: "todo" }), /CONFLICT/);
+  await assert.rejects(manager({ ...a, worker: "sol" }));
+  for (const title of ["Redesign", "Design and Product", "No match"]) {
+    assert.deepEqual(await manager(route(title)), { changed: false });
+  }
+  assert.equal(list(await board(), 1).length, 4);
+  assert.deepEqual(list(await board()), []);
+});
+
+test("no direct release of running suboffice work, even by a manager", async (t) => {
+  const { manager, current, send } = await working(t);
+  const item = await current();
+  await deny(manager(step(item, "release")));
+  await deny(send("leo", step(item, "release")));
+  await deny(manager(step(item, "transfer", { target: 0 })));
+  await deny(manager(step(item, "finish", { note: "Skip" })));
+  assert.deepEqual(await current(), item);
+});
+
+test("a specific revision needs the current worker and the project manager, once", async (t) => {
+  const { manager, current, send, board, pool, provider, tokens, roles } =
+    await working(t);
+  await manager(grant(1, "sol", ["work"]));
+  const initial = await current();
+  await deny(send("leo", propose(initial, "Hijack")));
+  await manager(propose(initial, "Adjusted design"));
+  const item = await current("leo");
+  const consent = respond(item, "consent");
+  const confirm = respond(item, "confirmChange");
+  assert.equal(item.proposal.title, "Adjusted design");
+  assert.equal(item.proposal.operator, "leo");
+  assert.equal(item.title, initial.title);
+  assert.equal(item.version, initial.version);
+  assert.ok(!JSON.stringify(await board("sol")).includes("Adjusted design"));
+  await assert.rejects(manager(propose(item, "Substitute")), /CONFLICT/);
+  await deny(manager(confirm));
+  await deny(manager(consent));
+  await deny(send("sol", consent));
+  await deny(send("ines", confirm, "other"));
+  await send("leo", consent);
+  await deny(send("leo", confirm));
+  await deny(send("sol", confirm));
+  await assert.rejects(manager({ ...confirm, title: "Switch" }));
+  await deny(manager({ ...confirm, proposal: randomUUID() }));
+  roles.set("ines", "member");
+  await deny(manager(confirm));
+  roles.set("ines", "manager");
+  const restored = cluster.database(t, pool);
+  const { migrateFloors } = await import("../src/floors.ts");
+  await migrateFloors(restored);
+  const copy = createSessions(restored, "studio", provider);
+  assert.deepEqual(await copy.floors(tokens.ines, "portal"), await board());
+  const race = await Promise.allSettled([manager(confirm), manager(confirm)]);
+  assert.equal(race.filter((r) => r.status === "fulfilled").length, 1);
+  assert.deepEqual(await current(), {
+    ...initial,
+    version: initial.version + 1,
+    title: "Adjusted design",
+  });
+});
+
+test("rejection, revocation and normal progress invalidate approvals, including after rejoining", async (t) => {
+  const { manager, current, send, repo } = await working(t);
+  const initial = await current();
+  await manager(propose(initial));
+  const pending = await current();
+  await send("leo", respond(pending, "rejectChange"));
+  assert.deepEqual(await current(), initial);
+  await manager(propose(initial));
+  await deny(send("leo", respond(pending, "consent")));
+  const fresh = await current();
+  await send("leo", respond(fresh, "consent"));
+  await repo.removeMember("ines", "portal", "leo");
+  await deny(manager(respond(fresh, "confirmChange")));
+  await repo.addMember("ines", "portal", "leo");
+  await manager(grant(1, "leo", ["work"]));
+  await deny(manager(respond(fresh, "confirmChange")));
+  await manager(propose(initial));
+  const next = await current();
+  await send("leo", respond(next, "consent"));
+  await manager(grant(1, "leo", []));
+  await manager(grant(1, "leo", ["work"]));
+  await deny(manager(respond(next, "confirmChange")));
+  await manager(propose(initial));
+  const last = await current();
+  await send("leo", respond(last, "consent"));
+  await send("leo", step(initial, "submit", { note: "Keep result" }));
+  await assert.rejects(manager(respond(last, "confirmChange")), /CONFLICT/);
+  assert.equal((await current()).note, "Keep result");
+  assert.equal((await current()).state, "review");
+  assert.equal((await current()).proposal, null);
+});
+
+test("solo manager still explicitly confirms and a change of membership cannot weaken consent", async (t) => {
+  const { manager, current, repo } = await working(t, true);
+  const initial = await current();
+  await deny(manager(step(initial, "release")));
+  await manager(propose(initial));
+  const solo = await current();
+  assert.equal(solo.proposal.operator, null);
+  assert.equal(solo.worker, "ines");
+  await repo.addMember("ines", "portal", "leo");
+  await deny(manager(respond(solo, "confirmChange")));
+  await manager(respond(solo, "rejectChange"));
+  await manager(propose(initial));
+  const shared = await current();
+  assert.equal(shared.proposal.operator, "ines");
+  await deny(manager(respond(shared, "confirmChange")));
+  await manager(respond(shared, "consent"));
+  await manager(respond(shared, "confirmChange"));
+  const released = await current();
+  assert.equal(released.state, "pending");
+  assert.equal(released.worker, null);
+  await manager(step(released, "start"));
+  await repo.removeMember("ines", "portal", "leo");
+  await manager(propose(await current(), "New goal"));
+  await manager(respond(await current(), "confirmChange"));
+  assert.equal((await current()).title, "New goal");
+  assert.equal((await current()).state, "running");
+});
+
+test("a manager working on a personal floor cannot displace its assigned operator", async (t) => {
+  const { manager, send, board } = await setup(t);
+  await manager(open("Design", "leo"));
+  await manager(add("Draft", 1));
+  const current = async () => list(await board(), 1)[0];
+  await manager(step(await current(), "start"));
+  await manager(propose(await current()));
+  const pending = await current();
+  assert.equal(pending.proposal.operator, "leo");
+  await deny(manager(respond(pending, "consent")));
+  await send("leo", respond(pending, "consent"));
+  await manager(respond(pending, "confirmChange"));
+  assert.equal((await current()).state, "pending");
+});
+
+test("temporary providers require an exact manager decision, expire and preserve prior work", async (t) => {
+  const { manager, board, pool, send } = await setup(t);
+  const request = providerRequest();
+  await deny(send("leo", request));
+  await assert.rejects(manager({ ...request, hours: 0 }));
+  await manager(request);
+  const state = await board();
+  assert.equal(state.floors.length, 1);
+  assert.equal((await board("leo")).providers, undefined);
+  const decision = decide(state.providers[0].id);
+  await deny(send("sol", decision));
+  await deny(send("leo", decision));
+  await deny(send("ines", decision, "other"));
+  await assert.rejects(manager({ ...decision, hours: 100 }));
+  await manager(decision);
+  await deny(manager(decision));
+  const [main, office] = (await board("leo")).floors;
+  assert.equal(office.reportsTo, main.ceo);
+  assert.equal(office.category, "supplier");
+  assert.ok(office.expiresAt);
+  assert.equal(office.expired, false);
+  assert.equal((await board("sol")).floors.length, 1);
+  await manager(route("Branding guidelines"));
+  const task = list(await board(), 1)[0];
+  await send("leo", step(task, "start"));
+  const ongoing = list(await board(), 1)[0];
+  await pool.query(
+    "UPDATE office.floors SET expires_at=clock_timestamp()-interval '1 minute' WHERE floor=1",
+  );
+  assert.equal((await board()).floors[1].expired, true);
+  assert.deepEqual(await manager(route("Branding update")), { changed: false });
+  await deny(manager(add("No delegation", 1, "delegate")));
+  await deny(send("leo", add("No addition", 1)));
+  await deny(manager(grant(1, "sol", ["work"])));
+  await manager(add("Stay here"));
+  await deny(manager(step(list(await board())[0], "transfer", { target: 1 })));
+  assert.deepEqual(list(await board(), 1)[0], ongoing);
+  await send("leo", step(ongoing, "submit", { note: "Existing deliverable" }));
+  await manager(step(list(await board(), 1)[0], "accept"));
+  assert.equal(list(await board(), 1)[0].state, "done");
+  await manager({
+    ...providerRequest("QA", undefined),
+    member: undefined,
+    category: "subcontractor",
+  });
+  await manager(decide((await board()).providers[0].id, false));
+  assert.equal((await board()).floors.length, 2);
+  assert.deepEqual((await board()).providers, []);
+  await manager({ ...request, name: "Lab", category: "subcontractor" });
+  await manager(decide((await board()).providers[0].id));
+  assert.equal((await board()).floors[2].category, "subcontractor");
+});
+
+test("suboffice controls never offer a direct release or another operator's consent", async () => {
+  const { actionsFor } = await import("../src/view/floors.mjs");
+  const item = { floor: 1, state: "running", worker: "leo" };
+  const board = {
+    user: "ines",
+    manager: true,
+    floors: [{ number: 0 }, { number: 1 }],
+  };
+  assert.deepEqual(actionsFor(board, ["work"], item), ["proposeChange"]);
+  item.proposal = { operator: "leo", consented: false };
+  assert.deepEqual(actionsFor(board, ["work"], item), ["rejectChange"]);
+  const member = { ...board, user: "leo", manager: false };
+  assert.deepEqual(actionsFor(member, ["work"], item), [
+    "submit",
+    "consent",
+    "rejectChange",
+  ]);
+  item.proposal.consented = true;
+  assert.deepEqual(actionsFor(board, ["work"], item), [
+    "confirmChange",
+    "rejectChange",
+  ]);
+  assert.deepEqual(actionsFor(member, ["work"], item), [
+    "submit",
+    "rejectChange",
+  ]);
+});
+
 test("a hidden floor cannot be discovered by submitting a matching title", async (t) => {
   const { manager, send, board } = await setup(t);
   await manager(open("Private"));
