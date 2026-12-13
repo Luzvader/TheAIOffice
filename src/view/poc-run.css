@@ -1072,9 +1072,16 @@
   .scene-heading:has(#staff-back[hidden]) #staff-open .staff-open-text {
     display: inline;
   }
-  #room {
-    max-height: 3.6em;
-    overflow: auto;
+}
+@media (max-width: 380px) {
+  #project-draft #project-prompt {
+    height: calc(6lh + 8px);
+  }
+  @supports (field-sizing: content) {
+    #project-draft #project-prompt {
+      height: auto;
+      field-sizing: content;
+    }
   }
 }
 @media (max-width: 360px) {
