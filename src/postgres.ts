@@ -113,9 +113,31 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
   const identify = createIdentity(config);
   const { workspaceId, isActiveUser } = config;
 
-  async function createProject(sessionId: string, projectId: string) {
-    await transaction(pool, async (db) => {
+  function inSession<T>(
+    sessionId: string,
+    work: (
+      db: PoolClient,
+      actor: ReturnType<typeof identify>,
+      revalidate: () => void,
+    ) => Promise<T>,
+  ) {
+    return transaction(pool, async (db) => {
       const actor = identify(sessionId);
+      function revalidate() {
+        const current = identify(sessionId);
+        if (current.userId !== actor.userId || current.role !== actor.role)
+          throw new Error("DENIED");
+      }
+      const result = await work(db, actor, revalidate);
+      // Si la sesión cambió durante la escritura, el propietario de la
+      // transacción debe revertir juntos los eventos y las incorporaciones.
+      revalidate();
+      return result;
+    });
+  }
+
+  function createProject(sessionId: string, projectId: string) {
+    return inSession(sessionId, async (db, actor) => {
       if (actor.role !== "manager" || !accessId.safeParse(projectId).success)
         throw new Error("DENIED");
       const result = await db.query(
@@ -135,8 +157,7 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
     work: (db: PoolClient, userId: string) => Promise<T>,
     managerOnly = false,
   ) {
-    return transaction(pool, async (db) => {
-      const actor = identify(sessionId);
+    return inSession(sessionId, async (db, actor, revalidate) => {
       if (!accessId.safeParse(projectId).success) throw new Error("DENIED");
       const { rows } = await db.query(
         `SELECT p.manager_id FROM office.members m
@@ -146,11 +167,9 @@ export function createPostgresOffice(pool: Database, config: AccessConfig) {
         [workspaceId, projectId, actor.userId],
       );
       // La sesión puede caducar mientras esperamos el bloqueo de afiliación.
-      const current = identify(sessionId);
+      revalidate();
       if (
         !rows.length ||
-        current.userId !== actor.userId ||
-        current.role !== actor.role ||
         (managerOnly &&
           (actor.role !== "manager" || actor.userId !== rows[0].manager_id))
       )
