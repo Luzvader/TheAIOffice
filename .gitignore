@@ -68,6 +68,13 @@
 !/src/queue-schema.ts
 !/tests/queue.test.mjs
 
+!/src/model-provider.ts
+!/src/assistant.ts
+!/examples/assistant.mjs
+!/tests/model-provider.test.mjs
+!/tests/assistant.test.mjs
+!/tests/assistant-host.test.mjs
+
 !/src/design-packs.ts
 !/tests/design-packs.test.mjs
 !/examples/design-pack.json
@@ -177,3 +184,6 @@ GEMINI.md
 !/examples/office-run.mjs
 
 !/tests/project-studio.test.mjs
+
+!/src/view/brain.mjs
+!/tests/brain.test.mjs
