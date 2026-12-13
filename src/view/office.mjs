@@ -98,6 +98,14 @@ export function mount(root) {
   const defaultSummary = "Mejorar el alta en móvil";
   summary.value = defaultSummary;
 
+  // El fragmento identifica la sesión de la oficina.
+  get("skip-flow").onclick = (event) => {
+    event.preventDefault();
+    const flow = get("flow");
+    flow.focus({ preventScroll: true });
+    flow.scrollIntoView();
+  };
+
   function select(desk) {
     for (let i = 1; i <= team.length; i++) {
       get("desk-" + i).setAttribute("aria-pressed", String(i === desk));
