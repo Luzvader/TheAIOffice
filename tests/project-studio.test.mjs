@@ -1619,3 +1619,59 @@ test("una sesión de eventos actualiza el puesto publicado aunque se represente 
   assert.equal(scene.get("task").textContent, "En revisión");
   checkStudio(scene, officeLayout("web"), 3);
 });
+
+test("una visita sin evento de dirección no introduce a un CEO ficticio en el listado", async (t) => {
+  const scene = await openDay(t, undefined, {}, { reduced: true });
+  const { get } = scene;
+  get("add-floor").onclick();
+  get("floors").children[0].onclick();
+  scene.switchTasks([{ desk: 31, role: "hr", state: "running", version: 1 }]);
+  get("destination").value = "1";
+  get("delegate").onclick();
+  assert.equal(scene.view.upper, false);
+  assert.deepEqual(
+    scene.staff.map((p) => p.role),
+    ["hr", "ceo"],
+  );
+  assert.equal(scene.staff.at(-1).id, 9);
+  get("skip-visit").onclick();
+  assert.equal(scene.staff.length, 1);
+});
+
+test("el editor de cinco plazas no inicia recorridos de la jornada de ocho", async (t) => {
+  const { day } = await import("../src/view/day.mjs");
+  const motion = { day: t.mock.fn(day) };
+  const scene = await openDay(
+    t,
+    undefined,
+    { pathname: "/studio", protocol: "https:", hash: "#project=web" },
+    motion,
+  );
+  await flush();
+  const panel = controls(scene.get("project-staffing"));
+  panel.limit.value = "5";
+  await panel.save.onclick();
+  assert.equal(scene.view.site.limit, 5);
+  assert.equal(motion.day.mock.callCount(), 0);
+});
+
+test("dos salas de la misma banda se conectan directamente por su pasillo", async () => {
+  const { projectActivity, projectStaff } = await import(
+    "../src/view/project.mjs"
+  );
+  const plan = make();
+  const site = officeLayout(plan.id);
+  const scene = projectActivity(site);
+  const staff = projectStaff(plan, []);
+  scene.update(staff, true);
+  scene.update(staff.map((p) => ({ ...p, state: "planned" })));
+  let maxX = -Infinity;
+  for (let i = 0; i < 500; i++) {
+    scene.step(0.1);
+    const pose = scene.pose(1);
+    maxX = Math.max(maxX, pose.x);
+    if (pose.action !== "walk") break;
+  }
+  assert.equal(scene.pose(1).place, "sun");
+  assert.ok(maxX < site.lane - 0.5);
+});
