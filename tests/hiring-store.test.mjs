@@ -94,8 +94,8 @@ async function review(send, taskId = "hr") {
   await send(taskId, "submit", { attemptId, evidenceId: "trial" });
 }
 
-async function hire(repo) {
-  const run = await repo.startRun("ines", "one", job("one"));
+async function hire(repo, options = job("one")) {
+  const run = await repo.startRun("ines", "one", options);
   const send = commands(run);
   await send("plan", "plan");
   await review(send);
@@ -151,6 +151,40 @@ test("un proyecto nuevo hereda agente, skill y plugin después de restaurar, sin
     3,
   );
   assert.deepEqual(options.policy.staffing, { tokensPerHire: 150 });
+});
+
+test("al restaurar se conserva el perfil sin trasladar permisos, miembros ni historial", async (t) => {
+  const { pool, repo } = await setup(t);
+  const original = job("one");
+  original.policy.staffing.catalog[2].permissions.push("draft");
+  const source = await hire(repo, original);
+  const [event] = await source.history("ines");
+  const restored = cluster.database(t, pool);
+  await migrate(restored);
+  const next = office(restored);
+  await next.createProject("eli", "two");
+  await assert.rejects(
+    next.history("eli", "one", event.correlationId),
+    /DENIED/,
+  );
+  await assert.rejects(next.requireProject("ines", "two"), /DENIED/);
+  const limited = job("two");
+  delete limited.policy.staffing;
+  limited.policy.members = ["eli"];
+  limited.policy.permissions = ["read"];
+  for (const task of limited.proposal.tasks) task.permissions = ["read"];
+  await assert.rejects(next.startRun("eli", "two", limited), /NO_CAPABILITY/);
+  limited.proposal.tasks[1].requires = needs.slice(0, 2);
+  const run = await next.startRun("eli", "two", limited);
+  assert.deepEqual((await run.inventory("eli")).installed, [
+    "contrast",
+    "designer",
+  ]);
+  assert.deepEqual((await run.staffing("eli")).hires, []);
+  assert.doesNotMatch(
+    JSON.stringify(await run.history("eli")),
+    /\b(ines|leo|one)\b|reader/,
+  );
 });
 
 test("sin configurar RRHH el proyecto nuevo puede usar lo ya aprobado y no contratar", async (t) => {
