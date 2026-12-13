@@ -448,7 +448,7 @@ test("dos líderes aprovechan ambos grupos y una planificación simultánea empi
   }
   assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
 });
-function studioDOM(t) {
+function studioDOM(t, contexts = []) {
   class Element {
     children = [];
     textContent = "";
@@ -472,7 +472,8 @@ function studioDOM(t) {
       return new Element();
     }
     focus() {}
-    getContext() {
+    getContext(type) {
+      contexts.push(type);
       return null;
     }
   }
@@ -530,7 +531,9 @@ function studioDOM(t) {
 }
 test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
   const { studio } = await import("../src/view/studio.mjs");
-  const { get, stream } = studioDOM(t);
+  const errors = t.mock.method(console, "error", () => {});
+  const contexts = [];
+  const { get, stream } = studioDOM(t, contexts);
   const calls = [];
   const adapters = {
     mountAudio: () => ({ update: (state) => calls.push(state), dispose() {} }),
@@ -561,6 +564,8 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
   );
   assert.equal(get("members").children.length, 0);
   assert.equal(get("live").textContent, "Sin conexión");
+  assert.equal(errors.mock.callCount(), 0);
+  assert.deepEqual(contexts, ["webgl2", "webgl2"]);
 });
 test("el ejemplo local comparte las acciones entre pestañas y solo permite cambios desde su origen", async () => {
   const { localEvents } = await import("../examples/office-run.mjs");
@@ -660,6 +665,7 @@ test("una sola mezcla sigue las poses dibujadas y exige una planta confirmada", 
   const { studio } = await import("../src/view/studio.mjs");
   const { get, stream, tick, events } = studioDOM(t);
   location.protocol = "https:";
+  get("view").getContext = () => ({});
   location.hash += "&floors=1";
   let poll,
     session = "one",
@@ -759,6 +765,7 @@ test("el audio de la sesión sin plantas se corta al perder el flujo o WebGL", a
   const { studio } = await import("../src/view/studio.mjs");
   const { get, stream } = studioDOM(t);
   location.protocol = "https:";
+  get("view").getContext = () => ({});
   for (const reason of ["events", "gpu"]) {
     let active;
     await studio(

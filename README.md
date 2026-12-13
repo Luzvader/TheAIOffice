@@ -2,7 +2,7 @@
 
 Una oficina virtual 3D de agentes para personas y equipos. La idea es poder instalarla en un PC o servidor propio, hablar en privado con un CEO y compartir encargos concretos con un equipo de especialistas.
 
-**Oficina 3D de prueba con datos ficticios.** Puedes explorar una jornada de ejemplo, simular el reparto de un encargo o seguir una ejecución desde un servidor HTTPS. El ensayo local permite comprobar el aislamiento de sesiones y proyectos en PostgreSQL sin cuentas de proveedores de IA.
+**Oficina 3D de prueba con datos ficticios.** Puedes explorar una jornada de ejemplo, editar la oficina de un proyecto, simular el reparto de un encargo o seguir una ejecución desde un servidor HTTPS. El ensayo local permite comprobar el aislamiento de sesiones y proyectos en PostgreSQL sin cuentas de proveedores de IA.
 
 ## Probar la oficina
 
@@ -26,6 +26,7 @@ En **Sonido** puedes activar efectos y música por separado. La oficina se abre 
 
 | Para probar | Comando |
 | --- | --- |
+| [Editor de proyectos y personajes](#recorrer-y-editar-una-oficina) en http://127.0.0.1:4173/studio | `npm run office` |
 | [Tablero compartido y visitas entre plantas](#delegar-en-suboficinas) con dos perfiles de navegador | `npm run office:floors` |
 | Solicitudes a RRHH, revisión independiente y reutilización del equipo en la terminal | `npm run office:hiring` |
 | Vista previa, aplicación y retirada del paquete Mediterráneo en la terminal | `npm run office:designs` |
@@ -58,6 +59,18 @@ El [adaptador HTTPS](src/identity.ts) es independiente de la demo. Ejecuta `awai
 - `POST /logout` con `{}` revoca la sesión. En el servidor, `revokeSessions(pool, workspaceId, userId)` revoca todas las de una persona en esa instalación. La sesión dura una hora por defecto (`ttlSeconds`). Otra sesión de la misma persona no puede abrir esos hilos.
 
 Las copias de la base incluyen sesiones y mensajes. Una restauración puede recuperar sesiones revocadas después de la copia. Mantén los ensayos aislados y usa solo datos ficticios.
+
+## Recorrer y editar una oficina
+
+Ejecuta `npm run office` y abre [el estudio local](http://127.0.0.1:4173/studio). Prueba los proyectos ficticios `portal` y `web`. El servidor de ejemplo conserva cada plano y sus cambios en memoria hasta que lo pares. El [recorrido original](http://127.0.0.1:4173/) sigue disponible.
+
+- Elige **Equipo** y selecciona un agente para ver su actividad. Los botones inferiores enfocan las salas del plano. Sin WebGL se muestra directamente la lista. Si el dispositivo pide movimiento reducido, la cámara cambia al instante y la animación empieza en pausa.
+- En **Proyecto**, el manager puede cambiar el nombre y el tema de la oficina, elegir un puesto y ajustar nombre, aspecto y género opcional. Prueba **Vista previa**, **Descartar cambios** o **Guardar cambios**. Los ajustes de **Diseño** son preferencias de este navegador.
+- En **Importar nombres desde TXT**, elige un archivo UTF-8 de hasta 64 KiB, con un nombre por línea y un máximo de 500 nombres distintos de 18 caracteres. Revisa la lista normalizada y usa **Repartir nombres** para el equipo o **Puesto al azar** para el agente elegido. El modo combinado incluye los nombres de ejemplo. En modo exclusivo, amplía el archivo si faltan nombres. Solo los nombres asignados se envían al guardar.
+
+En un servidor HTTPS que sirva [los recursos del estudio](examples/studio-assets.mjs) junto al adaptador de producto, abre `/studio` con el código de acceso de prueba o reutiliza la sesión actual. También puedes abrir `/studio#project=portal` con una sesión vigente. La vista consulta `GET /projects/{projectId}/office/access` para mostrar la edición. El servidor comprueba de nuevo los permisos al guardar. El campo opcional `gender` de cada puesto admite `woman`, `man`, `nonbinary` o `null` para quitarlo.
+
+Elige un encargo compartido en **Proyecto** para seguir sus eventos. Al cambiar de proyecto o perder acceso se descartan el equipo, las tareas y los borradores locales. Para reconectar, vuelve a abrir la oficina. Se recupera el plano guardado y se inicia una nueva suscripción.
 
 ## Probar las oficinas por proyecto
 

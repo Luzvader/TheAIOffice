@@ -758,3 +758,16 @@ test("la lectura y la aceptación exigen todos los intentos liquidados exactamen
   );
   assert.equal(await queue.balance("alma", "portal"), 55);
 });
+
+test("el estudio solo ofrece editar al manager de este proyecto, también tras cambiar de rol", async (t) => {
+  const { call, reader, owner, roles } = await setup(t);
+  const route = office + "/access";
+  assert.deepEqual(await call(owner, route), { canEdit: true });
+  assert.deepEqual(await call(reader, route), { canEdit: false });
+  roles.set("teo", "manager");
+  assert.deepEqual(await call(reader, route), { canEdit: false });
+  roles.set("alma", "member");
+  assert.deepEqual(await call(owner, route), { canEdit: false });
+  await call(owner, route, {}, 403);
+  await call({}, route, undefined, 403);
+});

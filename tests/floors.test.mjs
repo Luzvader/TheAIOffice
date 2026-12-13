@@ -802,6 +802,7 @@ test("the local building serves its board and never exposes files outside the de
     "floor-scene.mjs",
     "stage.mjs",
     "model.mjs",
+    "project-model.mjs",
     "people.mjs",
     "day.mjs",
     "layout.mjs",
@@ -822,6 +823,10 @@ test("the local building serves its board and never exposes files outside the de
   assert.match(studio.body, /id="sound-toggle"/);
   for (const name of [
     "studio.mjs",
+    "project.mjs",
+    "editor.mjs",
+    "studio-link.mjs",
+    "project-ui.mjs",
     "audio-panel.mjs",
     "office.mjs",
     "activity.mjs",
@@ -833,7 +838,7 @@ test("the local building serves its board and never exposes files outside the de
   ]) {
     assert.match((await get("/" + name)).type, /^text\/javascript\b/, name);
   }
-  for (const name of ["office.css", "studio.css", "audio.css"])
+  for (const name of ["office.css", "studio.css", "audio.css", "project.css"])
     assert.match((await get("/" + name)).type, /^text\/css\b/, name);
   const link = new URL(demo.studio);
   assert.equal(link.origin, demo.origin);

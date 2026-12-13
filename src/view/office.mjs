@@ -192,10 +192,15 @@ export function mount(root) {
   };
 }
 if (typeof document !== "undefined") {
-  const project = mount(document);
+  const project = location.pathname === "/studio" ? null : mount(document);
   import("./studio.mjs")
     .then(({ studio }) => studio(project, labels))
     .catch(() => {
+      if (!project) {
+        document.body.textContent =
+          "No se pudo abrir la oficina. Recarga la página para volver a intentarlo.";
+        return;
+      }
       document.getElementById("studio").hidden = true;
       document.getElementById("project").hidden = false;
       document.getElementById("unavailable").hidden = false;

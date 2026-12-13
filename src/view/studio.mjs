@@ -1,4 +1,12 @@
-import { rooms, staff as demo, day, period, chapters } from "./day.mjs";
+import { projectLayout, projectStaff, projectActivity } from "./project.mjs";
+import { projectUI } from "./project-ui.mjs";
+import {
+  rooms as defaults,
+  staff as demo,
+  day,
+  period,
+  chapters,
+} from "./day.mjs";
 import { activity, cast } from "./activity.mjs";
 import { runPath, subscribe, watchFloors } from "./link.mjs";
 import { settings, floorName } from "./settings.mjs";
@@ -38,6 +46,11 @@ export async function studio(project, labels, adapters = {}) {
   const speeds = [1, 1.5, 2, 0.5];
   let speed = 0,
     paused = reduced.matches;
+  const projectMode = location.pathname === "/studio";
+  let rooms = defaults,
+    plan,
+    floorPlan,
+    editor;
   let current = rooms[0],
     selected = null;
   let time = chapters[0].time,
@@ -45,7 +58,7 @@ export async function studio(project, labels, adapters = {}) {
     frame;
   let view;
   const query = new URLSearchParams(location.hash.slice(1));
-  const remote = query.has("project") || query.has("run");
+  const remote = projectMode || query.has("project") || query.has("run");
   const example =
     location.hash === "#local" &&
     location.protocol === "http:" &&
@@ -73,6 +86,7 @@ export async function studio(project, labels, adapters = {}) {
   const options = settings({
     scope: remote ? "session/" + scope : scope,
     remote,
+    projectMode,
     example,
     change: (manualFloor) => {
       if (manualFloor && trip) {
@@ -82,7 +96,7 @@ export async function studio(project, labels, adapters = {}) {
     },
     invite,
   });
-  const followsFloors = remote && query.get("floors") === "1";
+  const followsFloors = !projectMode && remote && query.get("floors") === "1";
   let authorized = [],
     poses = [];
   const audio = (adapters.mountAudio ?? mountAudio)(
@@ -155,7 +169,11 @@ export async function studio(project, labels, adapters = {}) {
         if (line.textContent !== text) line.textContent = text;
       }
     for (const person of staff) {
-      const detail = person.state ? labels[person.state] : "";
+      const detail = person.state
+        ? labels[person.state]
+        : projectMode
+          ? "Sin actividad publicada"
+          : "";
       const { place, action } = sample(person, time);
       const where = rooms.find((r) => r.id === place)?.label;
       const activity = actions[action] + (where ? " · " + where : "");
@@ -179,7 +197,9 @@ export async function studio(project, labels, adapters = {}) {
     const style = options.style(floor);
     guided = day(style);
     if (rebuild) {
-      main = activity(options.style(0));
+      main = floorPlan
+        ? projectActivity(floorPlan)
+        : activity(options.style(0));
       main.update(roster, true, !!trip);
     }
     const lead = { ...subCEO, title: floorName(trip?.level ?? floor) };
@@ -196,7 +216,7 @@ export async function studio(project, labels, adapters = {}) {
       staff,
       sample,
       cards,
-      style,
+      style: floorPlan ? { ...style, project: floorPlan } : style,
       mode: trip?.mode ?? options.connection(),
       upper: floor > 0,
     });
@@ -303,7 +323,8 @@ export async function studio(project, labels, adapters = {}) {
     $("advance").hidden = !example || !roster.length || !!floor;
     $("link-message").textContent = live ? status : "";
     $("retry").hidden = !live || connected;
-    $("link-lost").hidden = !live || connected || status !== "Sin conexión";
+    $("link-lost").hidden =
+      projectMode || !live || connected || status !== "Sin conexión";
     setNext();
     icon($("pause"), stopped ? "play" : "pause");
     label($("pause"), stopped ? "Reproducir" : "Pausar");
@@ -325,6 +346,7 @@ export async function studio(project, labels, adapters = {}) {
     if (trip && manual) trip.follow = person?.id === 9;
     current = room;
     selected = person;
+    editor?.details(person);
     menu(false);
     $("following").hidden = !person;
     if (!person) {
@@ -350,15 +372,19 @@ export async function studio(project, labels, adapters = {}) {
     select(rooms[0]);
     $("rooms").firstElementChild.focus({ preventScroll: true });
   }
-  for (const room of rooms) {
-    const button = document.createElement("button");
-    button.dataset.room = room.id;
-    button.setAttribute("aria-label", room.label);
-    icon(button, room.id);
-    button.append(caption("span", room.label));
-    button.onclick = () => select(room);
-    $("rooms").append(button);
+  function navigation() {
+    $("rooms").replaceChildren();
+    for (const room of rooms) {
+      const button = document.createElement("button");
+      button.dataset.room = room.id;
+      button.setAttribute("aria-label", room.label);
+      icon(button, room.icon ?? room.id);
+      button.append(caption("span", room.label));
+      button.onclick = () => select(room);
+      $("rooms").append(button);
+    }
   }
+  navigation();
   function members() {
     list.clear();
     $("members").replaceChildren();
@@ -374,7 +400,7 @@ export async function studio(project, labels, adapters = {}) {
       title.append(line);
       button.append(mark, title);
       button.onclick = () => follow(person);
-      if (noGPU) button.disabled = true;
+      if (noGPU && !projectMode) button.disabled = true;
       $("members").append(button);
     }
     const extras = floor ? [] : roster.filter((p) => !p.id);
@@ -393,7 +419,7 @@ export async function studio(project, labels, adapters = {}) {
 
   let lastDetail = 0;
   function loop(now) {
-    if ($("studio").hidden) return;
+    if ($("studio").hidden || (projectMode && !connected)) return;
     const dt = previous ? Math.min((now - previous) / 1000, 0.1) : 0;
     previous = now;
     if (!paused && online()) {
@@ -443,11 +469,15 @@ export async function studio(project, labels, adapters = {}) {
   }
   $("studio").hidden = false;
   $("project").hidden = true;
+  if (projectMode) $("studio").classList.add("in-project", "locked");
   $("to-project").onclick = portal;
   try {
+    if (!$("view").getContext("webgl2", { antialias: true, alpha: true }))
+      throw new Error("NO_WEBGL");
     const stage = adapters.stage ?? (await import("./stage.mjs")).stage;
     view = stage($("view"), $("speeches"), follow, () => {
       selected = null;
+      editor?.details(null);
       if (trip) trip.follow = false;
       $("following").hidden = true;
     });
@@ -455,8 +485,10 @@ export async function studio(project, labels, adapters = {}) {
     fallback();
     if (!live) return;
   }
-  configure();
-  poses = view.draw(time, 0, true) ?? [];
+  if (!projectMode) {
+    configure();
+    poses = view.draw(time, 0, true) ?? [];
+  }
   $("view").onclick = (e) => {
     if (
       options.connection() &&
@@ -616,7 +648,60 @@ export async function studio(project, labels, adapters = {}) {
       };
     }
   }
-  if (live) {
+  if (projectMode) {
+    editor = projectUI({
+      options,
+      inspect: (desk) =>
+        select(
+          current,
+          staff.find((p) => p.desk === desk),
+          false,
+        ),
+      clear() {
+        cancelAnimationFrame(frame);
+        connected = false;
+        silence();
+        plan = floorPlan = undefined;
+        roster = [];
+        rooms = defaults;
+        current = rooms[0];
+        selected = null;
+        navigation();
+        configure();
+        $("view").hidden = true;
+        $("speeches").hidden = true;
+      },
+      apply(next, snapshot) {
+        const first = !connected;
+        const changed = JSON.stringify(plan) !== JSON.stringify(next);
+        const people = projectStaff(next, snapshot);
+        connected = true;
+        status = location.protocol === "https:" ? "En directo" : "Ejemplo";
+        if (changed) {
+          plan = next;
+          floorPlan = projectLayout(plan);
+          rooms = floorPlan.rooms;
+          current = rooms.find((r) => r.id === current.id) ?? rooms[0];
+          roster = people;
+          navigation();
+          configure();
+        } else {
+          for (const actor of roster)
+            actor.state = people.find((p) => p.desk === actor.desk).state;
+          main.update(roster, paused || noGPU);
+          editor?.details(selected);
+          renderDetails();
+          view.invalidate();
+        }
+        if (first) {
+          $("view").hidden = false;
+          $("speeches").hidden = false;
+          poses = view.draw(time, 0, true) ?? [];
+          open();
+        }
+      },
+    });
+  } else if (live) {
     try {
       if (remote && location.protocol !== "https:")
         throw new Error("HTTPS_REQUIRED");
@@ -658,11 +743,11 @@ export async function studio(project, labels, adapters = {}) {
   }
   window.addEventListener("hashchange", () => location.reload());
   window.addEventListener("pagehide", (e) => {
-    if (live) update(null);
+    if (live && !projectMode) update(null);
     if (!e.persisted) audio.dispose();
   });
   window.addEventListener("pageshow", (e) => {
     if (live && e.persisted) location.reload();
   });
-  if (!$("studio").hidden) open();
+  if (!projectMode && !$("studio").hidden) open();
 }
