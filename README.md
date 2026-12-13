@@ -15,6 +15,19 @@ npm run demo
 
 La demo no necesita cuentas, claves de API ni acceso a modelos.
 
+## Probar las sesiones web
+
+Con PostgreSQL 16 y OpenSSL 3 en el PATH, ejecuta `node --test tests/identity.test.mjs`. Las pruebas crean un servidor HTTPS de bucle local con un certificado efímero y un proveedor simulado. Dos clientes recuperan sus propios hilos tras reiniciar el servidor. También se ensayan caducidad, cierre de sesión, pérdida de acceso y restauración en una base aislada.
+
+El [adaptador HTTPS](src/identity.ts) es independiente de la demo. Ejecuta `await migrateIdentity(pool)` y pasa `createIdentityHandler(pool, config)` a `https.createServer`. Configura `workspaceId`, un `origin` HTTPS exacto sin barra final y dos funciones de servidor. `exchange(code)` debe validar y consumir un código de un solo uso y devolver `{ workspaceId, userId, mfa }`. `resolveRole(workspaceId, userId, signal)` devuelve el rol vigente o `null` para denegar acceso. El adaptador debe cancelar su consulta al recibir la señal de aborto. El servidor espera un máximo de dos segundos por el rol, fuera de la transacción. El rol `admin` exige `mfa: true`, incluso tras un cambio de rol. No hay un proveedor real incluido.
+
+- Usa POST con el mismo origen, `Content-Type: application/json` y la cabecera `X-Office-CSRF`. Para `/login` envía `{ code }` y el valor de cabecera `login`. Conserva la cookie y usa el campo `csrf` de la respuesta en las siguientes mutaciones. Recupera ese campo con `GET /session`.
+- En `/projects/{projectId}/threads`, POST con `{ text }` crea un hilo y devuelve `{ threadId }`. GET lista los hilos de esa sesión. Añade `/{threadId}` para leer los mensajes o `/{threadId}/messages` para enviar otro con POST.
+- `GET /projects/{projectId}/runs/{correlationId}/events` emite instantáneas SSE de puesto, rol, estado y versión. El servidor revalida el acceso en cada sondeo, con una pausa de 250 ms entre ellos. Una actualización de la afiliación puede exigir reconectar.
+- `POST /logout` con `{}` revoca la sesión. En el servidor, `revokeSessions(pool, workspaceId, userId)` revoca todas las de una persona en esa instalación. La sesión dura una hora por defecto (`ttlSeconds`). Otra sesión de la misma persona no puede abrir esos hilos.
+
+Las copias de la base incluyen sesiones y mensajes. Una restauración puede recuperar sesiones revocadas después de la copia. Mantén los ensayos aislados y usa solo datos ficticios.
+
 ## Probar la persistencia
 
 Para `npm run check` y `npm test` necesitas PostgreSQL 16 con sus herramientas de servidor y cliente en Linux o macOS. Ejecuta las pruebas con un usuario sin privilegios de root. Comprueba que `pg_config --bindir` apunta al directorio de los binarios de la versión 16. Si usas Homebrew, puedes seleccionarlo con `export PATH="$(brew --prefix postgresql@16)/bin:$PATH"`.

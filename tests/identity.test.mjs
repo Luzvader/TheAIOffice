@@ -494,3 +494,20 @@ test("un proveedor bloqueado no retiene la sesión durante una revocación", asy
   await request;
   assert.equal(immediate, true);
 });
+
+test("el plazo del rol deniega el inicio aunque el proveedor no responda", async (t) => {
+  const { serve, pool, issue } = await setup(t);
+  let deadline;
+  const { call } = await serve(pool, {
+    async resolveRole(_workspace, _user, signal) {
+      deadline = signal;
+      return new Promise(() => {});
+    },
+  });
+  await call(403, "/login", {}, { code: issue(alice) });
+  assert.equal(deadline.aborted, true);
+  assert.equal(
+    (await pool.query("SELECT 1 FROM office.web_sessions")).rowCount,
+    0,
+  );
+});
