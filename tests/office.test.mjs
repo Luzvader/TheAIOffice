@@ -1,0 +1,238 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { planWork } from "../src/office.ts";
+
+function fixture(name) {
+  return JSON.parse(
+    readFileSync(
+      new URL("../examples/" + name + ".json", import.meta.url),
+      "utf8",
+    ),
+  );
+}
+
+function simulate(change = () => {}, actor = "ines") {
+  const policy = fixture("project");
+  const plan = fixture("plan");
+  change(plan.tasks, policy, plan);
+  return planWork(policy, actor, plan);
+}
+
+test("el CEO reparte cinco encargos sin contar dos veces el presupuesto", () => {
+  const result = simulate();
+  assert.equal(result.reservedTokens, 8500);
+  assert.deepEqual(
+    result.assignments.map((a) => [a.id, a.parentId, a.model]),
+    [
+      ["plan", null, "api-pro"],
+      ["ux", "plan", "local-pro"],
+      ["design", "ux", "local-base"],
+      ["qa", "ux", "local-base"],
+      ["audit", "plan", "local-pro"],
+    ],
+  );
+  assert.equal(
+    result.assignments[2].acceptance,
+    fixture("plan").tasks[2].acceptance,
+  );
+  assert.deepEqual(simulate(undefined, "leo"), result);
+});
+
+test("la escena solo recibe puesto, rol y estado", () => {
+  const { scene } = simulate();
+  assert.equal(scene.length, 5);
+  assert.deepEqual(scene[0], { desk: 1, role: "ceo", state: "planned" });
+  for (const event of scene)
+    assert.deepEqual(Object.keys(event).sort(), ["desk", "role", "state"]);
+});
+
+test("el contrato excluye chat y campos extra, incluso en los errores", () => {
+  for (const level of ["plan", "task"]) {
+    assert.throws(
+      () =>
+        simulate((tasks, _, plan) => {
+          (level === "plan" ? plan : tasks[1]).privateChat = "CENTINELA";
+        }),
+      { message: "INVALID_PLAN" },
+    );
+  }
+});
+
+test("un actor ajeno al proyecto queda fuera", () => {
+  assert.throws(() => simulate(undefined, "eva"), /FORBIDDEN/);
+});
+
+for (const key of ["workspaceId", "projectId"]) {
+  test("no permite cambiar " + key, () => {
+    assert.throws(
+      () =>
+        simulate((_, __, plan) => {
+          plan[key] = "otro";
+        }),
+      /FORBIDDEN/,
+    );
+  });
+}
+
+for (const role of ["infrastructure", "ciso"]) {
+  test(role + " puede liderar especialistas con los mismos límites", () => {
+    const result = simulate((t) => {
+      t[1].role = role;
+    });
+    assert.equal(result.assignments[1].role, role);
+  });
+}
+
+const rejected = [
+  [
+    "dos raíces",
+    (t) => {
+      t[1].parentId = null;
+    },
+    /HIERARCHY/,
+  ],
+  [
+    "raíz sin CEO",
+    (t) => {
+      t[0].role = "leader";
+    },
+    /HIERARCHY/,
+  ],
+  [
+    "ciclo",
+    (t) => {
+      t[1].parentId = "design";
+    },
+    /HIERARCHY/,
+  ],
+  [
+    "identificador duplicado",
+    (t) => {
+      t[3].id = "ux";
+    },
+    /DUPLICATE/,
+  ],
+  [
+    "un especialista intenta delegar",
+    (t) => {
+      t[3].parentId = "design";
+    },
+    /HIERARCHY/,
+  ],
+  [
+    "un líder nombra a su propio auditor",
+    (t) => {
+      t[4].parentId = "ux";
+    },
+    /HIERARCHY/,
+  ],
+  [
+    "un auditor pide editar",
+    (t) => {
+      t[4].permissions.push("draft");
+    },
+    /PERMISSION/,
+  ],
+  [
+    "permisos por encima del líder",
+    (t) => {
+      t[3].permissions.push("review");
+    },
+    /PERMISSION/,
+  ],
+  [
+    "permisos por encima del proyecto",
+    (_, p) => {
+      p.permissions = ["read"];
+    },
+    /PERMISSION/,
+  ],
+  [
+    "acción desconocida",
+    (t) => {
+      t[3].permissions.push("shell");
+    },
+    /INVALID_PLAN/,
+  ],
+  [
+    "tope del proyecto",
+    (_, p) => {
+      p.tokenLimit = 8999;
+    },
+    /BUDGET/,
+  ],
+  [
+    "tope del líder compartido entre hijos",
+    (t) => {
+      t[1].limit = 4999;
+    },
+    /BUDGET/,
+  ],
+  [
+    "límites de hijos superiores al saldo aunque gasten menos",
+    (t) => {
+      t[4].limit = 2501;
+    },
+    /BUDGET/,
+  ],
+  [
+    "consumo superior al límite propio",
+    (t) => {
+      t[3].tokens++;
+    },
+    /BUDGET/,
+  ],
+  [
+    "tokens negativos",
+    (t) => {
+      t[1].tokens = -1;
+    },
+    /INVALID_PLAN/,
+  ],
+  [
+    "el proyecto exige ejecución local",
+    (_, p) => {
+      p.localOnly = true;
+    },
+    /LOCAL_ONLY/,
+  ],
+  [
+    "el hijo intenta abandonar el equipo local",
+    (t) => {
+      t[2].localOnly = false;
+    },
+    /LOCAL_ONLY/,
+  ],
+  [
+    "solo queda una API para esfuerzo alto",
+    (_, p) => {
+      p.models.splice(1, 1);
+    },
+    /NO_MODEL/,
+  ],
+  [
+    "id de modelo ambiguo",
+    (_, p) => {
+      p.models[2].id = "local-pro";
+    },
+    /INVALID_POLICY/,
+  ],
+];
+
+for (const [name, change, reason] of rejected) {
+  test("bloquea el plan completo cuando hay " + name, () => {
+    assert.throws(() => simulate(change), reason);
+  });
+}
+
+test("la demo se ejecuta sin proveedor ni claves", () => {
+  const stdout = execFileSync(process.execPath, ["examples/demo.mjs"], {
+    encoding: "utf8",
+    env: {},
+  });
+  assert.match(stdout, /8500/);
+  assert.match(stdout, /local-pro/);
+  assert.match(stdout, /api-pro/);
+});

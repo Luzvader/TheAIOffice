@@ -1,0 +1,28 @@
+{
+  "workspaceId": "estudio",
+  "projectId": "portal",
+  "members": ["ines", "leo"],
+  "localOnly": false,
+  "tokenLimit": 10000,
+  "permissions": ["read", "draft", "review"],
+  "models": [
+    {
+      "id": "local-base",
+      "location": "local",
+      "efforts": ["low", "medium"],
+      "costPerMillion": 2
+    },
+    {
+      "id": "local-pro",
+      "location": "local",
+      "efforts": ["medium", "high"],
+      "costPerMillion": 6
+    },
+    {
+      "id": "api-pro",
+      "location": "cloud",
+      "efforts": ["medium", "high"],
+      "costPerMillion": 4
+    }
+  ]
+}

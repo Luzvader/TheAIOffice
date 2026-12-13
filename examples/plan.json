@@ -1,0 +1,66 @@
+{
+  "workspaceId": "estudio",
+  "projectId": "portal",
+  "tasks": [
+    {
+      "id": "plan",
+      "parentId": null,
+      "role": "ceo",
+      "goal": "Coordinar el rediseño del alta de clientes.",
+      "acceptance": "Entregar el flujo y un dictamen independiente.",
+      "permissions": ["read", "draft", "review"],
+      "effort": "high",
+      "localOnly": false,
+      "tokens": 1500,
+      "limit": 9000
+    },
+    {
+      "id": "ux",
+      "parentId": "plan",
+      "role": "leader",
+      "goal": "Repartir el trabajo de UX con datos internos.",
+      "acceptance": "Cubrir alta válida y errores de formulario.",
+      "permissions": ["read", "draft"],
+      "effort": "high",
+      "localOnly": true,
+      "tokens": 1200,
+      "limit": 5000
+    },
+    {
+      "id": "design",
+      "parentId": "ux",
+      "role": "specialist",
+      "goal": "Diseñar el formulario para móvil.",
+      "acceptance": "El boceto incluye etiquetas y mensajes de error.",
+      "permissions": ["read", "draft"],
+      "effort": "medium",
+      "localOnly": true,
+      "tokens": 2300,
+      "limit": 2300
+    },
+    {
+      "id": "qa",
+      "parentId": "ux",
+      "role": "specialist",
+      "goal": "Preparar los casos de QA.",
+      "acceptance": "Incluir un caso válido y otro sin correo.",
+      "permissions": ["read"],
+      "effort": "low",
+      "localOnly": true,
+      "tokens": 1500,
+      "limit": 1500
+    },
+    {
+      "id": "audit",
+      "parentId": "plan",
+      "role": "auditor",
+      "goal": "Contrastar las evidencias con el encargo.",
+      "acceptance": "Emitir un dictamen por requisito sin modificar el trabajo.",
+      "permissions": ["read", "review"],
+      "effort": "high",
+      "localOnly": true,
+      "tokens": 2000,
+      "limit": 2000
+    }
+  ]
+}
