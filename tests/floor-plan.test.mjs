@@ -304,3 +304,50 @@ test("el nombre de un puesto no supera las 18 unidades UTF-16 que admite el edit
   assert.equal(make(" " + label + " ").agents[5].name, label);
   assert.throws(() => make(label + "a"));
 });
+
+test("una ampliación con «Agente 6» ya asignado permite seguir guardando desde el editor", async () => {
+  const { changeSet } = await import("../src/view/editor.mjs");
+  const seed = randomUUID();
+  const agents = [
+    { desk: 1, name: "Agente 6" },
+    { desk: 3, name: "AGENTE 6 (2)" },
+  ];
+  const plan = (agentTeams) =>
+    createOfficePlan("norte", "portal", seed, {
+      theme: "sea",
+      agentLimit: 100,
+      agents,
+      agentTeams,
+    });
+  const base = plan([]);
+  const first = plan(["Web"]);
+  assert.deepEqual(first.agents.slice(0, 5), base.agents);
+  assert.deepEqual(changeSet(first, { ...first, theme: "sun" }), {
+    theme: "sun",
+  });
+  const full = plan(Array(95).fill("Web"));
+  assert.deepEqual(full.agents.slice(0, 6), first.agents);
+  assert.equal(full.agents[6].name, "Agente 7");
+  assert.deepEqual(changeSet(full, { ...full, theme: "iris" }), {
+    theme: "iris",
+  });
+  assert.deepEqual(plan(full.agentTeams), full);
+});
+
+test("los nombres de reserva respetan las equivalencias del editor y las personalizaciones del anexo", async () => {
+  const { changeSet } = await import("../src/view/editor.mjs");
+  const seed = randomUUID();
+  const agents = [
+    { desk: 2, name: "ＡgEnTe  ７" },
+    { desk: 6, name: "Agente 8" },
+    { desk: 10, name: "Agente 9" },
+  ];
+  const plan = createOfficePlan("norte", "portal", seed, {
+    agentTeams: Array(5).fill("QA"),
+    agents,
+  });
+  for (const { desk, name } of agents)
+    assert.equal(plan.agents[desk - 1].name, name);
+  const draft = { ...plan, theme: plan.theme === "sea" ? "iris" : "sea" };
+  assert.equal(changeSet(plan, draft).theme, draft.theme);
+});
