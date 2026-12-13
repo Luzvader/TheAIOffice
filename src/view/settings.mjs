@@ -1,4 +1,6 @@
 import { design, layoutKey, loadLayout, saveLayout } from "./layout.mjs";
+import { capacity } from "./staffing.mjs";
+import { mountStaffing } from "./staffing-ui.mjs";
 import { runPath } from "./link.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +53,46 @@ export function settings({
     } catch {
       return false;
     }
+  }
+  const teams = new Map();
+  const staffingKey = (n) => "office.staffing.v1/" + scope + "/" + n;
+  let mountedFloor, unmount;
+  function staffing(n) {
+    if (!teams.has(n)) {
+      let settings;
+      try {
+        const saved = storage.getItem(staffingKey(n));
+        if (saved) settings = capacity(8, JSON.parse(saved));
+      } catch {
+        // La jornada puede continuar con los ocho puestos iniciales.
+      }
+      teams.set(n, settings ?? capacity(8));
+    }
+    return teams.get(n);
+  }
+  function showStaffing(n) {
+    if (mountedFloor === n) return;
+    unmount?.();
+    unmount = undefined;
+    mountedFloor = n;
+    $("floor-team-settings").hidden = n === undefined;
+    if (n === undefined) return;
+    unmount = mountStaffing($("floor-staffing"), {
+      base: 8,
+      settings: staffing(n),
+      onChange(next) {
+        const value = capacity(8, next, staffing(n));
+        teams.set(n, value);
+        try {
+          storage.setItem(staffingKey(n), JSON.stringify(value));
+          $("settings-status").textContent = "";
+        } catch {
+          $("settings-status").textContent =
+            "Equipo aplicado solo a esta pestaña.";
+        }
+        change();
+      },
+    });
   }
   const inputs = [...document.querySelectorAll("[data-design]")];
   for (const input of [
@@ -279,7 +321,9 @@ export function settings({
       levels = next;
       select(levels.includes(active) ? active : (levels[0] ?? 0));
     },
-    displayFloor(n) {
+    staffing,
+    displayFloor(n, editable) {
+      showStaffing(editable && !remote && !example ? n : undefined);
       $("floor-link").querySelector("span").textContent = floorName(n);
     },
   };

@@ -79,7 +79,7 @@
   shape-rendering: auto;
   flex: none;
 }
-#studio button {
+#studio button:not(:where(.staffing-panel *)) {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -104,7 +104,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#studio button:hover {
+#studio button:not(:where(.staffing-panel *)):hover {
   background: #f9e3ca;
 }
 #studio button:focus-visible {
@@ -518,7 +518,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px 12px;
 }
-#office-menu label {
+#office-menu label:not(.staffing-field) {
   display: block;
   font-size: 14px;
   font-weight: 600;
@@ -581,7 +581,7 @@
 #office-menu .footer {
   margin-top: 17px;
 }
-#office-menu p:not(:empty),
+#office-menu p:not(:empty, .staffing-panel *),
 #members-empty {
   font-size: 14px;
   margin: 12px 2px 3px;
@@ -596,10 +596,25 @@
 #studio #advance:hover {
   background: #194a40;
 }
-#studio :is(#floor-panel, #run-panel) button {
+#studio :is(#floor-panel, #run-panel) button:not(:where(.staffing-panel *)) {
   width: 100%;
   margin: 6px 0;
   border: 1px solid #dfc5ae;
+}
+#office-menu .staffing-panel {
+  background: #f3f7ef;
+  padding: 14px;
+  margin: 8px 0 16px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+#studio #members span,
+#studio #following {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#studio #members b {
+  flex: none;
 }
 #studio #floors button {
   justify-content: flex-start;
