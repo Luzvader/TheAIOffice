@@ -570,3 +570,62 @@ test("HTTPS filters floors, rejects forged commands and shares only the approved
   await repo.removeMember("alice", "portal", "bob");
   await send(403, b);
 });
+
+for (const method of ["GET", "POST"]) {
+  test(`HTTPS floors ${method} refuses a member revoked while waiting on the project`, async (t) => {
+    const { pool, serve, roles } = await setup(t);
+    const { migrateFloors } = await import("../src/floors.ts");
+    await migrateFloors(pool);
+    const { login, call } = await serve();
+    const manager = await login(alice);
+    const member = await login(bob);
+    const path = "/projects/portal/floors";
+    await call(200, path, manager, {
+      action: "open",
+      name: "Design",
+      member: "bob",
+    });
+    const before = await call(200, path, member);
+    assert.ok(before.body.floors[1].rights.includes("create"));
+    const id = randomUUID();
+    const command =
+      method === "POST"
+        ? { action: "create", floor: 1, title: "Blocked", id }
+        : undefined;
+    const blocker = await pool.connect();
+    let pending;
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(
+        "SELECT 1 FROM office.projects WHERE workspace_id=$1 AND project_id=$2 FOR UPDATE",
+        [workspaceId, "portal"],
+      );
+      pending = Promise.allSettled([call(403, path, member, command)]);
+      // Wait until the first role lookup has completed and this request is blocked.
+      const deadline = Date.now() + 4000;
+      for (;;) {
+        const lock =
+          await blocker.query(`SELECT 1 FROM pg_locks WHERE NOT granted
+       AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`);
+        if (lock.rowCount) break;
+        assert.ok(
+          Date.now() < deadline,
+          "expected the project lock to block the request",
+        );
+        await wait(10);
+      }
+      roles.delete("bob");
+    } finally {
+      await blocker.query("ROLLBACK");
+      blocker.release();
+    }
+    const [result] = await pending;
+    const stored = await pool.query(
+      "SELECT 1 FROM office.floor_items WHERE id=$1",
+      [id],
+    );
+    assert.equal(stored.rowCount, 0);
+    if (result.status === "rejected") throw result.reason;
+    assert.equal(result.value.headers["x-office-csrf"], undefined);
+  });
+}

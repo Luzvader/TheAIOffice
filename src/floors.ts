@@ -532,7 +532,7 @@ export function createFloorSessions(
       accessId.parse(project),
       async (db, scope, role, verifyRole) => {
         const result = await projectFloors(db, scope, role, input);
-        if (role === "manager") await verifyRole();
+        await verifyRole();
         return result;
       },
     );
