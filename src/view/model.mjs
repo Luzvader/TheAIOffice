@@ -447,22 +447,24 @@ function walls(world, style) {
   windowBay(world, -7.6, -6.309, 3.61);
 }
 
-function chair(parent, x, z, angle, color) {
-  const g = group(parent, x, 0, z, angle);
+function chair(parent, x, z, angle, color, compact = false) {
+  const g = group(parent, x, 0, z, angle, "chair");
   shadow(g, 0, 0, 1.66, 1.42, 0.067);
   cylinder(g, iron, 0, 0.252, 0, 0.124, 0.373);
-  for (let i = 0; i < 5; i++) {
-    const leg = group(g, 0, 0.122, 0, i * pi * 0.4);
-    box(leg, iron, 0, 0, 0.165, 0.062, 0.054, 0.36, 1);
-    ball(leg, iron, 0, -0.045, 0.33, 0.111);
-  }
+  if (compact) cylinder(g, iron, 0, 0.108, 0, 0.69, 0.085);
+  else
+    for (let i = 0; i < 5; i++) {
+      const leg = group(g, 0, 0.122, 0, i * pi * 0.4);
+      box(leg, iron, 0, 0, 0.165, 0.062, 0.054, 0.36, 1);
+      ball(leg, iron, 0, -0.045, 0.33, 0.111);
+    }
   box(g, color, 0, 0.413, 0, 0.848, 0.163, 0.769, 2);
   box(g, color, 0, 0.765, -0.36, 0.851, 0.827, 0.19, 2).rotation.x = -0.102;
   for (const s of sides)
     box(g, color, s * 0.379, 0.583, 0.007, 0.114, 0.34, 0.613, 2);
 }
 
-function screen(parent, x, y, z, yaw, variant) {
+function screen(parent, x, y, z, yaw, variant, compact = false) {
   const g = group(parent, x, y, z, yaw, "monitor");
   box(g, iron, 0, 0.033, 0, 0.54, 0.066, 0.329, 1);
   box(g, iron, 0, 0.241, 0, 0.114, 0.461, 0.089, 1);
@@ -508,19 +510,23 @@ function screen(parent, x, y, z, yaw, variant) {
   ball(g, 0x82e0aa, 0.538, 0.282, 0.063, 0.029);
   const keyboard = group(g, 0, 0.024, 0.493, 0, "keyboard");
   box(keyboard, iron, 0, 0, 0, 0.766, 0.046, 0.304, 1);
-  for (let i = 0; i < 9; i++)
-    for (let j = 0; j < 3; j++)
-      box(
-        keyboard,
-        0xd7e3de,
-        (i - 4) * 0.078,
-        0.033,
-        (j - 1) * 0.085,
-        0.067,
-        0.034,
-        0.064,
-        1,
-      );
+  if (compact) {
+    for (let i = -1; i <= 1; i++)
+      box(keyboard, 0xd7e3de, 0, 0.033, 0.085 * i, 0.68, 0.034, 0.055);
+  } else
+    for (let i = 0; i < 9; i++)
+      for (let j = 0; j < 3; j++)
+        box(
+          keyboard,
+          0xd7e3de,
+          (i - 4) * 0.078,
+          0.033,
+          (j - 1) * 0.085,
+          0.067,
+          0.034,
+          0.064,
+          1,
+        );
   ball(g, ivory, 0.559, 0.034, 0.463, 0.137, 0.084, 0.224);
 }
 function notes(g, x, y, z, color) {
@@ -882,7 +888,96 @@ function connection(world, motion, mode, upper) {
     );
 }
 
-export function buildOffice(style = design(), mode = null, upper = false) {
+function annex(world, style, { start, end, width, benches, seats }) {
+  const wing = group(world, 0, 0, 0, 0, "annex");
+  const edge = style.project ? start : 6.762;
+  const length = end - edge;
+  const floor = group(wing, 0, 0, edge, 0, "floor");
+  box(floor, dark, 0, -0.41, length / 2, width - 0.18, 0.61, length);
+  box(floor, wood, 0, -0.19, length / 2, width, 0.3, length);
+  const boards = Math.ceil(length / 0.48);
+  for (let i = 0; i < boards; i++) {
+    box(
+      floor,
+      [0xeeb87d, 0xf1c38f, 0xe9b178, 0xf0bd86][i % 4],
+      0,
+      -0.029,
+      ((i + 0.5) * length) / boards,
+      width,
+      0.058,
+      length / boards - 0.012,
+    );
+  }
+  for (const s of sides) {
+    box(
+      floor,
+      oak,
+      s * (width / 2 - 0.065),
+      0.05,
+      length / 2,
+      0.13,
+      0.14,
+      length,
+    );
+  }
+  box(floor, oak, 0, 0.05, length - 0.065, width, 0.14, 0.13);
+  // A low landing straddles the original trim without removing it.
+  const height = style.project ? 0.24 : 0.16;
+  const front = style.project?.rooms
+    .filter((r) => r.z > r.door)
+    .sort((a, b) => a.x - b.x);
+  const x = Math.max(
+    1.3 - width / 2,
+    Math.min(width / 2 - 1.3, front?.[1]?.x ?? 0),
+  );
+  box(wing, style.wood, x, height / 2, 6.65, 2.1, height, 0.76, 1).name =
+    "landing";
+  for (const side of sides)
+    box(wing, oak, x, height / 4, 6.65 + side * 0.55, 2.1, height / 2, 0.34, 1);
+
+  for (const { x, z, width: w, color } of benches) {
+    const table = group(wing, x, 0, z, 0, "bench");
+    const mat = group(table, 0, 0, 0, 0, "rug");
+    box(mat, ivory, 0, 0.015, 0, w + 0.45, 0.03, 4.76, 1);
+    box(mat, color, 0, 0.035, 0, w + 0.31, 0.016, 4.62, 1);
+    shadow(table, 0, 0, w + 0.6, 3.8, 0.05);
+    for (const s of sides) {
+      box(table, dark, s * (w / 2 - 0.17), 0.43, 0, 0.13, 0.83, 1.98, 1);
+      box(table, color, s * (w / 2 - 0.17), 0.3, 0, 0.17, 0.12, 2.01);
+    }
+    box(table, wood, 0, 0.75, 0, w - 0.1, 0.1, 2.31);
+    box(table, style.wood, 0, 0.83, 0, w, 0.144, 2.4, 1);
+    box(table, color, 0, 1.04, 0, w - 0.15, 0.28, 0.08, 1);
+    box(table, ivory, 0, 1.19, 0, w - 0.13, 0.035, 0.1);
+    const pot = group(table, w / 2 - 0.22, 0.905, 0.28, 0, "plant");
+    cylinder(pot, ivory, 0, 0.13, 0, 0.29, 0.26, 0.29, true);
+    for (const s of sides)
+      ball(
+        pot,
+        s === 1 ? 0x84a555 : 0x478367,
+        s * 0.07,
+        0.35,
+        0,
+        0.15,
+        0.35,
+        0.16,
+      ).rotation.z = -s * 0.63;
+  }
+  for (const [id, { x, z, angle, color }] of seats) {
+    chair(wing, x, z, angle, color, true);
+    const desk = group(wing, x, 0, z, angle + pi);
+    box(desk, color, 0, 0.913, -0.99, 1.5, 0.02, 0.87, 1);
+    screen(desk, 0, 0.93, -1.23, 0, id, true);
+    mug(desk, -0.87, 0.905, -0.87, ivory);
+  }
+}
+
+export function buildOffice(
+  style = design(),
+  mode = null,
+  upper = false,
+  wing,
+) {
   const world = new Group();
   if (style.project)
     furnish(world, style, {
@@ -904,6 +999,7 @@ export function buildOffice(style = design(), mode = null, upper = false) {
     stations(world, style);
     cafe(world, style);
   }
+  if (wing?.seats.size) annex(world, style, wing);
   const hidden = [];
   world.traverse((node) => {
     if (Object.hasOwn(style, node.name) && style[node.name] === false)
@@ -911,8 +1007,15 @@ export function buildOffice(style = design(), mode = null, upper = false) {
   });
   for (const node of hidden) node.removeFromParent();
   const motion = new Group();
-  if (style.project) return { world, motion, animate() {} };
   const slide = mode ? connection(world, motion, mode, upper) : () => {};
+  if (style.project)
+    return {
+      world,
+      motion,
+      animate(t, brewing, cards, doors = 0) {
+        slide(doors);
+      },
+    };
   const transfers = [...handoffs, { from: 1, to: 9, at: 0 }].map((task) =>
     assignment(motion, task),
   );

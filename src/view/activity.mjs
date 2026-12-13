@@ -1,4 +1,5 @@
 import { staff, dispenserX } from "./day.mjs";
+import { wingLayout, wingPose } from "./expansion.mjs";
 import { layout } from "./layout.mjs";
 import { bossRoute } from "./visit.mjs";
 
@@ -12,10 +13,11 @@ const titles = {
   ciso: "Seguridad",
 };
 // Slots are places in the room. A desk is an opaque key of the current run.
-// Unseated entries remain in the accessible list, never aliased to another desk.
+// Keep the overflow identity tied to the desk, independent of delivery order.
 export function cast(snapshot) {
   const used = new Set();
-  let lead = 2;
+  let lead = 2,
+    group = 0;
   return [...snapshot]
     .sort((a, b) => a.desk - b.desk)
     .map((entry) => {
@@ -29,14 +31,29 @@ export function cast(snapshot) {
               ? [5]
               : [lead + 1, lead + 2, 3, 4, 7, 8];
       const id = slots.find((n) => !used.has(n));
-      if (id) used.add(id);
-      if (id && role === "leader") lead = id;
+      // Task projections omit team names. Only specialists follow the
+      // most recent leader; office-wide roles share a separate group.
+      if (role === "leader") group = desk;
+      if (!id) {
+        const look = ((desk - 1) % staff.length) + 1;
+        return {
+          ...entry,
+          id: 9 + desk,
+          group: role === "leader" || role === "specialist" ? group : 0,
+          look,
+          color: staff[look - 1].color,
+          name: "Puesto " + desk,
+          title: titles[role],
+        };
+      }
+      used.add(id);
+      if (role === "leader") lead = id;
       return {
         ...staff[id - 1],
         ...entry,
         id,
         room: ["specialist", "leader"].includes(role)
-          ? staff[id - 1]?.room
+          ? staff[id - 1].room
           : undefined,
         name: "Puesto " + desk,
         title: titles[role],
@@ -255,6 +272,7 @@ export function actor(destination) {
 export function activity(style) {
   const { seats } = layout(style);
   const actors = new Map();
+  const extraPoses = new Map();
   const transfers = new Map();
   const directors = new Set();
   let meeting = false;
@@ -266,8 +284,19 @@ export function activity(style) {
     turn = 0,
     nextCoffee = 9;
   function update(roster, instant = false, visiting = false) {
+    const wing = wingLayout(roster);
+    extraPoses.clear();
+    for (const p of roster)
+      if (p.id >= 10) extraPoses.set(p.id, wingPose(wing, p));
+    updateBase(
+      roster.filter((p) => p.id >= 1 && p.id <= 8),
+      instant,
+      visiting,
+    );
+  }
+  function updateBase(roster, instant, visiting) {
     const previous = people;
-    people = roster.filter((p) => p.id);
+    people = roster;
     meeting = visiting;
     for (const id of [2, 6]) {
       const lead = people.find((p) => p.id === id);
@@ -330,7 +359,7 @@ export function activity(style) {
       [...directors].every((id) => transfers.get(id)?.elapsed > 2.65)
     ) {
       directors.clear();
-      update(people, false, meeting);
+      updateBase(people, false, meeting);
     }
     if (
       !coffee &&
@@ -367,6 +396,7 @@ export function activity(style) {
     }
   }
   function pose(id) {
+    if (id >= 10) return extraPoses.get(id);
     const pos = actors.get(id)?.pose();
     if (!pos) return;
     const state = people.find((p) => p.id === id).state;

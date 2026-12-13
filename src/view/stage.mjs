@@ -3,6 +3,8 @@ import { staff as demo, rooms, sample as guided } from "./day.mjs";
 import { createPerson } from "./people.mjs";
 import { batch, hoop } from "./shapes.mjs";
 import { buildOffice } from "./model.mjs";
+import { wingLayout, wingPose } from "./expansion.mjs";
+import { boss } from "./visit.mjs";
 
 const clamp = T.MathUtils.clamp;
 const closeup = { id: "follow", width: 7 };
@@ -11,9 +13,9 @@ export function cameraFrame(width, height, room, zoom) {
   const mobile = width <= 810 && height > 550;
   const usable = height - (mobile ? 214 : height <= 550 ? 102 : 153);
   const all = room.id === "all";
-  const span = all ? (room.extended ? 34.4 : 27.7) : room.width;
+  let span = all ? (room.extended ? 34.4 : 27.7) : room.width;
   const portrait = height > width * 1.17;
-  const tall = all
+  let tall = all
     ? portrait
       ? room.extended
         ? 24
@@ -24,13 +26,21 @@ export function cameraFrame(width, height, room, zoom) {
     : room.id === "desks"
       ? 9.6
       : 7.6;
-  const scale = Math.min(width / span, Math.max(180, usable) / tall) * zoom;
-  return {
-    scale,
-    top: mobile ? 47 : 6,
-    yaw: portrait ? 0.727 : 0.317,
-    elevation: portrait ? 0.729 : 0.568,
-  };
+  const yaw = portrait ? 0.727 : 0.317;
+  const elevation = portrait ? 0.729 : 0.568;
+  if (all && room.bounds) {
+    // Orthographic extent of the entire floor, including the upper landing.
+    const { w, d, h } = room.bounds;
+    span = (w * Math.cos(yaw) + d * Math.sin(yaw)) * 1.05;
+    tall =
+      ((w * Math.sin(yaw) + d * Math.cos(yaw)) * Math.sin(elevation) +
+        h * Math.cos(elevation)) *
+      1.05;
+  }
+  const scale =
+    Math.min(width / span, Math.max(room.bounds ? 1 : 180, usable) / tall) *
+    zoom;
+  return { scale, top: mobile ? 47 : 6, yaw, elevation };
 }
 
 export function stage(
@@ -49,30 +59,24 @@ export function stage(
   const scene = new T.Scene();
   scene.add(new T.HemisphereLight(0xfff5ec, 0xffdecc, 1.61));
   const sun = new T.DirectionalLight(0xfff4e2, 1.99);
-  sun.position.set(-7, 14, 5);
   sun.castShadow = true;
-  Object.assign(sun.shadow.camera, {
-    left: -14,
-    right: 14,
-    top: 14,
-    bottom: -14,
-    near: 0.5,
-    far: 42,
-  });
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.018;
   sun.shadow.bias = -0.00015;
   sun.shadow.radius = 4;
-  scene.add(sun);
+  scene.add(sun, sun.target);
   const fill = new T.DirectionalLight(0xffeddb, 0.87);
   fill.position.set(6, 5, -5);
   scene.add(fill);
   let staff, sample, cards, actors, decor, marker, animate, mode;
   let puppets = [];
+  let bounds;
   const general = (room) =>
-    mode && room.id === "all"
-      ? { ...room, extended: true, x: mode === "both" ? 2.9 : 1.75 }
-      : room;
+    bounds && room.id === "all"
+      ? { ...room, x: bounds.x, z: bounds.z, bounds }
+      : mode && room.id === "all"
+        ? { ...room, extended: true, x: mode === "both" ? 2.9 : 1.75 }
+        : room;
   function configure(options = {}) {
     for (const puppet of puppets) puppet.bubble.remove();
     for (const layer of [actors, decor]) {
@@ -81,10 +85,65 @@ export function stage(
       layer.dispose();
     }
     staff = options.staff ?? demo;
-    sample = options.sample ?? guided;
+    const wing = wingLayout(staff);
+    sample =
+      options.sample ??
+      ((person, t) => {
+        if (person.id >= 10) return wingPose(wing, person);
+        if (person.id === 9) {
+          // A static preview has no trip supplied by the live controller.
+          const [x, z] = boss;
+          return {
+            x,
+            z: options.upper ? z : z + 2.55,
+            angle: options.upper ? 0 : Math.PI,
+            action: "stand",
+            place: "ceo",
+            sit: options.upper ? 1 : 0,
+          };
+        }
+        return guided(person, t);
+      });
     cards = options.cards;
     mode = options.mode;
-    const office = buildOffice(options.style, mode, options.upper);
+    bounds = null;
+    if (wing.seats.size) {
+      const left = Math.min(-12, -wing.width / 2);
+      const right = Math.max(
+        mode === "both" ? 17.5 : mode ? 15.2 : 12,
+        wing.width / 2,
+      );
+      const back = -7;
+      bounds = {
+        left,
+        right,
+        front: wing.end,
+        x: (left + right) / 2,
+        z: (back + wing.end) / 2,
+        w: right - left,
+        d: wing.end - back,
+        h: mode ? 9.4 : 5.2,
+      };
+    }
+    const radius = bounds
+      ? Math.hypot(bounds.w, bounds.d, bounds.h) / 2 + 1
+      : 14;
+    sun.target.position.set(bounds?.x ?? 0, bounds ? 1.43 : 0, bounds?.z ?? 0);
+    sun.position
+      .set(-7, 14, 5)
+      .multiplyScalar(bounds ? radius / 14 + 1 : 1)
+      .add(sun.target.position);
+    Object.assign(sun.shadow.camera, {
+      left: -radius,
+      right: radius,
+      top: radius,
+      bottom: -radius,
+      near: 0.5,
+      far: radius * 3,
+    });
+    sun.shadow.camera.updateProjectionMatrix();
+    camera.far = bounds ? 180 : 100;
+    const office = buildOffice(options.style, mode, options.upper, wing);
     const { motion, world } = office;
     animate = office.animate;
     puppets = staff.map((person) => {
@@ -200,7 +259,7 @@ export function stage(
     const frame = cameraFrame(width, height, focus, zoom);
     const k = instant || resized ? 1 : 1 - Math.exp(-8 * dt);
     const x = (selected?.x ?? focus.x) + panX,
-      z = (selected?.z ?? room.z) + panZ;
+      z = (selected?.z ?? focus.z) + panZ;
     const unsettled =
       Math.abs(scale - frame.scale) +
         Math.abs(targetX - x) +
@@ -240,7 +299,7 @@ export function stage(
     );
     camera.position
       .set(sin, Math.tan(elevation), cos)
-      .multiplyScalar(36)
+      .multiplyScalar(bounds ? 72 : 36)
       .add(looking);
     camera.lookAt(looking);
     camera.updateMatrixWorld();
@@ -351,7 +410,7 @@ export function stage(
     moved = true;
     if (follow) {
       panX = targetX - general(room).x;
-      panZ = targetZ - room.z;
+      panZ = targetZ - general(room).z;
       zoom = scale / cameraFrame(width, height, general(room), 1).scale;
       cached = false;
       follow = null;
@@ -361,10 +420,14 @@ export function stage(
       dz = (y - prev.y) / scale / Math.sin(elevation);
     panX = clamp(
       panX - dx * cos - dz * sin,
-      -11 - general(room).x,
-      (mode ? 17 : 11) - general(room).x,
+      (bounds?.left ?? -11) - general(room).x,
+      (bounds?.right ?? (mode ? 17 : 11)) - general(room).x,
     );
-    panZ = clamp(panZ + dx * sin - dz * cos, -6 - room.z, 6 - room.z);
+    panZ = clamp(
+      panZ + dx * sin - dz * cos,
+      -6 - general(room).z,
+      (bounds?.front ?? 6) - general(room).z,
+    );
     pointers.set(e.pointerId, { x, y });
     dirty = true;
   };
@@ -391,7 +454,7 @@ export function stage(
         camera,
       );
       const first = ray.intersectObjects(decor.result.children)[0];
-      return first?.point.x > 11.55;
+      return first?.point.x > 11.55 && first.point.z < 1;
     },
     location,
     magnify,

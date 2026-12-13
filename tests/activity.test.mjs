@@ -569,11 +569,17 @@ async function textStudio(t) {
   emit("draft", 1);
   return { get, emit, source, focused, calls, errors, contexts };
 }
-test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+test("sin WebGL se actualizan también los puestos de la ampliación y un enlace HTTP no abre una sesión", async (t) => {
   const { get, emit, source, calls, errors, contexts } = await textStudio(t);
-  assert.match(get("members").children.at(-1).textContent, /Borrador/);
+  assert.match(
+    get("members").children.at(-1).children[1].children[0].textContent,
+    /Borrador/,
+  );
   emit("running", 2);
-  assert.match(get("members").children.at(-1).textContent, /En curso/);
+  assert.match(
+    get("members").children.at(-1).children[1].children[0].textContent,
+    /En curso/,
+  );
   source.onerror();
   assert.ok(source.closed);
   assert.equal(calls.at(-1)?.active, false);
@@ -794,7 +800,7 @@ test("RRHH conserva puesto y título al recuperar el flujo, incluso sin silla li
   });
   emit([...team, hire, ...[7, 8].map((desk) => ({ ...hire, desk }))]);
   assert.equal(members.at(-1).title, "RRHH");
-  assert.equal(members.at(-1).id, undefined);
+  assert.ok(members.at(-1).id >= 10);
   stop();
 });
 

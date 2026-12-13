@@ -181,6 +181,8 @@ GEMINI.md
 !/src/view/stage.mjs
 !/tests/activity.test.mjs
 !/src/view/layout.mjs
+!/src/view/expansion.mjs
+!/tests/expansion.test.mjs
 !/src/view/activity.mjs
 !/src/view/link.mjs
 !/src/view/settings.mjs
