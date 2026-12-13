@@ -739,3 +739,151 @@ for (const method of ["draw", "configure"]) {
     },
   );
 }
+
+test("la guía sirve el asistente y su memoria solo en el origen local", async (t) => {
+  const { createPoc } = await server();
+  const app = createPoc();
+  app.listen(0, "127.0.0.1");
+  await once(app, "listening");
+  t.after(() => {
+    app.closeAllConnections();
+    app.close();
+  });
+  const base = "http://127.0.0.1:" + app.address().port;
+  const get = (path, options) => fetch(base + path, options);
+  const page = await get("/asistente");
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type"), /^text\/html/);
+  assert.match(
+    page.headers.get("content-security-policy"),
+    /frame-ancestors 'none'/,
+  );
+  assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.match(await page.text(), /assistant\.mjs/);
+  for (const name of ["assistant.css", "assistant.mjs", "brain.mjs"]) {
+    assert.equal((await get("/" + name)).status, 200);
+  }
+  for (const path of [
+    "/asistente?access=otra",
+    "/assistant/config?debug",
+    "/examples/assistant.mjs",
+    "/model-provider.ts",
+    "/.env",
+    "/brain.json",
+    "/src/view/brain.mjs",
+  ]) {
+    assert.equal((await get(path)).status, 404);
+  }
+  assert.equal(
+    (
+      await get("/asistente", {
+        headers: { Origin: "https://example.invalid" },
+      })
+    ).status,
+    404,
+  );
+  assert.deepEqual(await (await get("/assistant/config")).json(), {
+    connection: null,
+  });
+  const headers = { "Content-Type": "application/json", Origin: base };
+  const task = {
+    caseId: "web",
+    role: "specialist",
+    prompt: "Entrega una portada.",
+    provider: "builtin",
+    notes: ["Usar verde pino"],
+  };
+  const send = (path, input) =>
+    get(path, { method: "POST", headers, body: JSON.stringify(input) });
+  const answer = await (await send("/assistant/run", task)).json();
+  assert.equal(answer.provider, "builtin");
+  assert.ok(answer.text.includes(task.notes[0]));
+  assert.equal(
+    (await send("/assistant/prepare", { ...task, provider: "nvidia" })).status,
+    403,
+  );
+  const frames = await (await get("/story.json")).text();
+  assert.ok(!frames.includes(task.prompt) && !frames.includes(task.notes[0]));
+});
+
+test("la conexión pertenece a un proceso, viaja por cabecera y nunca entra en la historia compartida", async (t) => {
+  const { createPoc } = await server();
+  const calls = [];
+  const model = {
+    info: {
+      id: "agent",
+      label: "Ejemplo",
+      model: "local-1",
+      origin: "http://127.0.0.1:8080",
+      fingerprint: "huella",
+      remote: false,
+      maxTokens: 1024,
+    },
+    async complete(messages) {
+      calls.push(messages);
+      return {
+        text: "Respuesta local de prueba",
+        usage: null,
+        truncated: false,
+      };
+    },
+  };
+  async function start() {
+    const app = createPoc({ model });
+    app.listen(0, "127.0.0.1");
+    await once(app, "listening");
+    t.after(() => {
+      app.closeAllConnections();
+      app.close();
+    });
+    return {
+      base: "http://127.0.0.1:" + app.address().port,
+      access: app.assistantAccess,
+    };
+  }
+  const { base, access } = await start();
+  assert.match(access, /^[a-zA-Z0-9_-]{43}$/);
+  const headers = {
+    "Content-Type": "application/json",
+    Origin: base,
+    "X-Office-Session": access,
+  };
+  const config = await (
+    await fetch(base + "/assistant/config", { headers })
+  ).json();
+  assert.deepEqual(config, { connection: model.info });
+  const second = await start();
+  const old = await fetch(second.base + "/assistant/config", {
+    headers: { ...headers, Origin: second.base },
+  });
+  assert.deepEqual(await old.json(), { connection: null });
+  const task = {
+    caseId: "dev",
+    role: "ceo",
+    prompt: "Propón una validación",
+    provider: "agent",
+    notes: [],
+  };
+  const post = async (path, payload) =>
+    (
+      await fetch(base + "/assistant/" + path, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      })
+    ).json();
+  const preview = await post("prepare", task);
+  assert.equal(calls.length, 0);
+  const result = await post("run", { ...task, ticket: preview.ticket });
+  assert.equal(result.text, "Respuesta local de prueba");
+  assert.deepEqual(calls, [preview.messages]);
+  for (const path of ["/", "/story.json", "/asistente", "/assistant/config"]) {
+    const value = await (await fetch(base + path)).text();
+    assert.ok(
+      !value.includes(access) &&
+        !value.includes(task.prompt) &&
+        !value.includes(result.text),
+    );
+  }
+});
