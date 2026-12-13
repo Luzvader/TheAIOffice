@@ -337,3 +337,38 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
   assert.equal(scene, null);
   assert.match(get("gate-feedback").textContent, /No se pudo confirmar/);
 });
+
+test("cualquier cambio del permiso obliga a reabrir el proyecto sin conservar el borrador", async () => {
+  const { connectProject } = await import("../src/view/studio-link.mjs");
+  const plan = make();
+  for (const initial of [false, true]) {
+    let current = initial,
+      tick;
+    const seen = [];
+    const link = connectProject("web", (data) => seen.push(data), {
+      request: async (path) =>
+        Response.json(
+          path === "/session"
+            ? { csrf: "x".repeat(43) }
+            : path.endsWith("access")
+              ? { canEdit: current }
+              : path.endsWith("/tasks")
+                ? { tasks: [] }
+                : plan,
+        ),
+      schedule: (fn) => {
+        tick = fn;
+      },
+    });
+    await link.ready;
+    assert.equal(seen.at(-1).canEdit, initial);
+    if (!initial) await assert.rejects(link.save(plan));
+    current = !initial;
+    await tick();
+    assert.ok(
+      seen.at(-1) === null,
+      "La pantalla anterior debe quedar en blanco",
+    );
+    await assert.rejects(link.save(plan));
+  }
+});

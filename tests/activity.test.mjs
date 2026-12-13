@@ -439,6 +439,8 @@ test("dos líderes aprovechan ambos grupos y una planificación simultánea empi
   assert.deepEqual([...recipients].sort(), [2, 3, 4, 6, 7, 8]);
 });
 test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP no abre una sesión", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const contexts = [];
   const { studio } = await import("../src/view/studio.mjs");
   class Element {
     children = [];
@@ -461,7 +463,8 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
       return new Element();
     }
     focus() {}
-    getContext() {
+    getContext(type) {
+      contexts.push(type);
       return null;
     }
   }
@@ -525,6 +528,8 @@ test("sin WebGL se actualizan también los puestos sin figura y un enlace HTTP n
   assert.ok(source.closed);
   assert.equal(get("members").children.length, 0);
   assert.equal(get("live").textContent, "Sin conexión");
+  assert.equal(errors.mock.callCount(), 0);
+  assert.deepEqual(contexts, ["webgl2", "webgl2"]);
 });
 test("el ejemplo local comparte las acciones entre pestañas y solo permite cambios desde su origen", async () => {
   const { localEvents } = await import("../examples/office-run.mjs");
