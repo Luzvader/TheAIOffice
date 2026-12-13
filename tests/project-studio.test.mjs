@@ -215,7 +215,7 @@ test("solo el inventario exacto de módulos de vista está disponible para el se
     assert.equal(studioAsset(path), undefined);
 });
 
-test("el editor limpia la vista al salir y envía el CSRF de la sesión que se cierra", async (t) => {
+async function openEditor(t) {
   const { projectUI } = await import("../src/view/project-ui.mjs");
   const plan = make();
   class Element {
@@ -225,6 +225,7 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
     classList = { add() {}, remove() {}, toggle() {} };
     focus() {}
     replaceChildren(...children) {
+      this.value = children[0]?.value ?? "";
       this.textContent = "";
       this.children = children;
     }
@@ -241,6 +242,7 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
     return nodes.get(id);
   };
   let scene,
+    saved = plan,
     logout,
     post,
     offline = false;
@@ -249,7 +251,12 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
     window: { addEventListener() {} },
     document: { getElementById: get },
     location: { protocol: "https:", hash: "" },
-    Option: Element,
+    Option: class {
+      constructor(text, value) {
+        this.textContent = text;
+        this.value = value;
+      }
+    },
     fetch: async (path, options) => {
       if (path === "/logout") {
         if (offline) throw new Error("NETWORK");
@@ -262,9 +269,9 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
       if (path.endsWith("tasks")) return Response.json({ tasks: [] });
       if (options.method === "POST") {
         post = JSON.parse(options.body);
-        return Response.json(make(post));
+        saved = make(post);
       }
-      return Response.json(plan);
+      return Response.json(saved);
     },
   };
   t.after(() => get("switch-project").onclick());
@@ -289,15 +296,88 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
     },
   });
   const submit = () => get("gate-form").onsubmit({ preventDefault() {} });
+
+  return {
+    get,
+    plan,
+    ui,
+    submit,
+    csrf,
+    get scene() {
+      return scene;
+    },
+    get logout() {
+      return logout;
+    },
+    get post() {
+      return post;
+    },
+    disconnect() {
+      offline = true;
+    },
+  };
+}
+
+test("las etiquetas, la vista previa y el guardado de cinco nombres TXT coinciden, también al descartar o reabrir", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit, plan } = editor;
+  const pick = get("pick-desk");
+  const labels = () => pick.children.map((o) => o.textContent);
+  const expected = (team) => team.map((a) => a.title + " · " + a.name);
+  const reopen = async () => {
+    get("gate-project").value = "web";
+    submit();
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await reopen();
+  pick.value = "3";
+  pick.onchange();
+  const names = ["Nuria", "Dora", "Erik", "Mía", "Toni"];
+  for (const discard of [true, false]) {
+    get("txt-file").files = [new File([names.join("\n")], "ejemplo.txt")];
+    await get("txt-file").onchange();
+    get("name-mode").value = "exclusive";
+    get("random-team").onclick();
+    get("name-office").value = "Taller de diseño";
+    get("name-office").oninput();
+    get("preview-edit").onclick();
+    const team = editor.scene.agents;
+    assert.deepEqual(new Set(team.map((a) => a.name)), new Set(names));
+    assert.equal(pick.value, "3");
+    assert.equal(get("agent-name").value, team[2].name);
+    assert.equal(editor.post, undefined);
+    assert.deepEqual(labels(), expected(team));
+    if (discard) {
+      get("cancel-edit").onclick();
+      assert.deepEqual(labels(), expected(plan.agents));
+      assert.equal(get("agent-name").value, plan.agents[2].name);
+    } else {
+      await get("save-edit").onclick();
+      assert.deepEqual(editor.post, {
+        name: "Taller de diseño",
+        agents: team.map(({ desk, name }) => ({ desk, name })),
+      });
+      assert.deepEqual(labels(), expected(team));
+      get("switch-project").onclick();
+      await reopen();
+      assert.deepEqual(expected(editor.scene.agents), expected(team));
+      assert.deepEqual(labels(), expected(team));
+    }
+  }
+});
+
+test("el editor limpia la vista al salir y envía el CSRF de la sesión que se cierra", async (t) => {
+  const editor = await openEditor(t);
+  const { get, submit, csrf, plan, ui } = editor;
   get("gate-project").value = "..";
   submit();
   assert.ok(get("gate-project").value);
-  assert.equal(scene, null);
+  assert.equal(editor.scene, null);
   get("gate-project").value = "web";
   get("gate-code").value = "ejemplo";
   submit();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(scene, plan);
+  assert.deepEqual(editor.scene, plan);
   assert.equal(get("gate-code").value, "");
   assert.equal(get("profile-editor").hidden, false);
   ui.details({ ...plan.agents[2], agentId: plan.agents[2].id });
@@ -312,29 +392,30 @@ test("el editor limpia la vista al salir y envía el CSRF de la sesión que se c
   get("random-team").onclick();
   assert.match(get("editor-feedback").textContent, /Amplía/);
   get("randomize").onclick();
-  assert.ok(["Mar", "Sol"].includes(scene.agents[0].name));
+  assert.ok(["Mar", "Sol"].includes(editor.scene.agents[0].name));
   get("cancel-edit").onclick();
-  assert.deepEqual(scene, plan);
+  assert.deepEqual(editor.scene, plan);
   for (const value of [plan.agents[1].name, "Tina"]) {
     get("agent-name").value = value;
     get("agent-name").oninput();
     get("preview-edit").onclick();
-    assert.equal(post, undefined);
+    assert.equal(editor.post, undefined);
   }
-  assert.equal(scene.agents[0].name, "Tina");
+  assert.equal(editor.scene.agents[0].name, "Tina");
+  assert.equal(get("pick-desk").children[0].textContent, "CEO · Tina");
   await get("save-edit").onclick();
-  assert.deepEqual(post, { agents: [{ name: "Tina", desk: 1 }] });
+  assert.deepEqual(editor.post, { agents: [{ name: "Tina", desk: 1 }] });
   await get("leave-project").onclick();
-  assert.equal(scene, null);
+  assert.equal(editor.scene, null);
   assert.equal(get("agent-name").value, "");
   assert.equal(get("txt-names").textContent, "");
-  assert.equal(logout, csrf);
+  assert.equal(editor.logout, csrf);
   assert.match(get("gate-feedback").textContent, /Sesión cerrada/);
   submit();
   await new Promise((resolve) => setImmediate(resolve));
-  offline = true;
+  editor.disconnect();
   await get("leave-project").onclick();
-  assert.equal(scene, null);
+  assert.equal(editor.scene, null);
   assert.match(get("gate-feedback").textContent, /No se pudo confirmar/);
 });
 
