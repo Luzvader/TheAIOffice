@@ -1096,3 +1096,45 @@ test("el panel solo aparece en la jornada y el HTML carga los controles comparti
       assert.equal(day.panel().count, undefined);
     });
 });
+
+test("los puestos del anexo solo muestran el estado y la versión de su propia publicación", async () => {
+  const { projectStaff, projectLayout, projectActivity } = await import(
+    "../src/view/project.mjs"
+  );
+  const plan = extended(["Web", "Web"]);
+  const idle = projectStaff(plan, []);
+  for (const p of idle) {
+    assert.equal(p.state, undefined);
+    assert.equal(p.version, undefined);
+  }
+  const row = { desk: 7, role: "specialist", state: "running", version: 42 };
+  const partial = projectStaff(plan, [row]);
+  assert.equal(partial[5].state, undefined);
+  assert.equal(partial[6].state, "running");
+  assert.equal(partial[6].version, 42);
+  const scene = projectActivity(projectLayout(plan));
+  scene.update(idle);
+  scene.update(partial);
+  assert.equal(scene.pose(partial[6].id).action, "type");
+});
+
+test("un nombre automático ya usado no bloquea cambios de aspecto ni admite nuevas colisiones", async () => {
+  const { changeSet } = await import("../src/view/editor.mjs");
+  const plan = extended(["Web"]);
+  plan.agents[0].name = "Agente 6";
+  const draft = structuredClone(plan);
+  draft.agents[5].look = 6;
+  assert.deepEqual(changeSet(plan, draft), { agents: [{ desk: 6, look: 6 }] });
+  draft.agents[1].name = "agente 6";
+  assert.throws(() => changeSet(plan, draft), /distinto/);
+  draft.agents[1].name = plan.agents[1].name;
+  draft.agents[0].name = plan.agents[2].name;
+  assert.throws(() => changeSet(plan, draft), /distinto/);
+  draft.agents[0].name = "Destino";
+  assert.deepEqual(changeSet(plan, draft), {
+    agents: [
+      { desk: 1, name: "Destino" },
+      { desk: 6, look: 6 },
+    ],
+  });
+});
