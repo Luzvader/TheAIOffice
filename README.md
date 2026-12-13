@@ -23,7 +23,7 @@ Abre [la oficina local](http://127.0.0.1:4173/). El servidor solo escucha en est
 - En **Oficina → Actividad → Probar el motor de tareas** o en [el ejemplo con eventos](http://127.0.0.1:4173/#local), avanza con el botón verde. Puedes abrir otra pestaña para ver el mismo encargo. Cada paso envía acciones al motor local. El ejemplo empieza de nuevo al reiniciar el servidor. En este modo se oculta **Encargo**.
 - Para probar **Encargo**, parte del [recorrido principal](http://127.0.0.1:4173/) o elige **Oficina → Actividad → Volver al recorrido**. Si has creado otra planta, vuelve primero a **Oficina → Plantas → Oficina principal**. Abre **Encargo**, prepara y aprueba el resumen de Portal y pulsa **Oficina 3D** para ver el estado de los cinco puestos. Puedes volver a **Encargo** para continuar.
 
-En **Sonido** puedes activar efectos y música por separado. La oficina se abre en silencio. Los efectos siguen la actividad visible y se detienen al pausar la animación. Al ocultar la pestaña, salir de la vista o perder el acceso se silencian ambos canales.
+En **Sonido** puedes activar efectos y música por separado. La oficina se abre en silencio. Los efectos siguen la actividad visible y se detienen al pausar la animación. Al ocultar la pestaña, salir de la vista o perder el acceso se silencian ambos canales. En el editor HTTPS y en las sesiones HTTPS sin seguimiento de plantas, vuelve a activar el sonido al regresar a la pestaña.
 
 | Para probar | Comando |
 | --- | --- |

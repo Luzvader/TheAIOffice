@@ -71,18 +71,20 @@ export function mountAudio(root, scene, onOpen = () => {}) {
     { signal },
   );
 
-  const player = soundtrack(
-    () => {
-      const { poses, focus } = scene();
-      return layers(poses, focus);
-    },
-    () => {
-      for (const id of channels) $(id).checked = false;
-      indicate(false);
-      $("sound-status").textContent =
-        "No se pudo iniciar el sonido en este navegador.";
-    },
-  );
+  const createPlayer = () =>
+    soundtrack(
+      () => {
+        const { poses, focus } = scene();
+        return layers(poses, focus);
+      },
+      () => {
+        for (const id of channels) $(id).checked = false;
+        indicate(false);
+        $("sound-status").textContent =
+          "No se pudo iniciar el sonido en este navegador.";
+      },
+    );
+  let player = createPlayer();
   function indicate(playing) {
     toggle.classList.toggle("audible", playing);
     toggle
@@ -117,7 +119,12 @@ export function mountAudio(root, scene, onOpen = () => {}) {
     player.mix({ ...levels, style: preferences.style });
   }
   function update(state) {
-    if (state.reset) for (const id of channels) $(id).checked = false;
+    if (signal.aborted) return;
+    if (state.reset) {
+      for (const id of channels) $(id).checked = false;
+      player.dispose();
+      player = createPlayer();
+    }
     active = state.active;
     paused = state.paused;
     if (!active) show(false);

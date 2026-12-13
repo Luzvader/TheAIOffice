@@ -126,6 +126,13 @@ export async function studio(project, labels, adapters = {}) {
       paused,
     });
   }
+  // A live view without a floor poll cannot confirm the session on resume.
+  if (remote && !followsFloors && location.protocol === "https:") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) silence(true);
+      else syncAudio();
+    });
+  }
   function sample(person, t) {
     if (person.id === 9)
       return (
@@ -590,6 +597,8 @@ export async function studio(project, labels, adapters = {}) {
       silence();
       stopEvents?.();
       stopFloors?.();
+      audio.dispose();
+      $("sound-toggle").hidden = true;
       $("journey-label").textContent = "";
       $("project-key").value = $("run-key").value = "";
       guests = [];
