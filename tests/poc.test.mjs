@@ -202,6 +202,10 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     "/poc-handoff.mjs",
     "/poc-run.mjs",
     "/stage.mjs",
+    "/expansion.mjs",
+    "/staffing.mjs",
+    "/staffing-ui.mjs",
+    "/staffing.css",
     "/activity.mjs",
     "/node_modules/three/build/three.module.js",
   ];
@@ -1055,4 +1059,162 @@ test("las tareas devueltas por el motor coinciden con el agente responsable de r
     assert.equal(changed + 1, retry.actor, id);
     assert.ok(states.working[changed].version > frames[3][changed].version);
   }
+});
+
+function panelFields(host) {
+  const fields = {};
+  function scan(node) {
+    if (node.dataset?.staffing) fields[node.dataset.staffing] = node;
+    node.children?.forEach(scan);
+  }
+  scan(host);
+  return fields;
+}
+
+test("la oficina gana puestos con cada alta y mantiene su proyecto al cambiar el límite", async (t) => {
+  const scenes = [];
+  let follow;
+  const view = {
+    configure(config) {
+      scenes.push(config);
+    },
+    location(room, person) {
+      follow = person;
+    },
+    draw() {},
+    invalidate() {},
+  };
+  const { get, click, roster, key, advance } = await textGuide(t, false, {
+    projects: true,
+    view,
+  });
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.equal(scenes.at(-1).staff.length, 5);
+  click("change-prompt");
+  const prompt = get("project-prompt").value;
+  click("begin-project");
+  click("staff-open");
+  assert.equal(get("staff-dialog").open, true);
+  advance(15);
+  assert.equal(key("ArrowRight"), false);
+  assert.equal(get("run-index").textContent, "1 / 7");
+  const f = panelFields(get("staff-controls"));
+  f.team.value = "Soporte";
+  f.size.value = "7";
+  await f.add.onclick();
+  assert.equal(get("staff-count").textContent, "12/12");
+  assert.equal(roster().length, 12);
+  assert.ok(roster().some((name) => name.includes("Líder · Soporte")));
+  const first = scenes.at(-1).staff;
+  assert.equal(first.length, 12);
+  assert.ok(!first.find((p) => p.id === 9));
+  assert.equal(f.add.disabled, true);
+  f.limit.value = "14";
+  await f.save.onclick();
+  assert.equal(get("staff-count").textContent, "12/14");
+  assert.equal(scenes.at(-1).staff.length, 12);
+  f.team.value = "Datos";
+  f.size.value = "1";
+  await f.add.onclick();
+  assert.equal(get("staff-count").textContent, "13/14");
+  const scene = scenes.at(-1);
+  assert.equal(scene.staff.length, 13);
+  assert.deepEqual(scene.staff.slice(0, 12), first);
+  const added = scene.staff.slice(5);
+  const positions = added.map((p) => {
+    const pose = scene.sample(p);
+    assert.ok(Number.isFinite(pose.x) && Number.isFinite(pose.z));
+    return [pose.x, pose.z].join();
+  });
+  assert.equal(new Set(positions).size, added.length);
+  assert.equal(follow, undefined);
+  click("staff-done");
+  assert.equal(get("staff-dialog").open, false);
+  assert.equal(get("project-prompt").value, prompt);
+  click("team-view");
+  get("people").children.at(-1).children[1].onclick();
+  assert.equal(follow.id, scene.staff.at(-1).id);
+  assert.equal(get("world").hidden, false);
+  click("run-next");
+  assert.equal(get("run-index").textContent, "2 / 7");
+  assert.equal(roster().length, 13);
+  click("choose-soc");
+  assert.equal(get("staff-count").textContent, "5/12");
+  click("choose-dev");
+  assert.equal(get("staff-count").textContent, "13/14");
+});
+
+test("la consultora permite recorrer y ampliar sus cuatro suboficinas de forma independiente sin WebGL", async (t) => {
+  const { get, click, roster } = await textGuide(t, true, { projects: true });
+  click("choose-consulting");
+  click("staff-open");
+  const picker = get("staff-floor");
+  assert.equal(picker.children.length, 5);
+  const show = (i) => {
+    picker.value = String(i);
+    picker.onchange();
+  };
+  for (let i = 0; i < 4; i++) {
+    show(i);
+    const f = panelFields(get("staff-controls"));
+    assert.equal(get("staff-count").textContent, "5/12");
+    f.team.value = "Apoyo " + i;
+    f.size.value = String(i + 1);
+    f.limit.value = String(14 + i);
+    await f.save.onclick();
+    await f.add.onclick();
+    assert.equal(roster().length, 6 + i);
+  }
+  show(-1);
+  assert.equal(get("staff-count").textContent, "5/12");
+  for (let i = 3; i >= 0; i--) {
+    show(i);
+    assert.equal(get("staff-count").textContent, 6 + i + "/" + (14 + i));
+    assert.ok(
+      roster()
+        .at(-1)
+        .includes("Apoyo " + i),
+    );
+  }
+  click("staff-done");
+  assert.equal(get("room").textContent, "Desarrollo");
+  click("staff-back");
+  assert.equal(roster().length, 5);
+  assert.equal(get("staff-back").hidden, true);
+  click("begin-project");
+  click("run-next");
+  assert.equal(get("staff-count").textContent, "5/12");
+  for (let i = 0; i < 4; i++) {
+    click("run-next");
+    assert.equal(get("staff-count").textContent, 6 + i + "/" + (14 + i));
+  }
+  click("choose-sysadmin");
+  assert.equal(get("staff-count").textContent, "5/12");
+});
+
+test("la visita no consume plazas permanentes ni traslada a la plantilla entre pisos", async (t) => {
+  const { get, click, jump, roster } = await textGuide(t, true);
+  click("staff-open");
+  const principal = panelFields(get("staff-controls"));
+  principal.team.value = "Soporte";
+  await principal.add.onclick();
+  click("staff-done");
+  jump(4);
+  click("meeting");
+  assert.equal(get("staff-count").textContent, "8/12");
+  assert.equal(roster().length, 9);
+  click("outbound");
+  assert.equal(get("staff-count").textContent, "1/12");
+  click("staff-open");
+  const design = panelFields(get("staff-controls"));
+  design.team.value = "Color";
+  design.size.value = "2";
+  await design.add.onclick();
+  click("staff-done");
+  assert.equal(roster().length, 3);
+  assert.ok(roster().some((title) => title.includes("Color")));
+  click("meeting");
+  assert.equal(get("staff-count").textContent, "8/12");
+  assert.ok(!roster().some((title) => title.includes("Color")));
+  assert.ok(roster().some((title) => title.includes("Soporte")));
 });
