@@ -1584,3 +1584,35 @@ test("la ampliación del plano conserva la sala elegida y el texto permite local
   assert.match(get("map-detail").textContent, /Dirección.*1 de 1.*Ocupado.*1/);
   click("map-close");
 });
+
+test("una confirmación abierta no puede restablecer la plantilla de otra oficina", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("choose-soc");
+  click("staff-open");
+  const f = panelFields(get("staff-controls"));
+  f.team.value = "Turno";
+  f.size.value = "2";
+  await f.add.onclick();
+  click("staff-done");
+  click("choose-dev");
+  click("staff-open");
+  click("staff-reset");
+  // Forzar una actualización de la vista entre la confirmación y su evento.
+  click("choose-soc");
+  assert.equal(get("staff-count").textContent, "7/12");
+  click("staff-clear");
+  assert.equal(get("staff-count").textContent, "7/12");
+});
+test("el cierre pendiente del panel anterior no desmonta el de la nueva planta", async (t) => {
+  const { get, click } = await textGuide(t, true, { projects: true });
+  click("staff-open");
+  click("staff-done");
+  click("staff-open");
+  get("staff-dialog").onclose();
+  const f = panelFields(get("staff-controls"));
+  assert.ok(f.team);
+  f.team.value = "Edición";
+  f.size.value = "1";
+  await f.add.onclick();
+  assert.equal(get("staff-count").textContent, "6/12");
+});

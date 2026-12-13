@@ -17,7 +17,7 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
   const dialog = $("staff-dialog");
   const selector = $("staff-floor");
   const rosters = new Map();
-  let active, unmount;
+  let active, mounted, unmount;
   const message = (temporary) => {
     $("staff-persistence").textContent = temporary
       ? "Sin almacenamiento. Los ajustes duran hasta que recargues esta página."
@@ -91,6 +91,7 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
   function mount() {
     unmount?.();
     const roster = active;
+    mounted = roster;
     $("staff-title").textContent = roster.changeable
       ? "Consultora TI"
       : roster.name;
@@ -136,6 +137,8 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
   };
   $("staff-done").onclick = $("staff-close").onclick = () => dialog.close();
   dialog.onclose = () => {
+    if (dialog.open) return;
+    mounted = undefined;
     unmount?.();
     unmount = undefined;
   };
@@ -151,7 +154,11 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
   };
   $("staff-clear").onclick = () => {
     if (!dialog.open || $("staff-confirm").hidden) return;
-    save(active, capacity(active.base));
+    if (active !== mounted) {
+      dialog.close();
+      return;
+    }
+    save(mounted, capacity(mounted.base));
     mount();
     $("staff-reset").focus();
   };
