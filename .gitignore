@@ -119,6 +119,9 @@ GEMINI.md
 !/src/view/poc.css
 !/src/view/poc.mjs
 !/src/view/poc-lab.mjs
+!/src/view/poc-web.mjs
+!/src/view/poc-web.css
+!/tests/poc-web.test.mjs
 !/src/view/tour.mjs
 
 !/tests/scene.test.mjs
