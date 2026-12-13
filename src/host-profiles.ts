@@ -4,11 +4,23 @@ import { migrateModule, transaction } from "./migrations.ts";
 import { migrate } from "./postgres.ts";
 import { migrateProduct } from "./product.ts";
 import { migrateVault } from "./postgres-vault.ts";
+import { guardDatabase } from "./host-database.ts";
 import type { Provider } from "./sessions.ts";
 
 const workspaceId = "ensayo";
 
 export async function initialize(pool: Pool) {
+  // Serializar dos arranques aunque cada serie tenga su propia transacción.
+  await transaction(pool, async (db) => {
+    await db.query(
+      "SELECT pg_advisory_xact_lock(hashtext('office.host.init'))",
+    );
+    await db.query(guardDatabase("init"));
+    await install(pool);
+  });
+}
+
+async function install(pool: Pool) {
   await migrate(pool);
   await migrateProduct(pool);
   await migrateVault(pool);
@@ -83,12 +95,13 @@ export function localProfiles(pool: Pool): Provider & { workspaceId: string } {
   return {
     workspaceId,
     async exchange(code) {
+      // RETURNING se evalúa tras tomar el bloqueo, incluso si hubo que esperar.
       const { rows } = await pool.query(
         `DELETE FROM office.host_codes WHERE workspace_id=$1 AND digest=$2
-          AND expires_at>clock_timestamp() RETURNING user_id`,
+          RETURNING user_id, expires_at>clock_timestamp() AS valid`,
         [workspaceId, digest(code)],
       );
-      if (!rows.length) throw new Error("DENIED");
+      if (!rows[0]?.valid) throw new Error("DENIED");
       return { workspaceId, userId: rows[0].user_id, mfa: false };
     },
     async resolveRole(space, user, signal) {

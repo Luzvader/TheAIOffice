@@ -43,6 +43,7 @@
 !/tests/postgres-vault.test.mjs
 !/tests/private-host.test.mjs
 !/src/host-profiles.ts
+!/src/host-database.ts
 !/src/private-host.ts
 !/src/host-backup.ts
 !/examples/host.mjs

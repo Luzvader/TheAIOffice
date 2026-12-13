@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { guardDatabase } from "./host-database.ts";
 import type { databaseSettings } from "./private-host.ts";
 
 type Database = ReturnType<typeof databaseSettings>;
@@ -37,6 +38,14 @@ function postgres(
 }
 
 export function backup(db: Database, key: Buffer) {
+  postgres(db, "psql", [
+    "-X",
+    "-q",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    guardDatabase("backup"),
+  ]);
   const input = postgres(db, "pg_dump", [
     "--schema=office",
     "--no-owner",
@@ -54,19 +63,6 @@ export function backup(db: Database, key: Buffer) {
     input.fill(0);
   }
 }
-
-// El destino se comprueba dentro de la misma transacción que la importación.
-// También se rechazan esquemas vacíos adicionales y objetos en public.
-const emptyDatabase = `
-  DO $$ BEGIN
-    IF EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN
-       ('public','pg_catalog','pg_toast','information_schema') AND nspname !~ '^pg_(toast_)?temp_[0-9]+$')
-       OR EXISTS (SELECT FROM pg_depend WHERE refclassid='pg_namespace'::regclass
-                  AND refobjid=to_regnamespace('public'))
-       OR EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql')
-       OR EXISTS (SELECT FROM pg_largeobject_metadata)
-    THEN RAISE EXCEPTION 'DATABASE_IN_USE'; END IF;
-  END $$;`;
 
 export function restore(db: Database, key: Buffer, archive: Buffer) {
   const offset = format.length;
@@ -97,7 +93,7 @@ export function restore(db: Database, key: Buffer, archive: Buffer) {
         "-v",
         "ON_ERROR_STOP=1",
         "-c",
-        emptyDatabase,
+        guardDatabase("restore"),
         "-f",
         "-",
         "-c",
