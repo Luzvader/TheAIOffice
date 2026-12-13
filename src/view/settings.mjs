@@ -77,6 +77,8 @@ export function settings({
     mountedFloor = n;
     $("floor-team-settings").hidden = n === undefined;
     if (n === undefined) return;
+    const notice = $("floor-team-status");
+    notice.textContent = "";
     unmount = mountStaffing($("floor-staffing"), {
       base: 8,
       settings: staffing(n),
@@ -101,11 +103,13 @@ export function settings({
           teams.delete(n);
           showStaffing(n, true);
           change();
-          $("settings-status").textContent =
+          notice.textContent =
             "El equipo cambió en otra pestaña. Revisa las plazas y vuelve a intentarlo.";
           $("floor-staffing").querySelector('[data-staffing="limit"]')?.focus();
+          notice.scrollIntoView?.({ block: "nearest" });
           return false;
         }
+        notice.textContent = "";
         entry.value = value;
         $("settings-status").textContent = saved
           ? ""
