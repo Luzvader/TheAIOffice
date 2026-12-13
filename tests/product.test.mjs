@@ -423,6 +423,9 @@ test("se rechazan cambios de evidencia e historial antes de aceptar", async (t) 
       [id, attemptId],
     );
   await updateReceipt(randomUUID());
+  await call(owner, task, undefined, 403);
+  await call(reader, tasks, undefined, 403);
+  await call(owner, task + "/correct", { version: 2 }, 403);
   await call(reader, task + "/accept", { version: 3 }, 403);
   assert.equal(
     (await pool.query("SELECT * FROM office.events WHERE action='accept'"))
@@ -435,7 +438,13 @@ test("se rechazan cambios de evidencia e historial antes de aceptar", async (t) 
     [randomUUID(), attemptId],
   );
   await call(reader, task + "/accept", { version: 3 }, 403);
-  assert.equal((await call(owner, task)).state, "review");
+  await call(owner, task, undefined, 403);
+  await call(owner, tasks, { previewId, approved: true }, 403);
+  await pool.query(
+    "UPDATE office.events SET evidence_id=$1 WHERE attempt_id=$2 AND action='submit'",
+    [evidenceId, attemptId],
+  );
+  assert.deepEqual(await call(owner, task), report);
 });
 
 test("una referencia a la transacción caduca al devolver la conexión", async (t) => {
@@ -554,4 +563,123 @@ test("la versión compartida mantiene coherencia si cambia el resumen de la base
   );
   await call(reader, task + "/accept", { version: 3 }, 403);
   assert.equal((await call(owner, task)).state, "review");
+});
+
+async function revokeWhileBlocked(pool, roles, block, request) {
+  const blocker = await pool.connect();
+  let pending;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query(block);
+    pending = request().catch((error) => error);
+    for (let i = 0; ; i++) {
+      const row = await pool.query(
+        "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND datname=current_database() AND $1=ANY(pg_blocking_pids(pid))",
+        [blocker.processID],
+      );
+      if (row.rowCount) break;
+      assert(i < 200);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    roles.set("teo", null);
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+  const failure = await pending;
+  if (failure) throw failure;
+}
+
+test("revocar el rol durante la reserva revierte el gasto, los eventos y el encargo", async (t) => {
+  const { call, draft, reader, pool, roles, owner } = await setup(t);
+  const { previewId } = await draft(reader, "alma");
+  await revokeWhileBlocked(
+    pool,
+    roles,
+    "SELECT * FROM office.queue_quotas FOR UPDATE",
+    () => call(reader, tasks, { previewId, approved: true }, 403),
+  );
+  assert.deepEqual(await call(owner, tasks), { tasks: [] });
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT available FROM office.queue_quotas WHERE user_id='teo'",
+      )
+    ).rows[0].available,
+    100,
+  );
+  assert.equal((await pool.query("SELECT * FROM office.events")).rowCount, 0);
+});
+
+test("revocar el rol al guardar una vista previa descarta la escritura", async (t) => {
+  const { call, reader, pool, roles } = await setup(t);
+  const { threadId } = await call(
+    reader,
+    root + "/threads",
+    { text: "nota-" + randomUUID() },
+    201,
+  );
+  await revokeWhileBlocked(
+    pool,
+    roles,
+    "LOCK office.briefs IN SHARE MODE",
+    () =>
+      call(reader, previews, { threadId, summary, reviewerId: "alma" }, 403),
+  );
+  assert.equal((await pool.query("SELECT * FROM office.briefs")).rowCount, 0);
+});
+
+test("revocar el rol mientras se revisa deja intacta la última versión", async (t) => {
+  const { call, draft, reader, pool, roles, owner } = await setup(t);
+  const { previewId } = await draft();
+  const report = await call(owner, tasks, { previewId, approved: true });
+  const task = tasks + "/" + report.correlationId;
+  await revokeWhileBlocked(
+    pool,
+    roles,
+    "SELECT * FROM office.briefs FOR UPDATE",
+    () => call(reader, task + "/object", { version: 1 }, 403),
+  );
+  assert.deepEqual(await call(owner, task), report);
+});
+
+test("consultas y reintentos rechazan un informe alterado o ajeno", async (t) => {
+  const { call, draft, reader, pool, owner, queue } = await setup(t);
+  const { previewId } = await draft();
+  const approval = { previewId, approved: true };
+  const run = await call(owner, tasks, approval);
+  const task = tasks + "/" + run.correlationId;
+  const report = await call(reader, task + "/object", { version: 1 });
+  const other = await call(owner, tasks, {
+    previewId: (await draft()).previewId,
+    approved: true,
+  });
+  const replace = (report) =>
+    pool.query("UPDATE office.briefs SET report=$1 WHERE preview_id=$2", [
+      report,
+      previewId,
+    ]);
+  for (const changed of [
+    { ...report, used: 999 },
+    { ...report, used: 1 },
+    { ...report, summary: "texto-" + randomUUID() },
+    { ...report, evidence: other.evidence },
+    { ...report, extra: randomUUID() },
+    { ...report, authorId: "iris" },
+    other,
+  ]) {
+    await replace(changed);
+    await call(owner, tasks, approval, 403);
+    await call(reader, task + "/object", { version: 1 }, 403);
+    await call(reader, tasks, undefined, 403);
+    await call(reader, task, undefined, 403);
+  }
+  await replace(report);
+  assert.deepEqual(await call(owner, tasks, approval), report);
+  assert.deepEqual(
+    await call(reader, task + "/object", { version: 1 }),
+    report,
+  );
+  assert.deepEqual(await call(reader, tasks), { tasks: [other, report] });
+  assert.equal(await queue.balance("alma", "portal"), 24);
 });
