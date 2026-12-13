@@ -27,8 +27,13 @@
 !/tests/
 /tests/*
 !/tests/office.test.mjs
+!/src/access.ts
+!/tests/access.test.mjs
 !/tests/vault.test.mjs
 !/tests/publication.test.mjs
+
+!/src/tasks.ts
+!/tests/tasks.test.mjs
 
 # Mantener privados incluso al ampliar carpetas permitidas.
 .env*
