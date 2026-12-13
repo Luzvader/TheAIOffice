@@ -493,7 +493,12 @@ test("manual and automatic delegation both require a current operator", async (t
   await send("leo", add("Local note", 1));
   await manager(grant(1, "leo", ["work"]));
   await manager(step(queued, "transfer", { target: 1 }));
-  assert.equal(list(await board(), 1)[1].id, queued.id);
+  const restored = list(await board(), 1);
+  assert.deepEqual(
+    restored.map((i) => i.title),
+    ["Queued", "Local note"],
+  );
+  assert.equal(restored[0].id, queued.id);
 });
 
 test("expiry prevents a new objective even with earlier consent but still permits a confirmed handback", async (t) => {

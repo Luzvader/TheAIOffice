@@ -307,6 +307,12 @@ async function projectFloors(
       action.action === "proposeProvider" ||
       action.action === "decideProvider"
     ) {
+      if (
+        action.action === "proposeProvider" &&
+        manager &&
+        levels.some((f) => f.name === action.name)
+      )
+        throw new Error("CONFLICT");
       const office = await providerDecision(context, action);
       if (office) await open(office);
       return;
@@ -324,7 +330,7 @@ async function projectFloors(
       requireAccess(
         !level.expired &&
           (objective
-            ? manager
+            ? manager && level.available
             : rights.includes("create") && action.kind !== "directive"),
       );
       const scopeKey = await checkScope(
@@ -367,7 +373,9 @@ async function projectFloors(
     }
     if (action.action === "transfer")
       requireAccess(
-        levels.some((f) => f.floor === action.target && !f.expired),
+        levels.some(
+          (f) => f.floor === action.target && !f.expired && f.available,
+        ),
       );
     const {
       rows: [item],
@@ -384,6 +392,7 @@ async function projectFloors(
         action,
         item,
         level.operator,
+        level.expired,
       );
       if (!approved) return;
       if (approved.title !== null) {
@@ -462,7 +471,16 @@ async function projectFloors(
     [...key, [...visible.keys()], manager, user],
   );
   const floors = levels.map(
-    ({ floor: number, name, category, specialty, expiresAt, expired }) => ({
+    ({
+      floor: number,
+      name,
+      category,
+      specialty,
+      expiresAt,
+      expired,
+      available,
+    }) => ({
+      ...(manager ? { available } : {}),
       number,
       name,
       category,

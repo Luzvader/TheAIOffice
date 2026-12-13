@@ -106,6 +106,7 @@ export async function changeDecision(
   cmd: ChangeCommand,
   item: RunningItem,
   assigned: string | null,
+  expired: boolean,
 ) {
   requireAccess(cmd.floor > 0 && item.state === "running" && item.worker);
   const target = [...key, cmd.id, cmd.floor, cmd.version, item.worker];
@@ -130,6 +131,7 @@ export async function changeDecision(
       );
       requireAccess(grant.rowCount);
     }
+    requireAccess(!expired || cmd.change === "release");
     const nextTitle = cmd.change === "revise" ? cmd.title : null;
     if (nextTitle === item.title) throw new Error("CONFLICT");
     const result = await db.query(
@@ -151,6 +153,9 @@ export async function changeDecision(
     [...target, cmd.proposal],
   );
   requireAccess(change);
+  requireAccess(
+    !expired || change.title === null || cmd.action === "rejectChange",
+  );
   const operator = change.operator === user;
   if (cmd.action === "consent") {
     requireAccess(operator && (!manager || item.worker === user));

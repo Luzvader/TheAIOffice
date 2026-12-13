@@ -1,15 +1,19 @@
+export function acceptsWork(floor) {
+  return !floor.expired && floor.available !== false;
+}
+
 export function actionsFor(board, rights, item) {
   const actions = [];
   const own = item.worker === board.user;
   const work = rights.includes("work");
+  const expired = board.floors.find((f) => f.number === item.floor)?.expired;
   if (item.state === "pending") {
-    const expired = board.floors.find((f) => f.number === item.floor)?.expired;
     if (work && (!expired || item.note)) actions.push("start");
     if (
       board.manager &&
       !item.note &&
       board.floors.length > 1 &&
-      board.floors.some((f) => f.number !== item.floor && !f.expired)
+      board.floors.some((f) => f.number !== item.floor && acceptsWork(f))
     )
       actions.push("transfer");
   }
@@ -24,9 +28,14 @@ export function actionsFor(board, rights, item) {
       if (board.manager) actions.push("proposeChange");
     } else {
       const { operator, consented } = item.proposal;
-      if (operator === board.user && work && !consented)
+      const valid = !(expired && item.proposal.title !== null);
+      if (valid && operator === board.user && work && !consented)
         actions.push("consent");
-      if (board.manager && (!operator || consented))
+      if (
+        board.manager &&
+        valid &&
+        (operator ? consented : !board.members?.length)
+      )
         actions.push("confirmChange");
       if (board.manager || operator === board.user)
         actions.push("rejectChange");
@@ -65,7 +74,7 @@ export function providerSummary(
   display = String,
 ) {
   const access = member
-    ? "Podrá crear y realizar tareas " + display(member) + "."
+    ? display(member) + " podrá crear y realizar tareas."
     : "Acceso solo para el manager.";
   return (
     categoryLabel(category) +

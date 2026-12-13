@@ -1,5 +1,6 @@
 import {
   actionsFor,
+  acceptsWork,
   membersFor,
   changeSummary,
   categoryLabel,
@@ -84,13 +85,15 @@ function floorButton(f) {
   description.append(
     node("small", "Planta " + f.number),
     node("b", f.name),
-    node(
-      "small",
-      (f.reportsTo ? "Sub-CEO " + f.number : "CEO") +
-        " · " +
-        open +
-        " por hacer",
-    ),
+    f.items.some((i) => i.proposal)
+      ? node("small", "Cambio pendiente", "waiting")
+      : node(
+          "small",
+          (f.reportsTo ? "Sub-CEO " + f.number : "CEO") +
+            " · " +
+            open +
+            " por hacer",
+        ),
   );
   if (f.category)
     description.append(
@@ -99,8 +102,6 @@ function floorButton(f) {
         categoryLabel(f.category) + (f.expired ? " · Caducado" : " · Temporal"),
       ),
     );
-  if (f.items.some((i) => i.proposal))
-    description.append(node("small", "Cambio pendiente", "waiting"));
   control.append($("#room").content.cloneNode(true), description);
   if (f.number === selected) control.setAttribute("aria-current", "true");
   control.dataset.key = "floor-" + f.number;
@@ -127,8 +128,20 @@ function card(item, f) {
     node("div", text.join(" · "), "meta"),
   );
   if (item.note) body.append(node("p", item.note));
-  if (item.proposal)
-    body.append(node("p", changeSummary(item.proposal, name), "decision"));
+  if (item.proposal) {
+    const stale =
+      (f.expired && item.proposal.title !== null) ||
+      (item.proposal.operator === null && board.members?.length);
+    body.append(
+      node(
+        "p",
+        stale
+          ? "La propuesta ya no se puede aplicar. Recházala para preparar otra."
+          : changeSummary(item.proposal, name),
+        "decision",
+      ),
+    );
+  }
   const buttons = node("div", undefined, "buttons");
   for (const action of actionsFor(board, f.rights, item)) {
     const control = button(
@@ -200,6 +213,9 @@ function render() {
       ? " · Con " + audience.join(", ")
       : " · Solo tú";
   }
+  if (f.available === false)
+    $("#boss").textContent +=
+      " · Sin operador habilitado para recibir encargos";
   if (f.specialty) $("#boss").textContent += " · " + f.specialty;
   if (f.category)
     $("#boss").textContent +=
@@ -607,12 +623,12 @@ function add(delegate) {
       if (delegate) types.push(["directive", "Directriz"]);
       const kind = field("Tipo", types);
       const target = delegate
-        ? chooseFloor(board.floors.filter((f) => !f.expired))
+        ? chooseFloor(board.floors.filter(acceptsWork))
         : null;
       if (target) {
         target.required = true;
         target.add(new Option("Elige una planta", ""), 0);
-        if (!floor || current().expired) target.value = "";
+        if (!floor || !acceptsWork(current())) target.value = "";
         suggest(title, target);
       }
       const id = crypto.randomUUID();
@@ -639,6 +655,11 @@ function transition(action, { floor, id, version, title, proposal }) {
         "\nLa propuesta no interrumpe el trabajo. Solo se aplicará cuando estén las aprobaciones necesarias.",
       "Enviar propuesta",
       () => {
+        if (current().expired) {
+          $("#hint").textContent +=
+            "\nHa vencido el plazo. Solo puedes proponer devolver el encargo a pendientes.";
+          return () => ({ ...base, change: "release" });
+        }
         const change = field("Acción", [
           ["revise", "Actualizar objetivo"],
           ["release", "Liberar y devolver a pendientes"],
@@ -670,7 +691,7 @@ function transition(action, { floor, id, version, title, proposal }) {
       "Mover objetivo",
       () => {
         const target = chooseFloor(
-          board.floors.filter((f) => f.number !== floor && !f.expired),
+          board.floors.filter((f) => f.number !== floor && acceptsWork(f)),
         );
         return () => ({ ...base, target: Number(target.value) });
       },
