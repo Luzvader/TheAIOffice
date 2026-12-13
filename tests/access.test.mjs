@@ -147,6 +147,9 @@ test("los campos inválidos, los ID desconocidos y los roles inyectados no autor
   access.createProject("s1", "portal");
   denied(() => access.addMember("s1", "portal", "externo"));
   denied(() => access.addMember("s1", "ausente", "leo"));
+  denied(() => access.createThread("s1", "portal", { userId: "leo" }));
+  denied(() => access.requireProject(" ", "portal"));
+  denied(() => access.removeMember("s1", "portal", "externo"));
   denied(() => access.createProject("s1", ""));
   denied(() => access.createProject("s1", "a".repeat(49)));
   denied(() =>
