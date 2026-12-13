@@ -195,3 +195,7 @@ GEMINI.md
 !/tests/poc-run.test.mjs
 
 !/src/view/poc-timeline.mjs
+
+!/src/view/poc-run.mjs
+
+!/src/view/poc-run.css

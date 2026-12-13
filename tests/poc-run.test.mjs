@@ -232,3 +232,223 @@ test("el acta recoge el requisito, quién intervino y las evidencias alcanzadas 
   p.seek(1);
   assert.match(report(), /Acta 6/);
 });
+
+// Mount the live panel with a synthetic project and actual IDs from the page.
+async function panel() {
+  const { mountProject } = await import("../src/view/poc-run.mjs");
+  const { readFile } = await import("node:fs/promises");
+  const html = await readFile(
+    new URL("../src/view/poc.html", import.meta.url),
+    "utf8",
+  );
+  const node = () => ({
+    value: "",
+    textContent: "",
+    hidden: false,
+    children: [],
+    dataset: {},
+    setAttribute(name, value) {
+      this[name] = value;
+    },
+    removeAttribute(name) {
+      delete this[name];
+    },
+    append(...children) {
+      this.children.push(...children);
+    },
+    replaceChildren(...children) {
+      this.children = children;
+    },
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
+    focus() {
+      doc.activeElement = this;
+    },
+    scrollIntoView() {},
+    contains(target) {
+      return (
+        this === target ||
+        this.children.some((child) => child.contains?.(target))
+      );
+    },
+  });
+  const nodes = new Map(
+    Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => [id, node()]),
+  );
+  const get = (id) => {
+    assert.ok(nodes.has(id), id);
+    return nodes.get(id);
+  };
+  const doc = { getElementById: get, createElement: node };
+  const outgoing = [],
+    downloads = [],
+    changes = [];
+  let block = false;
+  const controller = mountProject({
+    document: doc,
+    reduced: () => false,
+    briefFor: () => ({
+      title: "Portal",
+      feature: "Revisión",
+      lesson: "Examinar el trabajo",
+      prompt: "Prueba A",
+      alternative: "Prueba B",
+      change: "Otro requisito",
+      hint: "Elige A o B",
+    }),
+    planProject(id, prompt) {
+      if (!prompt.trim()) return { error: "Falta el encargo" };
+      const plan = example(id);
+      plan.summary = prompt.endsWith("B") ? "Alternativa" : "Inicial";
+      plan.outcome = plan.summary + " verificada";
+      if (id === "web")
+        plan.steps.at(-1).preview = {
+          type: "site",
+          variant: "studio",
+          version: 2,
+        };
+      return plan;
+    },
+    showScene(run) {
+      changes.push(run?.index ?? "draft");
+    },
+    showPreview(preview) {
+      changes.push(preview?.type ?? "office");
+    },
+    async sendDraft(destination, data) {
+      if (block) throw Error("NOT_READY");
+      outgoing.push([destination, data]);
+      return true;
+    },
+    siteDocument: (v) => "<html>" + v + "</html>",
+    download: (...args) => downloads.push(args),
+  });
+  const choose = (id = "dev", draft) =>
+    controller.select(
+      {
+        id,
+        label: id,
+        roles: ["Dirección", "Gestión", "Diseño", "Pruebas", "Revisión"],
+      },
+      draft,
+    );
+  choose();
+  return {
+    controller,
+    changes,
+    choose,
+    get,
+    click: (id) => get(id).onclick(),
+    downloads,
+    outgoing,
+    block: () => {
+      block = true;
+    },
+  };
+}
+test("el prompt viene cargado, se valida mientras se escribe y la persona conserva el control del encargo", async () => {
+  const { controller: ui, get, click, changes } = await panel();
+  assert.equal(get("project-prompt").value, "Prueba A");
+  assert.equal(get("project-check").textContent, "Inicial");
+  click("change-prompt");
+  assert.equal(get("project-check").textContent, "Alternativa");
+  click("reset-prompt");
+  get("project-prompt").value = " ";
+  get("project-prompt").oninput();
+  assert.equal(get("begin-project").disabled, true);
+  click("begin-project");
+  assert.equal(ui.run, null);
+  get("project-prompt").value = "Prueba A";
+  get("project-prompt").oninput();
+  assert.equal(get("begin-project").disabled, false);
+  click("begin-project");
+  assert.equal(get("project-draft").hidden, true);
+  assert.equal(get("project-work").hidden, false);
+  assert.equal(changes.at(-1), 0);
+  assert.equal(get("run-rail").children.length, 7);
+  assert.equal(get("run-title").textContent, "Tarea 0");
+  assert.equal(get("run-rows").children.length, 1);
+  assert.equal(get("run-next").hidden, false);
+  click("run-next");
+  click("run-back");
+  assert.equal(ui.run.index, 0);
+  ui.command("next");
+  ui.command("next");
+  ui.command("next");
+  assert.equal(get("run-gate").hidden, false);
+  assert.equal(get("run-next").hidden, true);
+  ui.command("next");
+  ui.command("last");
+  assert.equal(ui.run.waiting, true);
+  assert.equal(get("run-approve").textContent, "Repetir");
+  click("run-approve");
+  click("run-next");
+  click("run-next");
+  assert.equal(get("run-result").hidden, false);
+  assert.equal(get("run-outcome").textContent, "Inicial verificada");
+  click("run-history");
+  assert.equal(get("run-record").open, true);
+  assert.ok(get("record-content").textContent.includes("Acta 6"));
+  click("record-close");
+  assert.equal(get("run-record").open, false);
+  click("run-edit");
+  assert.equal(get("project-prompt").value, "Prueba A");
+  assert.equal(get("project-work").hidden, true);
+  click("change-prompt");
+  click("begin-project");
+  ui.command("next");
+  ui.command("next");
+  ui.command("next");
+  click("run-approve");
+  click("run-next");
+  click("run-next");
+  assert.equal(get("run-outcome").textContent, "Alternativa verificada");
+  assert.match(get("run-previous").textContent, /Inicial verificada/);
+});
+
+test("el resultado web llega a la descarga tras la decisión y el traspaso entre pestañas es expreso", async () => {
+  const {
+    controller: ui,
+    get,
+    click,
+    downloads,
+    choose,
+    outgoing,
+    block,
+  } = await panel();
+  choose("web", "Prueba B");
+  assert.equal(get("project-prompt").value, "Prueba B");
+  assert.equal(outgoing.length, 0);
+  await click("send-prompt");
+  assert.deepEqual(outgoing, [
+    ["assistant", { caseId: "web", prompt: "Prueba B" }],
+  ]);
+  block();
+  await click("send-prompt");
+  assert.match(get("transfer-status").textContent, /pestaña/);
+  click("begin-project");
+  click("save-site");
+  click("save-report");
+  assert.equal(downloads.length, 0);
+  click("run-next");
+  click("run-next");
+  click("run-next");
+  click("run-approve");
+  click("run-next");
+  click("run-next");
+  assert.equal(get("save-site").hidden, false);
+  click("save-site");
+  click("save-report");
+  assert.equal(downloads.length, 2);
+  assert.ok(downloads[0].includes("<html>studio</html>"));
+  assert.ok(downloads[1].some((v) => v.includes("Acta 6")));
+  choose("soc");
+  assert.equal(ui.run, null);
+  assert.equal(get("project-prompt").value, "Prueba A");
+  assert.equal(get("transfer-status").textContent, "");
+  assert.equal(get("run-rail").hidden, true);
+});
