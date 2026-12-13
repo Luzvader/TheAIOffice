@@ -60,8 +60,11 @@ function element() {
   };
 }
 
+const firstAccess = "A".repeat(43);
+const nextAccess = "a_b-".repeat(10) + "123";
+
 async function setup({
-  hash = "#access=ficticio",
+  hash = "#access=" + firstAccess,
   connection = null,
   book,
   send = () => success,
@@ -102,6 +105,8 @@ async function setup({
       body: options.body && JSON.parse(options.body),
       options,
     };
+    // Match fetch's rejection of characters forbidden in an HTTP header.
+    new Headers(options.headers);
     calls.push(call);
     const data =
       url === "/assistant/config" ? { connection } : await send(call);
@@ -208,7 +213,7 @@ test("el acceso se retira antes de consultar y cada envío usa una sola autoriza
   assert.doesNotMatch(page.location.hash, /access/);
   assert.equal(
     new Headers(calls[0].options.headers).get("X-Office-Session"),
-    "ficticio",
+    firstAccess,
   );
   await change("provider", "agent");
   get("prompt").value = "Mi ejemplo";
@@ -357,7 +362,7 @@ test("otro enlace de terminal retira el código e invalida el envío y el cuader
   await change("provider", "agent");
   click("example");
   await submit("request-form");
-  page.location.hash = "#access=segundo";
+  page.location.hash = "#access=" + nextAccess;
   await events.hashchange();
   assert.ok(locked);
   assert.equal(get("prompt").value, "");
@@ -366,7 +371,7 @@ test("otro enlace de terminal retira el código e invalida el envío y el cuader
   assert.equal(get("provider").value, "builtin");
   assert.equal(
     new Headers(calls.at(-1).options.headers).get("X-Office-Session"),
-    "segundo",
+    nextAccess,
   );
   click("confirm-send");
   assert.equal(calls.at(-1).url, "/assistant/config");
@@ -670,4 +675,178 @@ test("ni búsqueda ni guardado admiten textos mal formados o de más de 6000 pun
   }
   assert.deepEqual(searched, [6000]);
   assert.deepEqual(saved, [6000]);
+});
+
+const chosenNote = { id: "nota", text: "Solo esta nota", updatedAt: 10 };
+async function selectedDraft(read) {
+  let locks = 0;
+  const book = {
+    async list(id, query) {
+      return query === undefined ? read(id) : [chosenNote];
+    },
+    lock() {
+      locks++;
+    },
+  };
+  const ui = await setup({
+    connection: profile,
+    book,
+    send: ({ url }) => (url.endsWith("prepare") ? ticket : success),
+  });
+  await ui.unlock();
+  const mark = ui.get("notes").children[0].children[0].children[0];
+  mark.checked = true;
+  mark.onchange();
+  ui.click("example");
+  return { ...ui, locks: () => locks, mark };
+}
+
+for (const [phase, latest] of [
+  ["plan local", []],
+  ["preparación", [{ ...chosenNote, text: "Cambio en otra pestaña" }]],
+  ["confirmación", [{ ...chosenNote, id: "otra-nota" }]],
+]) {
+  test("revalida el ID y el texto de cada nota antes de " + phase, async () => {
+    let records = [chosenNote];
+    const { click, get, submit, calls, change, locks } = await selectedDraft(
+      () => records,
+    );
+    if (phase !== "plan local") await change("provider", "agent");
+    if (phase === "confirmación") {
+      await submit("request-form");
+      assert.equal(get("approval").open, true);
+    }
+    records = latest;
+    const before = calls.length;
+    if (phase === "confirmación") await click("confirm-send");
+    else await submit("request-form");
+    assert.equal(calls.length, before);
+    assert.equal(locks(), 1);
+    assert.equal(get("selection").textContent, "Sin notas adjuntas");
+    assert.match(get("memory-status").textContent, /otra pestaña/);
+    assert.doesNotMatch(get("notice").textContent, /cuota/);
+  });
+}
+
+test("una lectura tardía no envía ni bloquea el contexto que la reemplazó", async () => {
+  for (const next of [
+    "prompt",
+    "case",
+    "selection",
+    "book",
+    "cancel",
+    "input",
+  ]) {
+    const read = Promise.withResolvers();
+    const { submit, change, calls, click, get, mark, locks } =
+      await selectedDraft(() => read.promise);
+    const pending = submit("request-form");
+    if (next === "case") await change("case", "soc");
+    if (next === "book") click("lock");
+    if (next === "cancel") click("cancel");
+    if (next === "selection") {
+      mark.checked = false;
+      mark.onchange();
+    }
+    if (next === "prompt" || next === "input") {
+      get("prompt").value = "Otro encargo";
+      if (next === "input") get("prompt").oninput();
+    }
+    read.resolve([]);
+    await pending;
+    assert.equal(calls.length, 1, next);
+    assert.equal(locks(), next === "book" ? 1 : 0, next);
+    assert.equal(get("send").disabled, false);
+  }
+});
+
+test("la confirmación revalida sin duplicados y no expone identificadores del cuaderno", async () => {
+  const reads = [];
+  const { get, change, calls, submit, click } = await selectedDraft((id) => {
+    reads.push(id);
+    return [chosenNote];
+  });
+  await change("provider", "agent");
+  await submit("request-form");
+  await Promise.all([click("confirm-send"), click("confirm-send")]);
+  assert.deepEqual(reads, ["dev", "dev"]);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls.at(-1).body, {
+    ...calls[1].body,
+    ticket: ticket.ticket,
+  });
+  assert.deepEqual(calls.at(-1).body.notes, [chosenNote.text]);
+  for (const call of calls)
+    assert.equal(
+      new Headers(call.options.headers).get("X-Office-Session"),
+      firstAccess,
+    );
+  assert.equal(get("answer").textContent, success.text);
+});
+
+test("un fragmento mal formado no impide usar el planificador ni se usa como cabecera", async () => {
+  const { calls, page, events, get, click, submit } = await setup({
+    hash: "#access=mal%0Aformado",
+  });
+  click("example");
+  await submit("request-form");
+  assert.equal(get("answer").textContent, success.text);
+  for (const invalid of [
+    "a".repeat(42),
+    "a".repeat(44),
+    "a".repeat(42) + "=",
+    "%F0%9F%A7%AD",
+    "%0D%0A",
+    firstAccess + "&access=" + nextAccess,
+  ]) {
+    page.location.hash = "#access=" + invalid;
+    await events.hashchange();
+    assert.doesNotMatch(page.location.hash, /access/);
+    assert.match(get("connection").textContent, /no válido/);
+    click("example");
+    await submit("request-form");
+    assert.equal(get("answer").textContent, success.text);
+  }
+  for (const call of calls)
+    assert.equal(
+      new Headers(call.options.headers).has("X-Office-Session"),
+      false,
+    );
+});
+
+test("el planificador omite la sesión incluso con acceso válido y conserva el origen", async () => {
+  const { click, calls, submit } = await setup({ connection: profile });
+  click("example");
+  await submit("request-form");
+  assert.equal(
+    new Headers(calls[0].options.headers).get("X-Office-Session"),
+    firstAccess,
+  );
+  assert.equal(
+    new Headers(calls[1].options.headers).has("X-Office-Session"),
+    false,
+  );
+  assert.equal(calls[1].options.referrerPolicy, "same-origin");
+});
+
+test("la lectura que falla tras cancelar una confirmación no bloquea la siguiente solicitud", async () => {
+  const pending = Promise.withResolvers();
+  let requests = 0;
+  const { get, change, calls, submit, click, locks } = await selectedDraft(
+    () => (++requests === 2 ? pending.promise : [chosenNote]),
+  );
+  await change("provider", "agent");
+  await submit("request-form");
+  const confirmation = click("confirm-send");
+  click("cancel");
+  assert.doesNotMatch(get("notice").textContent, /cuota/);
+  await submit("request-form");
+  pending.reject(new Error("CONFLICT"));
+  await confirmation;
+  assert.equal(locks(), 0);
+  assert.equal(get("approval").open, true);
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    ["/assistant/config", "/assistant/prepare", "/assistant/prepare"],
+  );
 });
