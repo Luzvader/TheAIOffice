@@ -7,6 +7,7 @@ import {
   verify,
 } from "node:crypto";
 import { once } from "node:events";
+import { toUSVString } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { accessId } from "./access.ts";
@@ -318,7 +319,9 @@ export function createPostgresVault(pool: Pool, config: Config) {
     return run(token, { action: "seal", id }, async (db, actor) => {
       requireAccess(
         typeof value === "string" &&
+          value.length <= 16384 &&
           value.trim() &&
+          toUSVString(value) === value &&
           Buffer.byteLength(value) <= 16384,
       );
       const ref = { id, ownerId: actor.userId };
