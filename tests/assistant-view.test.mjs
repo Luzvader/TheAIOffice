@@ -69,6 +69,8 @@ async function setup({
   book,
   send = () => success,
   brain = {},
+  transfer,
+  duringMount,
 } = {}) {
   const { mountAssistant } = await import("../src/view/assistant.mjs");
   const html = await source("assistant.html");
@@ -123,12 +125,15 @@ async function setup({
     restore: async () => book,
     ...brain,
   });
-  await mountAssistant({
+  const mounted = mountAssistant({
     root,
     page,
     request,
+    transfer,
     loadBrain: async () => ({ createBrain: factory }),
   });
+  duringMount?.({ get, events });
+  await mounted;
   const click = (id) => get(id).click();
   const change = (id, value) => {
     const el = get(id);
@@ -991,5 +996,380 @@ test("los errores del proveedor explican cómo recuperar el acceso o comprobar l
     if (error === "AUTH") assert.match(message, /clave.*terminal/i);
     else assert.match(message, /intentos.*vistas.*cuota/i);
     assert.equal(calls.length, 2);
+  }
+});
+
+test("recibe texto editable sin acceso, solicitud, adjuntos ni guardado automático", async () => {
+  const saved = [];
+  const draft = { caseId: "personal", prompt: "Ensayo <b>mensual</b> 🪴" };
+  const ui = await setup({
+    hash: "#draft=example",
+    connection: profile,
+    transfer: {
+      isDraftLink: () => true,
+      receiveDraft: async (destination) => {
+        assert.equal(destination, "assistant");
+        return draft;
+      },
+    },
+    book: {
+      list: async () => [],
+      save: async (...args) => saved.push(args),
+      lock() {},
+    },
+  });
+  const { get, click, calls, unlock, submit, page } = ui;
+  assert.equal(page.location.hash, "#personal");
+  assert.equal(get("case").value, "personal");
+  assert.equal(get("guide").href, "/#personal");
+  assert.equal(get("provider").value, "builtin");
+  assert.equal(get("provider").children.length, 0);
+  assert.equal(get("prompt").value, draft.prompt);
+  assert.equal(get("selection").textContent, "Sin notas adjuntas");
+  assert.equal(get("save-prompt").hidden, true);
+  assert.match(get("draft-status").textContent, /borrador/i);
+  assert.deepEqual(calls, []);
+  await unlock();
+  assert.equal(get("save-prompt").hidden, false);
+  get("prompt").value += " corregido";
+  get("prompt").oninput();
+  click("save-prompt");
+  assert.equal(get("note").value, get("prompt").value);
+  assert.deepEqual(saved, []);
+  click("close-edit");
+  assert.deepEqual(saved, []);
+  click("save-prompt");
+  await submit("note-form");
+  assert.deepEqual(saved, [
+    ["personal", draft.prompt + " corregido", undefined],
+  ]);
+  assert.deepEqual(calls, []);
+  assert.equal(get("selection").textContent, "Sin notas adjuntas");
+  await submit("request-form");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.provider, "builtin");
+  assert.deepEqual(calls[0].body.notes, []);
+  assert.equal(
+    new Headers(calls[0].options.headers).has("X-Office-Session"),
+    false,
+  );
+});
+
+test("el botón pasa solo el caso y el encargo actual aunque haya sesión, respuesta y nota", async () => {
+  const sent = [];
+  let finish;
+  const { get, click, unlock, submit, calls, change } = await setup({
+    connection: profile,
+    book: {
+      list: async () => [{ id: "n1", text: "Nota del ejemplo", updatedAt: 1 }],
+      lock() {},
+    },
+    transfer: {
+      isDraftLink: () => false,
+      sendDraft: (...args) => {
+        sent.push(args);
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    },
+  });
+  await change("case", "consulting");
+  await unlock();
+  const mark = get("notes").children[0].children[0].children[0];
+  mark.checked = true;
+  mark.onchange();
+  get("prompt").value = "  Encargo con espacios  ";
+  get("prompt").oninput();
+  await submit("request-form");
+  assert.equal(get("answer").textContent, success.text);
+  assert.equal(get("guide").href, "/#consulting");
+  assert.deepEqual(sent, []);
+  const pending = click("to-office");
+  assert.equal(get("to-office").disabled, true);
+  click("to-office");
+  assert.deepEqual(sent, [
+    ["office", { caseId: "consulting", prompt: "  Encargo con espacios  " }],
+  ]);
+  finish(true);
+  await pending;
+  assert.match(get("draft-status").textContent, /recib/i);
+  assert.equal(get("to-office").disabled, false);
+  assert.equal(get("answer").textContent, success.text);
+  assert.equal(get("selection").textContent, "1 nota adjunta");
+  assert.equal(calls.length, 2);
+});
+
+test("los fallos no envían nada al proveedor ni destruyen la edición", async () => {
+  for (const fail of [
+    async () => false,
+    async () => {
+      throw new Error("detalle interno");
+    },
+  ]) {
+    const { get, click, calls } = await setup({
+      hash: "#draft=example",
+      transfer: {
+        isDraftLink: () => true,
+        receiveDraft: async () => {
+          throw new Error("detalle interno");
+        },
+        sendDraft: fail,
+      },
+    });
+    assert.equal(get("prompt").value, "");
+    assert.match(get("draft-status").textContent, /no se pudo/i);
+    assert.doesNotMatch(get("draft-status").textContent, /detalle interno/);
+    click("example");
+    const prompt = get("prompt").value;
+    await click("to-office");
+    assert.equal(get("prompt").value, prompt);
+    assert.match(get("draft-status").textContent, /no se pudo/i);
+    assert.equal(get("to-office").disabled, false);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("evita entregas inválidas y descarta avisos tardíos tras editar, cambiar de caso o salir", async () => {
+  for (const mode of ["edit", "case", "exit"]) {
+    let finish;
+    const { get, click, change, events } = await setup({
+      hash: "#web",
+      transfer: {
+        isDraftLink: () => false,
+        sendDraft: () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      },
+    });
+    for (const value of ["", "\t", "\ud800", "🌐".repeat(2001)]) {
+      get("prompt").value = value;
+      get("prompt").oninput();
+      assert.equal(get("to-office").disabled, true);
+      await click("to-office");
+      assert.equal(finish, undefined);
+    }
+    click("example");
+    const pending = click("to-office");
+    if (mode === "edit") get("prompt").oninput();
+    if (mode === "case") await change("case", "finance");
+    if (mode === "exit") events.pagehide();
+    finish(true);
+    await pending;
+    assert.equal(get("draft-status").textContent, "");
+  }
+});
+
+test("explica el destino y el acceso privado sin convertir el botón en envío de formulario", async () => {
+  const html = await source("assistant.html");
+  assert.match(
+    html,
+    /<button[^>]*id="to-office"[^>]*type="button"[^>]*>[\s\S]*?Probar en la oficina/,
+  );
+  assert.match(
+    html,
+    /id="draft-help"[\s\S]*?notas[\s\S]*?respuesta[\s\S]*?acceso/,
+  );
+  assert.match(html, /id="connections"[\s\S]*?pestaña privada/);
+});
+
+test("reabre una nota como encargo, pide permiso para sustituir texto y borra todas las marcas", async () => {
+  const data = [];
+  const book = {
+    list: async (id) => data.filter((n) => n.caseId === id),
+    save: async (caseId, text) =>
+      data.push({ id: String(data.length), caseId, text, updatedAt: 1 }),
+    lock() {},
+  };
+  const writes = [];
+  const transfer = {
+    isDraftLink: () => false,
+    sendDraft: (...args) => writes.push(args),
+  };
+  const first = await setup({ hash: "#personal", book, transfer });
+  await first.unlock();
+  for (const text of ["Presupuesto ficticio", "Gasto de ejemplo"]) {
+    first.get("prompt").value = text;
+    first.get("prompt").oninput();
+    first.click("save-prompt");
+    await first.submit("note-form");
+  }
+  first.click("lock");
+  const { unlock, get, page, click, change, calls } = await setup({
+    hash: "#personal",
+    book,
+    transfer,
+  });
+  await unlock();
+  const use = () =>
+    get("notes").children[0].children[1].children.find(
+      (button) => button.textContent === "Usar como encargo",
+    );
+  page.confirm = () => assert.fail("El editor está vacío");
+  await use().click();
+  assert.equal(get("prompt").value, data[0].text);
+  click("example");
+  const original = get("prompt").value;
+  for (const row of get("notes").children) {
+    const checkbox = row.children[0].children[0];
+    checkbox.checked = true;
+    checkbox.onchange();
+  }
+  page.confirm = (warning) => {
+    assert.match(warning, /sustituir|reemplazar/i);
+    return false;
+  };
+  await use().click();
+  assert.equal(get("prompt").value, original);
+  assert.equal(get("selection").textContent, "2 notas adjuntas");
+  page.confirm = () => true;
+  await use().click();
+  assert.equal(get("prompt").value, data[0].text);
+  assert.equal(get("selection").textContent, "Sin notas adjuntas");
+  assert.ok(
+    get("notes").children.every((row) => !row.children[0].children[0].checked),
+  );
+  assert.equal(get("result").hidden, true);
+  const old = use();
+  await change("case", "dev");
+  await old.click();
+  assert.equal(get("prompt").value, "");
+  assert.deepEqual(writes, []);
+  assert.equal(calls.length, 1);
+});
+
+test("avisa si la nota supera el límite sin recortarla ni sustituir el borrador", async () => {
+  const { get, click, unlock } = await setup({
+    book: {
+      list: async () => [{ id: "n", text: "🍊".repeat(2001), updatedAt: 1 }],
+    },
+  });
+  await unlock();
+  click("example");
+  const original = get("prompt").value;
+  const actions = get("notes").children[0].children[1].children;
+  await actions
+    .find((button) => button.textContent === "Usar como encargo")
+    .click();
+  assert.equal(get("prompt").value, original);
+  assert.match(get("memory-status").textContent, /2000/);
+});
+
+test("una entrega pendiente respeta la cancelación, la edición y la salida sin dejar la espera abierta", async () => {
+  for (const action of ["cancel", "edit", "exit"]) {
+    const incoming = Promise.withResolvers();
+    const ui = await setup({
+      hash: "#draft=example",
+      transfer: {
+        isDraftLink: () => true,
+        receiveDraft: () => incoming.promise,
+      },
+      duringMount({ get, events }) {
+        get("open-book").click();
+        get("close-access").click();
+        if (action === "edit") {
+          get("prompt").value = "Cambio";
+          get("prompt").oninput();
+        }
+        if (action === "exit") events.pagehide();
+        incoming.resolve({ caseId: "personal", prompt: "Entrega" });
+      },
+    });
+    assert.equal(
+      ui.get("prompt").value,
+      action === "edit" ? "Cambio" : action === "exit" ? "" : "Entrega",
+    );
+    assert.doesNotMatch(ui.get("draft-status").textContent, /recibiendo/i);
+    assert.deepEqual(ui.calls, []);
+  }
+});
+
+test("comprueba la vigencia de la nota y respeta ediciones posteriores al pulsar Usar como encargo", async () => {
+  for (const action of ["conflict", "edit", "lock", "case", "error"]) {
+    const read = Promise.withResolvers();
+    const { get, click, change, calls } = await selectedDraft(
+      () => read.promise,
+    );
+    const original = get("prompt").value;
+    const tools = get("notes").children[0].children[1].children;
+    const pending = tools
+      .find((button) => button.textContent === "Usar como encargo")
+      .click();
+    if (action === "edit") {
+      get("prompt").value = "Otro borrador";
+      get("prompt").oninput();
+    }
+    if (action === "case") await change("case", "web");
+    if (action === "lock") click("lock");
+    if (action === "error") read.reject(new Error("STORAGE"));
+    else
+      read.resolve(
+        action === "conflict"
+          ? [{ ...chosenNote, text: "Actualizada" }]
+          : [chosenNote],
+      );
+    await pending;
+    if (action === "conflict")
+      assert.match(get("memory-status").textContent, /otra pestaña/);
+    if (action === "error")
+      assert.match(get("memory-status").textContent, /almacenamiento/i);
+    assert.equal(
+      get("prompt").value,
+      action === "edit" ? "Otro borrador" : action === "error" ? original : "",
+    );
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("si falta el módulo de transferencia, el asistente sigue disponible y los borradores fallan sin credenciales", async () => {
+  for (const hash of [
+    "#personal",
+    "#access=" + firstAccess,
+    "#draft=example&access=" + firstAccess,
+  ]) {
+    const { get, click, calls, page, submit } = await setup({
+      hash,
+      transfer: null,
+    });
+    assert.doesNotMatch(page.location.hash, /access|draft/);
+    if (hash.startsWith("#draft")) {
+      assert.deepEqual(calls, []);
+      assert.match(get("draft-status").textContent, /no se pudo/i);
+    } else {
+      assert.equal(calls.length, 1);
+      assert.equal(
+        new Headers(calls[0].options.headers).get("X-Office-Session"),
+        hash === "#personal" ? null : firstAccess,
+      );
+    }
+    click("example");
+    assert.equal(get("to-office").disabled, true);
+    assert.match(get("draft-help").textContent, /no está disponible/i);
+    await submit("request-form");
+    assert.equal(get("answer").textContent, success.text);
+  }
+});
+
+test("espera al caso del borrador antes de habilitar los diálogos del cuaderno", async () => {
+  for (const success of [true, false]) {
+    const incoming = Promise.withResolvers();
+    const ui = await setup({
+      hash: "#draft=example",
+      transfer: {
+        isDraftLink: () => true,
+        receiveDraft: () => incoming.promise,
+      },
+      duringMount({ get }) {
+        assert.equal(get("locked").inert, true);
+        get("create-book").click();
+        assert.ok(!get("access").open);
+        if (success) incoming.resolve({ caseId: "finance", prompt: "Entrega" });
+        else incoming.reject(new Error("TIMEOUT"));
+      },
+    });
+    assert.equal(ui.get("locked").inert, false);
+    ui.click("create-book");
+    assert.equal(ui.get("access").open, true);
   }
 });
