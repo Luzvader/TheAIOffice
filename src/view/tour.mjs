@@ -101,6 +101,7 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
   );
   const intro = chapter.frame === 0 && day(style);
   const trip = chapter.id === "floors" && visit(1, "both");
+  const colleagues = team.floor && team.id !== "dev" ? people.slice(1) : [];
   const motion = activity(style);
   motion.update(people, true, !!trip);
   if (!paused && !trip) motion.update(people);
@@ -114,7 +115,16 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
   const frame = {
     people,
     style,
-    room: rooms.find((r) => r.id === chapter.room),
+    // The camera follows the actual meeting or desk poses of this snapshot.
+    room: rooms.find(
+      (r) =>
+        r.id ===
+        (trip
+          ? "ceo"
+          : chapter.room === "all"
+            ? "all"
+            : ["all", "ceo", "sun", "desks", "desks", "break"][chapter.frame]),
+    ),
     mode: trip ? "both" : undefined,
     get phase() {
       if (!trip) return "";
@@ -125,7 +135,11 @@ export function shot(frames, chapter, elapsed, paused, alternate, team = {}) {
       return !!visitor?.floor;
     },
     get staff() {
-      return this.upper ? [subCEO] : trip ? [...people, subCEO] : people;
+      return this.upper
+        ? [subCEO, ...colleagues]
+        : trip
+          ? [...people, subCEO]
+          : people;
     },
     sample(person) {
       if (person.id === subCEO.id) return visitor;

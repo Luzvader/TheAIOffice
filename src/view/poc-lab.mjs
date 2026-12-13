@@ -12,25 +12,29 @@ export const departments = [
     name: "Desarrollo",
     id: "web",
     roles: ["Aplicación", "Interfaz", "Pruebas"],
-    task: "Probar la interfaz móvil",
+    task: "Probar el formulario",
+    result: "Formulario v1 con categoría y prioridad.",
   },
   {
     name: "Sistemas",
     id: "sysadmin",
     roles: ["Operaciones", "Copia", "Restauración"],
-    task: "Verificar la restauración",
+    task: "Ensayar la restauración",
+    result: "Acta de recuperación del ticket de prueba.",
   },
   {
     name: "SOC",
     id: "soc",
     roles: ["Coordinación", "Clasificación", "Triaje"],
-    task: "Revisar los avisos de prueba",
+    task: "Clasificar los avisos",
+    result: "Ficha de la alerta sintética asignada.",
   },
   {
     name: "Finanzas",
     id: "finance",
     roles: ["Contabilidad", "Conciliación", "Control"],
-    task: "Cuadrar el informe",
+    task: "Conciliar los costes",
+    result: "Hoja de costes de las cuatro suboficinas.",
   },
 ];
 
@@ -80,51 +84,155 @@ function action(text, handler) {
   return button;
 }
 
-function workshop(box, id, state, manual) {
+function choice(label, result, accepted) {
+  return { label, result, accepted };
+}
+
+// Independent cross-checks of the synthetic report, without any account or service.
+export function exercise(id) {
+  switch (id) {
+    case "sysadmin": {
+      const expected = 120;
+      return {
+        prompt: "Restaura una copia del inventario de prueba.",
+        choices: [expected - 1, expected].map((records) =>
+          choice(
+            records === expected ? "Copia de las 08:55" : "Copia parcial",
+            records +
+              " de " +
+              expected +
+              " registros. " +
+              (records === expected
+                ? "El recuento coincide."
+                : "Falta un registro. Prueba la otra copia."),
+            records === expected,
+          ),
+        ),
+      };
+    }
+    case "soc":
+      return {
+        prompt: "¿Cómo registrar el aviso sintético EV-12?",
+        choices: [
+          choice(
+            "Mantenimiento",
+            "El calendario no explica EV-12. Conserva la alerta para el turno.",
+            false,
+          ),
+          choice(
+            "Derivar al turno",
+            "EV-12 queda asignado para revisión humana. El contexto sigue pendiente.",
+            true,
+          ),
+        ],
+      };
+    case "finance": {
+      const assets = 12_000 + 8_000;
+      const cash = 4_000;
+      return {
+        prompt: "¿Qué saldo coincide con las tres posiciones?",
+        choices: [assets, assets + cash].map((total) =>
+          choice(
+            total.toLocaleString("es-ES") + " €",
+            total.toLocaleString("es-ES") +
+              " €. " +
+              (total === assets
+                ? "Falta sumar el efectivo."
+                : "Cuadra con el cierre. Diferencia de 1.000 € respecto al corte anterior."),
+            total !== assets,
+          ),
+        ),
+      };
+    }
+    case "personal": {
+      const balance = 2100 - (900 + 440 + 200);
+      return {
+        prompt: "¿Qué saldo dejan las tres partidas del hogar?",
+        choices: [balance - 20, balance].map((total) =>
+          choice(
+            total + " €",
+            total +
+              " €. " +
+              (total === balance
+                ? "Ingresos menos gastos. El saldo coincide."
+                : "Hay 20 € de diferencia. Revisa las partidas."),
+            total === balance,
+          ),
+        ),
+      };
+    }
+  }
+}
+
+function workshop(box, id, state, { manual, loadScene }) {
+  const { prompt, choices } = exercise(id);
   const controls = el("div", null, "activity-buttons");
   const result = el("small");
   result.setAttribute("role", "status");
-  function option(label, message) {
+  function sync() {
+    Array.from(controls.children).forEach((button, i) =>
+      button.setAttribute("aria-pressed", String(state.choice === i)),
+    );
+    result.textContent = choices[state.choice]?.result ?? "";
+  }
+  for (const [index, entry] of choices.entries()) {
     controls.append(
-      action(label, () => {
+      action(entry.label, () => {
         manual();
-        state.result = message;
-        result.textContent = message;
+        state.choice = index;
+        state.review = entry.accepted;
+        sync();
+        loadScene();
       }),
     );
   }
-  if (id === "sysadmin") {
-    option(
-      "Probar copia parcial",
-      "Falta el índice de prueba. Mantenimiento en espera.",
-    );
-    option(
-      "Restaurar copia íntegra",
-      "Índice y contenido de ejemplo recuperados. Verificación correcta.",
-    );
-  } else if (id === "soc") {
-    box.append(
-      el("small", "Aviso etiquetado como simulacro. ¿Cómo lo registrarías?"),
-    );
-    option(
-      "Ensayo",
-      "Aviso de prueba clasificado. Falta el visto bueno humano.",
-    );
-    option("Pendiente", "Aviso reservado para revisión de una persona.");
-  } else if (id === "finance") {
-    option(
-      "Conciliar",
-      "El equipo separa el apunte repetido para revisarlo. No se mueve dinero.",
-    );
-  } else if (id === "personal") {
-    option(
-      "Probar 20 € más de gasto",
-      "El saldo de este ejercicio baja 20 €. No se hizo ningún pago.",
-    );
-    option("Restablecer", "Se conserva el presupuesto de partida.");
+  box.append(el("small", prompt, "prompt"), controls, result);
+  sync();
+}
+
+function client(box, chapter, state, { manual, openPreview }) {
+  const note = el("small");
+  note.setAttribute("role", "status");
+  const selected = () => state.variant ?? "bakery";
+  const update = () => {
+    const bakery = selected() === "bakery";
+    const name = bakery ? "Miga de Alba" : "Estudio Umbral";
+    const goal = bakery
+      ? "Destacar la masa madre y la primera hornada a las 08:00."
+      : "Presentar reformas y viviendas con el proyecto Casa Patio.";
+    note.textContent =
+      name +
+      " · " +
+      (chapter.frame === 5 ? "Entrega simulada sin publicar la web." : goal);
+  };
+  if (chapter.frame === 0) {
+    const picker = el("div", null, "activity-buttons");
+    const mark = () =>
+      Array.from(picker.children).forEach((button) =>
+        button.setAttribute(
+          "aria-pressed",
+          String(button.value === selected()),
+        ),
+      );
+    for (const [variant, label] of [
+      ["bakery", "Panadería"],
+      ["studio", "Arquitectura"],
+    ]) {
+      const button = action(label, () => {
+        manual();
+        state.variant = variant;
+        mark();
+        update();
+      });
+      button.value = variant;
+      picker.append(button);
+    }
+    mark();
+    box.append(picker);
   }
-  result.textContent = state.result ?? "";
-  box.append(controls, result);
+  if (chapter.id === "preview") openPreview(update);
+  update();
+  box.append(note);
 }
 
 function floors(box, state, { manual, loadScene, visitStop }, visiting) {
@@ -132,7 +240,10 @@ function floors(box, state, { manual, loadScene, visitStop }, visiting) {
   const task = el("small");
   task.setAttribute("role", "status");
   function update() {
-    task.textContent = departments[state.floor ?? 0].task;
+    const current = departments[state.floor ?? 0];
+    task.textContent = visiting
+      ? "Encargo · " + current.task
+      : "Resultado · " + current.result;
     Array.from(tabs.children).forEach((button, i) =>
       button.setAttribute("aria-pressed", String((state.floor ?? 0) === i)),
     );
@@ -168,18 +279,16 @@ export function renderExample(page, story, chapter, state, actions) {
   page.append(el("h1", chapter.title), el("p", chapter.text));
   const box = el("div", null, "example lab");
   box.append(el("div", chapter.example, "caption"));
-  for (const [label, value] of chapter.rows) {
+  const unit =
+    story.id === "consulting" && ["floors", "work"].includes(chapter.id);
+  for (const [label, value] of unit ? [] : chapter.rows) {
     const row = el("div", null, "row");
     row.append(el("span", label), el("b", value));
     box.append(row);
   }
-  if (
-    story.id === "consulting" &&
-    (chapter.id === "floors" || chapter.frame === 3)
-  )
-    floors(box, state, actions, chapter.id === "floors");
-  else if (story.id === "web" && chapter.id === "preview")
-    actions.openPreview();
-  else if (chapter.frame === 3) workshop(box, story.id, state, actions.manual);
+  if (unit) floors(box, state, actions, chapter.id === "floors");
+  else if (story.id === "web") client(box, chapter, state, actions);
+  else if (chapter.frame === 3 && exercise(story.id))
+    workshop(box, story.id, state, actions);
   page.append(box);
 }

@@ -42,7 +42,9 @@ async function start({ frames, budget }) {
   function selectCase(next) {
     const paused = playback?.paused ?? reduced.matches;
     story = next;
-    chapters = story.steps;
+    chapters = story.steps.map((c) =>
+      c.id === "floors" ? { ...c, seconds: 26 } : c,
+    );
     playback = player(reduced.matches, chapters);
     playback.paused = paused || reduced.matches;
     example = {};
@@ -157,9 +159,13 @@ async function start({ frames, budget }) {
   function loadScene() {
     const current = chapters[playback.index];
     team = teamFor(story, current, example);
+    const cue =
+      current.frame === 3 && example.review
+        ? { ...current, frame: 4 }
+        : current;
     scene = shot(
       frames,
-      current,
+      cue,
       playback.elapsed,
       playback.paused,
       alternate,
@@ -243,7 +249,7 @@ async function start({ frames, budget }) {
     $("toolbar").hidden = false;
     showList(list);
   }
-  function openPreview() {
+  function openPreview(update) {
     $("scene-heading").hidden = true;
     $("zoom").hidden = true;
     $("world").hidden = true;
@@ -255,6 +261,7 @@ async function start({ frames, budget }) {
       onChange(value) {
         manual();
         example.variant = value;
+        update();
       },
     });
   }
@@ -270,7 +277,11 @@ async function start({ frames, budget }) {
     playback.go(index);
     display();
     const page = pageFor(chapters[playback.index]);
-    if (
+    if (fromNext && unmount) {
+      const host = $("preview-host");
+      host.tabIndex = -1;
+      host.focus();
+    } else if (
       fromNext &&
       page.querySelector("button,summary,input,select,textarea")
     ) {

@@ -1053,3 +1053,37 @@ kbd {
     padding: 13px;
   }
 }
+.activity-buttons button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.lab .prompt {
+  font-weight: 600;
+}
+.lab small[role="status"] {
+  border-left: 3px solid #6e9985;
+  padding-left: 9px;
+}
+.lab small[role="status"]:empty {
+  display: none;
+}
+#story-page h1 {
+  font-size: clamp(26px, 2.1vw, 34px);
+}
+#story-page p {
+  line-height: 1.42;
+}
+#preview-host:focus-visible {
+  outline: 3px solid #006cbd;
+  outline-offset: 3px;
+}
+@media (max-width: 880px) {
+  #story-page h1 {
+    font-size: 24px;
+  }
+}
+@media (max-width: 400px) {
+  #story-page h1 {
+    font-size: 22px;
+  }
+}
