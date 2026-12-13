@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { accessId } from "./access.ts";
+import {
+  agentLimit,
+  agentTeams,
+  capacity,
+  MAX_AGENT_LIMIT,
+} from "./capacity.ts";
 
 const label = z
   .string()
@@ -8,22 +14,31 @@ const label = z
   .min(1)
   .max(28)
   .regex(/^[^\p{Cc}\p{Cf}\p{Cs}\ufffe\uffff]+$/u);
-export const officeOptions = z.strictObject({
+// El editor limita las etiquetas normalizadas por unidades UTF-16.
+const fitsLabel = (name: string) => name.length <= 18;
+
+const storedOptions = z.strictObject({
   name: label.optional(),
+  agentLimit: agentLimit.optional(),
+  agentTeams: agentTeams.refine((teams) => teams.every(fitsLabel)).optional(),
   theme: z.enum(["sea", "sun", "grove", "iris"]).optional(),
   agents: z
     .array(
       z.strictObject({
-        desk: z.int().min(1).max(5),
+        desk: z.int().min(1).max(MAX_AGENT_LIMIT),
         name: label.max(18).optional(),
         look: z.int().min(0).max(7).optional(),
         gender: z.enum(["woman", "man", "nonbinary"]).nullish(),
       }),
     )
-    .max(5)
+    .max(MAX_AGENT_LIMIT)
     .refine((rows) => new Set(rows.map((a) => a.desk)).size === rows.length)
     .optional(),
 });
+
+export const officeOptions = storedOptions.refine(
+  ({ agents }) => !agents?.some(({ name }) => name && !fitsLabel(name)),
+);
 
 const titles = {
   director: "Dirección",
@@ -41,6 +56,42 @@ const positions = [
   ["studio", "specialist", "QA"],
   ["audit", "auditor", "Auditoría"],
 ] as const;
+
+type OfficeOptions = z.infer<typeof officeOptions>;
+
+// La primera API admitía 18 puntos de código para los cinco puestos base.
+// Abreviar solo la copia de lectura sin partir pares UTF-16. Las ediciones
+// parciales conservan el nombre guardado hasta que se modifica ese campo.
+export function displayOfficeOptions(current: unknown) {
+  const view = storedOptions.parse(current);
+  for (const agent of view.agents ?? []) {
+    if (
+      agent.desk <= positions.length &&
+      agent.name &&
+      !fitsLabel(agent.name)
+    ) {
+      agent.name = agent.name.slice(0, 18).replace(/[\ud800-\udbff]$/, "");
+    }
+  }
+  return view;
+}
+
+// La comparación con la plantilla vigente se hace antes de fusionar los
+// cambios visuales. Restablecer el aspecto no da de baja a ningún agente.
+export function mergeOfficeOptions(
+  current: unknown,
+  change: OfficeOptions | { reset: true },
+) {
+  const initial = storedOptions.parse(current);
+  if ("reset" in change) return capacity(positions.length, initial);
+  const staffing = capacity(positions.length, change, initial);
+  const agents = new Map(initial.agents?.map((agent) => [agent.desk, agent]));
+  for (const patch of change.agents ?? []) {
+    agents.set(patch.desk, { ...agents.get(patch.desk), ...patch });
+  }
+  return { ...initial, ...change, ...staffing, agents: [...agents.values()] };
+}
+
 const palettes = {
   sea: ["#136569", "#bde9de", "#f6ba65"],
   sun: ["#963e2b", "#f9d1ad", "#ffbb43"],
@@ -57,6 +108,10 @@ export function createOfficePlan(
   options: unknown = {},
 ) {
   const settings = officeOptions.parse(options);
+  const staffing = capacity(positions.length, settings);
+  const occupied = positions.length + staffing.agentTeams.length;
+  if (settings.agents?.some((agent) => agent.desk > occupied))
+    throw new RangeError("INVALID_DESK");
   const namespace = JSON.stringify([
     "office-v1",
     accessId.parse(workspaceId),
@@ -132,12 +187,25 @@ export function createOfficePlan(
     "Álex",
   ];
   const looks = [0, 1, 2, 3, 4, 5, 6, 7];
-  const agents = positions.map(([roomId, role, title], i) => {
+  const custom = new Map(settings.agents?.map((item) => [item.desk, item]));
+  function profile(desk: number, fallback: string, defaultLook: number) {
+    const item = custom.get(desk);
+    return {
+      id:
+        "agent-" +
+        hash("desk-" + desk)
+          .toString("hex")
+          .slice(0, 24),
+      name: item?.name ?? fallback,
+      look: item?.look ?? defaultLook,
+      ...(item?.gender && { gender: item.gender }),
+    };
+  }
+  const base = positions.map(([roomId, role, title], i) => {
     const desk = i + 1;
     const r = rooms.find((room) => room.id === roomId)!;
     const x = r.door.x + (i === 2 ? -2.2 : i === 3 ? 2.2 : 0);
     const y = r.y + r.height / 2;
-    const item = settings.agents?.find((a) => a.desk === desk);
     const fallback = names.splice(choose(names.length), 1)[0]!;
     const defaultLook = looks.splice(
       hash("look-" + desk)[0]! % looks.length,
@@ -150,14 +218,23 @@ export function createOfficePlan(
       roomId,
       x,
       y,
-      id:
-        "agent-" +
-        hash("desk-" + desk)
-          .toString("hex")
-          .slice(0, 24),
-      name: item?.name ?? fallback,
-      look: item?.look ?? defaultLook,
-      ...(item?.gender && { gender: item.gender }),
+      ...profile(desk, fallback, defaultLook),
+    };
+  });
+  // Las ampliaciones no consumen la secuencia de la semilla del plano base.
+  const seen = new Set<string>();
+  const annex = staffing.agentTeams.map((team, i) => {
+    const desk = positions.length + 1 + i;
+    const leader = !seen.has(team);
+    seen.add(team);
+    return {
+      desk,
+      role: leader ? ("leader" as const) : ("specialist" as const),
+      title: (leader ? "Líder · " : "Equipo · ") + team,
+      roomId: "annex" as const,
+      x: 4 + 8 * (i % 4),
+      y: height + 4 + 8 * Math.floor(i / 4),
+      ...profile(desk, "Agente " + desk, hash("look-" + desk)[0]! % 8),
     };
   });
   const theme =
@@ -172,7 +249,8 @@ export function createOfficePlan(
     entrance,
     corridor,
     rooms,
-    agents,
+    agents: [...base, ...annex],
+    ...staffing,
   };
 }
 
@@ -197,12 +275,17 @@ function avatar(person: Plan["agents"][number], ink: string, accent: string) {
     "#e5a078",
   ][person.look];
   const name = escapeText(person.name);
+  const title = escapeText(person.title);
+  const fitTitle =
+    person.title.length > 15
+      ? ` textLength="${Math.min(212, person.title.length * 8)}" lengthAdjust="spacingAndGlyphs"`
+      : "";
   const fit =
     person.name.length > 7
-      ? ' textLength="103" lengthAdjust="spacingAndGlyphs"'
+      ? ` textLength="${Math.min(103, person.name.length * 10)}" lengthAdjust="spacingAndGlyphs"`
       : "";
   return `<g transform="translate(${person.x * 32} ${person.y * 32})">
-  <title>${person.title} · ${name}</title>
+  <title>${title} · ${name}</title>
   <rect x="-46" y="-25" width="92" height="48" rx="8" fill="#302d2b" opacity=".16"/>
   <rect x="-46" y="-30" width="92" height="48" rx="7" fill="#efb875" stroke="#996234" stroke-width="2"/>
   <path d="M-23 -22h46v16h-46z" fill="#344255"/><path d="M-19 -19h30m-30 6h16" stroke="#bce2cc" stroke-width="2"/>
@@ -215,7 +298,7 @@ function avatar(person: Plan["agents"][number], ink: string, accent: string) {
   <path d="M-6 2v2m12-2v2M-4 10q4 3 8 0" fill="none" stroke="#382832" stroke-width="2.5" stroke-linecap="round"/>
   <rect x="-57" y="36" width="114" height="29" rx="14" fill="${ink}"/>
   <text y="56" fill="white" font-size="16" font-weight="700" text-anchor="middle"${fit}>${name}</text>
-  <text y="83" font-size="15" text-anchor="middle">${person.title}</text>
+  <text y="83" font-size="15" text-anchor="middle"${fitTitle}>${title}</text>
  </g>`;
 }
 
@@ -237,7 +320,10 @@ function furniture(meeting: boolean, color: string) {
 export function renderOfficePlan(plan: Plan) {
   const [ink, tint, accent] = palettes[plan.theme];
   const width = plan.width * 32,
-    height = plan.height * 32;
+    baseHeight = plan.height * 32;
+  const additional = plan.agents.length - positions.length;
+  const annexHeight = Math.ceil(additional / 4) * 8 * 32;
+  const height = baseHeight + annexHeight;
   const entryLeft = plan.entrance.x === 0;
   const plant =
     '<circle r="15" fill="#be7850"/><ellipse rx="23" ry="9" transform="rotate(35)" fill="#508457"/><ellipse rx="9" ry="22" transform="rotate(35)" fill="#75a45b"/><circle r="7" fill="#abd078"/>';
@@ -261,20 +347,30 @@ export function renderOfficePlan(plan: Plan) {
     </g>`;
     })
     .join("");
+  const annex = additional
+    ? `<g transform="translate(0 ${baseHeight})">
+      <rect width="${width}" height="${annexHeight}" fill="#f5efdd" stroke="#293435" stroke-width="6"/>
+      <rect width="${width}" height="${annexHeight}" fill="url(#boards)"/>
+      <text x="26" y="41" font-size="19" font-weight="700" fill="${ink}">Ampliación de equipos</text>
+      <path d="M${width / 2 - 36} 0h72" stroke="${tint}" stroke-width="8"/>
+      <path d="M${width / 2 - 36} 0v36" stroke="${ink}" stroke-width="5"/>
+      <g transform="translate(${width - 35} 38)">${plant}</g>
+    </g>`
+    : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width + 104} ${height + 196}" role="img" aria-labelledby="office summary" preserveAspectRatio="xMidYMin meet" font-family="system-ui,sans-serif" fill="#213334">
    <title id="office">${escapeText(plan.name)}</title>
-   <desc id="summary">Entrada a la ${entryLeft ? "izquierda" : "derecha"}. El pasillo une las seis salas. ${plan.agents.map((a) => escapeText(a.name) + " · " + a.title).join(", ")}.</desc>
+   <desc id="summary">Entrada a la ${entryLeft ? "izquierda" : "derecha"}. El pasillo une las seis salas. ${plan.agents.map((a) => escapeText(a.name + " · " + a.title)).join(", ")}.</desc>
    <defs>
      <pattern id="boards" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 0H16" opacity=".08" stroke="#8a6135" stroke-width="2"/></pattern>
    </defs>
    <rect width="${width + 104}" height="${height + 196}" fill="#f6f3eb"/>
    <text x="52" y="40" font-weight="700" font-size="15" letter-spacing="3" fill="${ink}">THE AI OFFICE</text>
    <text x="50" y="87" font-weight="800" font-size="35" ${plan.name.length > 22 ? 'textLength="710" lengthAdjust="spacingAndGlyphs"' : ""}>${escapeText(plan.name)}</text>
-   <text x="${width + 52}" y="82" text-anchor="end" font-size="18" font-weight="600">6 salas · 5 puestos</text>
+   <text x="${width + 52}" y="82" text-anchor="end" font-size="18" font-weight="600">6 salas · ${plan.agents.length} puestos</text>
    <g transform="translate(52 120)">
     <rect x="4" y="9" width="${width}" height="${height}" fill="#9e998c" opacity=".45"/>
     <rect width="${width}" height="${height}" fill="${tint}" stroke="#293435" stroke-width="7"/>
-    ${rooms}
+    ${rooms}${annex}
     <g transform="translate(${plan.entrance.x * 32} ${plan.entrance.y * 32})">
       <path d="M0 -34v68" stroke="${tint}" stroke-width="8"/>
       <path d="M-30 0H22M8-14L23 0 8 14" stroke="${ink}" stroke-width="6" fill="none" transform="scale(${entryLeft ? 1 : -1} 1)"/>

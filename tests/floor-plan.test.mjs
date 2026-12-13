@@ -224,7 +224,7 @@ test("el SVG crece por filas, muestra el último puesto y escapa los equipos tam
 test("el simulador admite equipos grandes, aplica parches atómicos y aísla los proyectos", async (t) => {
   const { createServer } = await import("node:http");
   const { once } = await import("node:events");
-  const { localStudio } = await import("../examples/office.mjs");
+  const { localStudio, withOffice } = await import("../examples/office.mjs");
   const server = createServer();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -233,7 +233,7 @@ test("el simulador admite equipos grandes, aplica parches atómicos y aísla los
     server.close();
   });
   const origin = "http://127.0.0.1:" + server.address().port;
-  server.on("request", localStudio(origin));
+  server.on("request", withOffice(localStudio(origin)));
   async function send(data, status = 200, project = "portal", source = origin) {
     const res = await fetch(origin + "/local/studio/" + project, {
       method: data ? "POST" : "GET",
@@ -279,4 +279,28 @@ test("el simulador admite equipos grandes, aplica parches atómicos y aísla los
     "web",
   );
   assert.deepEqual(await send(undefined, 200, "web"), web);
+});
+
+test("la etiqueta de equipo normalizada respeta las 18 unidades UTF-16 del plano", () => {
+  const seed = randomUUID();
+  const team = "🌙".repeat(9);
+  const plan = createOfficePlan("norte", "portal", seed, {
+    agentTeams: [" " + team + " "],
+  });
+  assert.equal(plan.agentTeams[0], team);
+  assert.throws(() =>
+    createOfficePlan("norte", "portal", seed, { agentTeams: [team + "a"] }),
+  );
+});
+
+test("el nombre de un puesto no supera las 18 unidades UTF-16 que admite el editor", () => {
+  const seed = randomUUID();
+  const make = (name) =>
+    createOfficePlan("norte", "portal", seed, {
+      agentTeams: ["QA"],
+      agents: [{ desk: 6, name }],
+    });
+  const label = "🌙".repeat(9);
+  assert.equal(make(" " + label + " ").agents[5].name, label);
+  assert.throws(() => make(label + "a"));
 });

@@ -11,6 +11,8 @@ import { migrateQueue } from "./queue.ts";
 import { migrateModule } from "./migrations.ts";
 import {
   createOfficePlan,
+  displayOfficeOptions,
+  mergeOfficeOptions,
   officeOptions,
   renderOfficePlan,
 } from "./floor-plan.ts";
@@ -84,19 +86,6 @@ const preferencesChange = z.union([
   z.strictObject({ reset: z.literal(true) }),
 ]);
 
-function mergeOptions(
-  current: unknown,
-  change: z.infer<typeof preferencesChange>,
-) {
-  if ("reset" in change) return {};
-  const initial = officeOptions.parse(current);
-  const agents = new Map(initial.agents?.map((agent) => [agent.desk, agent]));
-  for (const patch of change.agents ?? []) {
-    agents.set(patch.desk, { ...agents.get(patch.desk), ...patch });
-  }
-  return { ...initial, ...change, agents: [...agents.values()] };
-}
-
 async function office(request: ProjectRequest) {
   const { db, workspaceId, projectId, post, input, userId, route, role } =
     request;
@@ -142,14 +131,22 @@ async function projectPlan(
         [...key, randomUUID()],
       )
     ).rows[0];
+  const options = preferences
+    ? mergeOfficeOptions(row.options, preferences)
+    : row.options;
+  const plan = createOfficePlan(
+    workspaceId,
+    projectId,
+    row.seed,
+    displayOfficeOptions(options),
+  );
   if (preferences) {
-    row.options = mergeOptions(row.options, preferences);
     await db.query(
       "UPDATE office.project_offices SET options=$3 WHERE workspace_id=$1 AND project_id=$2",
-      [...key, row.options],
+      [...key, options],
     );
   }
-  return createOfficePlan(workspaceId, projectId, row.seed, row.options);
+  return plan;
 }
 
 async function requireParticipant(

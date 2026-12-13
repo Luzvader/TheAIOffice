@@ -886,3 +886,44 @@ test("dos altas incompatibles conservan solo la primera y los parches independie
   assert.equal(limited.agents[99].look, 0);
   assert.deepEqual(await call(reader, office), limited);
 });
+
+test("los nombres antiguos siguen siendo recuperables sin reescribirlos al abrir o ampliar", async (t) => {
+  const { call, owner, reader, pool } = await setup(t);
+  const old = await call(reader, office);
+  const legacy = {
+    theme: "sea",
+    agents: [
+      { desk: 1, name: "🌙".repeat(10), look: 5 },
+      { desk: 2, name: "Paz" },
+    ],
+  };
+  const where = " WHERE workspace_id='norte' AND project_id='portal'";
+  await pool.query("UPDATE office.project_offices SET options=$1" + where, [
+    legacy,
+  ]);
+  const opened = await call(reader, office);
+  assert.equal(opened.id, old.id);
+  assert.equal(opened.agents[0].look, 5);
+  assert.equal(opened.agents[0].name, "🌙".repeat(9));
+  assert.equal(opened.agents[1].name, "Paz");
+  await call(owner, office, legacy, 403);
+  const grown = await call(owner, office, { agentTeams: ["Web"] });
+  assert.equal(grown.agents[0].name, opened.agents[0].name);
+  const { rows } = await pool.query(
+    "SELECT options FROM office.project_offices" + where,
+  );
+  assert.deepEqual(rows[0].options.agents, legacy.agents);
+  const fixed = await call(owner, office, {
+    agents: [{ desk: 1, name: "Mar" }],
+  });
+  assert.equal(fixed.agents[0].name, "Mar");
+  assert.equal(fixed.agents[0].look, 5);
+  assert.equal(fixed.agents[1].name, "Paz");
+  assert.deepEqual(fixed.agentTeams, ["Web"]);
+  await pool.query("UPDATE office.project_offices SET options=$1" + where, [
+    { ...legacy, agentTeams: ["Web"] },
+  ]);
+  const reset = await call(owner, office, { reset: true });
+  assert.deepEqual(reset.agentTeams, ["Web"]);
+  assert.deepEqual(reset.agents.slice(0, 5), old.agents);
+});
