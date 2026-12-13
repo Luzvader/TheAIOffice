@@ -651,6 +651,9 @@
   width: min(510px, 95vw);
   max-height: calc(100% - 165px);
 }
+#studio.no-gpu :is(#advance, #journey) {
+  bottom: max(16px, env(safe-area-inset-bottom));
+}
 #studio.no-gpu :is(.controls, #view, #speeches, #close-team, #team-toggle) {
   display: none;
 }
