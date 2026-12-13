@@ -100,6 +100,7 @@ GEMINI.md
 !/src/view/office.css
 !/src/view/office.mjs
 !/tests/view.test.mjs
+!/tests/poc.test.mjs
 
 !/tests/scene.test.mjs
 !/examples/office.mjs
