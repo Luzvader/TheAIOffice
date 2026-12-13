@@ -21,7 +21,7 @@ const labels = {
   accepted: "Aceptada",
 };
 const number = (n) => String(n).padStart(2, "0");
-async function start(data, loadStage, mode, incoming) {
+async function start(data, loadStage, mode) {
   const { frames, budget } = data;
   let interactive = mode === "project";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -575,14 +575,24 @@ async function start(data, loadStage, mode, incoming) {
     frames.at(-1).length;
   $("loading").hidden = true;
   $("poc").hidden = false;
-  const requested = incoming?.caseId ?? globalThis.location?.hash.slice(1);
-  selectCase(
-    catalog.find((entry) => entry.id === requested) ?? catalog[0],
-    incoming?.prompt,
-  );
-  if (incoming?.error)
-    $("transfer-status").textContent =
-      "No se pudo recuperar el prompt. Abre otra vez el proyecto desde el asistente.";
+  const receiving = interactive && isDraftLink();
+  if (receiving) {
+    // Acknowledge only after the actual input accepts the text. A manual
+    // case change during the handshake always wins over an incoming draft.
+    await receiveDraft("office", ({ caseId, prompt }) => {
+      const target = catalog.find((entry) => entry.id === caseId);
+      if (story || !target || globalThis.location?.hash) return false;
+      selectCase(target, prompt);
+      return $("project-prompt").value === prompt.replace(/\r\n?/g, "\n");
+    }).catch(() => null);
+  }
+  if (!story) {
+    const requested = globalThis.location?.hash.slice(1);
+    selectCase(catalog.find((entry) => entry.id === requested) ?? catalog[0]);
+    if (receiving)
+      $("transfer-status").textContent =
+        "No se pudo recuperar el prompt. Abre otra vez el proyecto desde el asistente.";
+  }
   reduced.addEventListener("change", () => {
     playback.motion(reduced.matches);
     controls();
@@ -638,14 +648,12 @@ export async function openGuide(
   mode = "guide",
 ) {
   try {
-    const draft =
-      mode === "project" && isDraftLink()
-        ? receiveDraft("office").catch(() => ({ error: true }))
-        : null;
     const response = await fetch("/story.json");
     if (!response.ok) throw new Error();
-    await start(await response.json(), loadStage, mode, await draft);
+    await start(await response.json(), loadStage, mode);
   } catch {
+    if (isDraftLink())
+      window.history.replaceState(null, "", window.location.pathname);
     for (const id of ["keys", "restart", "routes", "poc"]) $(id).hidden = true;
     $("loading").hidden = false;
     $("loading").textContent =

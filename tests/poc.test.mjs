@@ -1261,3 +1261,75 @@ test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar lo
   ui = await textGuide(t, true, { projects: true });
   assert.equal(ui.get("staff-count").textContent, "5/12");
 });
+
+test("la oficina confirma el traspaso solo con el borrador visible y respeta el cambio de caso", async (t) => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
+  t.after(() =>
+    prior
+      ? Object.defineProperty(globalThis, "window", prior)
+      : Reflect.deleteProperty(globalThis, "window"),
+  );
+  for (const mode of ["success", "changed", "unavailable"]) {
+    const draft = {
+      caseId: "web",
+      prompt: "  Diseña la web de mi panadería  ",
+    };
+    const origin = "http://127.0.0.1:4174";
+    const states = [];
+    const page = {
+      location: new URL("/#draft=" + "b".repeat(48), origin),
+      history: {
+        replaceState(_state, _title, href) {
+          page.location = new URL(href, origin);
+        },
+      },
+      crypto: globalThis.crypto,
+      addEventListener() {},
+      removeEventListener() {},
+      setTimeout,
+      clearTimeout,
+      BroadcastChannel: class {
+        postMessage({ type, receiver, destination }) {
+          if (type === "ready") {
+            queueMicrotask(() => {
+              if (mode === "changed") {
+                document.getElementById("choose-soc").onclick();
+                document.getElementById("project-prompt").value = "Mi edición";
+              }
+              this.onmessage?.({
+                origin,
+                data: {
+                  type: "draft",
+                  receiver,
+                  destination,
+                  draft,
+                  receipt: "c".repeat(48),
+                },
+              });
+            });
+          }
+          if (type === "ack")
+            states.push(document.getElementById("project-prompt").value);
+        }
+        close() {}
+      },
+    };
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: page,
+    });
+    const { get } = await textGuide(t, true, {
+      available: mode !== "unavailable",
+      projects: true,
+    });
+    assert.deepEqual(states, mode === "success" ? [draft.prompt] : []);
+    if (mode === "success") {
+      assert.equal(get("project-prompt").value, draft.prompt);
+      assert.equal(get("choose-web").getAttribute("aria-current"), "true");
+      assert.equal(get("project-work").hidden, true);
+    }
+    if (mode === "changed")
+      assert.equal(get("project-prompt").value, "Mi edición");
+    if (mode === "unavailable") assert.equal(get("poc").hidden, true);
+  }
+});
