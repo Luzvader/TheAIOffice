@@ -161,6 +161,12 @@ test("la cámara recibe coordenadas locales aunque el lienzo no ocupe toda la ve
   canvas.onpointerdown(hit);
   canvas.onpointerup(hit);
   assert.equal(picked?.id, 1);
+  canvas.getBoundingClientRect = () => ({ left: 47, top: -128 });
+  picked = null;
+  const scrolled = { clientX: 239, clientY: 246, pointerId: 2 };
+  canvas.onpointerdown(scrolled);
+  canvas.onpointerup(scrolled);
+  assert.equal(picked?.id, 1);
 });
 
 test("el estado y la postura de cada agente siguen su ID al reordenar el equipo", async () => {
@@ -183,4 +189,17 @@ test("el estado y la postura de cada agente siguen su ID al reordenar el equipo"
     if (!ordered.links.get(person.id).length)
       assert.equal(pose.emoji, undefined);
   }
+});
+
+test("la escena distingue entre el puesto delegado y una visita sin encargos", async () => {
+  const { crew } = await import("../src/view/floor-team.mjs");
+  const { deskPose, deskFor } = await import("../src/view/floor-scene.mjs");
+  const { scene } = crew(floor);
+  const visitor = { id: 9, role: "ceo" };
+  const subCEO = { ...visitor, desk: 1 };
+  assert.equal(deskFor(visitor, scene), null);
+  assert.equal(deskFor(subCEO, scene), 1);
+  assert.deepEqual(deskPose(subCEO, scene), deskPose({ id: 1 }, scene));
+  assert.equal(deskFor(subCEO, []), null);
+  assert.equal(deskPose(visitor, scene), null);
 });
