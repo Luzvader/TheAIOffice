@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentLimit, DEFAULT_AGENT_LIMIT } from "./capacity.ts";
 import { hiringTask, planHiring, selectResources } from "./hiring.ts";
 
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
@@ -44,6 +45,7 @@ const model = z.strictObject({
 export const policySchema = z.strictObject({
   ...scope,
   members: z.array(id),
+  agentLimit: agentLimit.default(DEFAULT_AGENT_LIMIT),
   tokenLimit: tokens,
   staffing: staffing.optional(),
   permissions,
@@ -86,12 +88,12 @@ const taskSchema = z.strictObject({
 
 const planSchema = z.strictObject({
   ...scope,
-  tasks: z.array(taskSchema).min(1).max(100),
+  tasks: z.array(taskSchema).min(1),
 });
 
 type Role = z.infer<typeof taskRole>;
 export type Task = Omit<z.infer<typeof taskSchema>, "role"> & { role: Role };
-export type Policy = z.infer<typeof policySchema>;
+export type Policy = z.input<typeof policySchema>;
 
 const reports: Record<Role, Role[]> = {
   ceo: ["leader", "infrastructure", "ciso", "auditor", "hr"],
@@ -137,6 +139,7 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
     project.projectId !== plan.projectId
   )
     throw new Error("FORBIDDEN");
+  if (plan.tasks.length > project.agentLimit) throw new Error("AGENT_LIMIT");
 
   // Validar también la ruta antes de descontar saldo en las ampliaciones.
   const allocations = new Map<string, Allocation>();
@@ -174,8 +177,9 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   const planned = plan.tasks.map(allocate);
   function reserveHiring(count: number) {
     if (!count) return;
+    // Cada lote añade un puesto de RRHH. Los recursos se asignan a puestos existentes.
+    if (allocations.size >= project.agentLimit) throw new Error("AGENT_LIMIT");
     if (!project.staffing?.tokensPerHire) throw new Error("BUDGET");
-    if (allocations.size >= 100) throw new Error("INVALID_PLAN");
     return allocate(
       hiringTask(
         planned[0]!.id,
