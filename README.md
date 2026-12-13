@@ -4,6 +4,27 @@ Una oficina virtual 3D de agentes para personas y equipos. La idea es poder inst
 
 **Oficina 3D de prueba con datos ficticios.** Puedes explorar una jornada de ejemplo, editar la oficina de un proyecto, simular el reparto de un encargo o seguir una ejecución desde un servidor HTTPS. El ensayo local permite comprobar el aislamiento de sesiones y proyectos en PostgreSQL sin cuentas de proveedores de IA.
 
+## Recorrido guiado
+
+Desde la raíz del clon, con Node.js 22.18 o posterior de la rama 22, o Node.js 24, instala las dependencias una vez con `npm ci --ignore-scripts`. Para iniciar la guía ejecuta
+
+```sh
+npm run poc
+```
+
+Abre [la guía local](http://127.0.0.1:4174/) y elige un recorrido en la barra superior.
+
+- **Desarrollo** sigue un alta móvil desde la petición privada hasta la revisión. Prueba qué ocurre si falta el correo.
+- **Sistemas** ensaya la recuperación de un inventario tras un mantenimiento. Compara dos copias y verifica el recuento.
+- **SOC** incorpora dos fuentes ficticias y clasifica doce eventos. Decide si debes derivar el aviso EV-12 para revisión humana.
+- **Finanzas** permite elegir entre conciliar la cartera de una firma de inversión y comprobar un presupuesto doméstico.
+- **Agencia web** convierte la petición de una panadería o un estudio de arquitectura en una portada. Cambia de cliente para comparar ambas vistas previas.
+- **Consultora TI** coordina cuatro plantas para crear un portal de incidencias. Sigue a cada sub-CEO y revisa los entregables y el coste conjunto.
+
+Usa **Siguiente**, la barra de pasos o **Avance automático**. Puedes pausar y reiniciar el caso en cualquier momento. Con el teclado, Tab recorre los controles, ← y → cambian de paso e Inicio y Fin saltan a los extremos. Si el dispositivo solicita movimiento reducido, la guía empieza en pausa. Sin WebGL 2 se muestra la lista del equipo. Pulsa Ctrl+C en la terminal para detener el servidor.
+
+La guía usa la escena 3D del proyecto y los estados de una ejecución local del motor de tareas. Los equipos, encargos y resultados de cada historia son ejemplos con datos ficticios. La guía funciona sin cuentas, modelos de IA ni base de datos. No conecta con sistemas externos, realiza transacciones ni publica las webs.
+
 ## Probar la oficina
 
 Con Git, Node.js 22.18 o posterior de la rama 22, o Node.js 24, y npm, ejecuta desde la raíz del clon

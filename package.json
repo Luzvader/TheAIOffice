@@ -9,6 +9,7 @@
   },
   "scripts": {
     "demo": "node examples/demo.mjs",
+    "poc": "node examples/poc.mjs",
     "build": "tsc",
     "lint": "prettier --check src tests examples package.json tsconfig.json .github/workflows",
     "test": "node --test --test-concurrency=2 tests/*.test.mjs",

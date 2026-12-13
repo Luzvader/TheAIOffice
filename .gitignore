@@ -129,9 +129,22 @@ GEMINI.md
 !/src/view/floors.css
 
 !/src/view/index.html
+!/src/view/poc-cases.mjs
+!/tests/poc-stories.test.mjs
 !/src/view/office.css
 !/src/view/office.mjs
 !/tests/view.test.mjs
+!/tests/poc.test.mjs
+!/tests/poc-cases.test.mjs
+!/examples/poc.mjs
+!/src/view/poc.html
+!/src/view/poc.css
+!/src/view/poc.mjs
+!/src/view/poc-lab.mjs
+!/src/view/poc-web.mjs
+!/src/view/poc-web.css
+!/tests/poc-web.test.mjs
+!/src/view/tour.mjs
 
 !/tests/scene.test.mjs
 !/tests/audio.test.mjs
