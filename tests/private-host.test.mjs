@@ -361,3 +361,74 @@ test("copia autenticada y restauración atómica sin reactivar accesos ni repeti
   );
   await restored.stop();
 });
+
+test("el código debe seguir vigente cuando se obtiene el bloqueo", async (t) => {
+  const { initialize, issueCode, localProfiles } = await import(
+    "../src/host-profiles.ts"
+  );
+  const pool = cluster.database(t);
+  await initialize(pool);
+  let token;
+  await issueCode(pool, "leo", (value) => (token = value));
+  const lock = await pool.connect();
+  try {
+    await lock.query(
+      "UPDATE office.host_codes SET expires_at=clock_timestamp()+interval '1 second'",
+    );
+    await lock.query("BEGIN");
+    await lock.query("SELECT 1 FROM office.host_codes FOR UPDATE");
+    const exchange = localProfiles(pool).exchange(token);
+    const signal = AbortSignal.timeout(5000);
+    for (;;) {
+      signal.throwIfAborted();
+      const waiters = await lock.query(
+        "SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))",
+      );
+      if (waiters.rowCount) break;
+    }
+    await lock.query(
+      "SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp()))) FROM office.host_codes",
+    );
+    await lock.query("COMMIT");
+    await assert.rejects(exchange, /DENIED/);
+  } finally {
+    lock.release(true);
+  }
+});
+
+test("init y serve no añaden tablas a una base ajena", async (t) => {
+  const pool = cluster.database(t);
+  const env = settings(pool);
+  await pool.query("CREATE TABLE public.custom (id integer)");
+  for (const action of ["init", "serve"]) {
+    run(env, [action], false);
+    assert.equal(
+      (await pool.query("SELECT to_regnamespace('office') AS schema")).rows[0]
+        .schema,
+      null,
+    );
+  }
+  await pool.query(
+    "DROP TABLE public.custom; CREATE SCHEMA office; CREATE TABLE office.unrelated(id integer)",
+  );
+  run(env, ["init"], false);
+  assert.equal(
+    (await pool.query("SELECT to_regclass('office.users') AS users")).rows[0]
+      .users,
+    null,
+  );
+});
+
+test("una base sin alta del servidor no produce copias inservibles", async (t) => {
+  const pool = cluster.database(t);
+  await pool.query(
+    "CREATE SCHEMA office; CREATE TABLE office.unrelated(id integer)",
+  );
+  const file = path();
+  writeFileSync(file, randomBytes(32), { mode: 0o600 });
+  run(
+    { ...settings(pool), OFFICE_BACKUP_KEY: file },
+    ["backup", path()],
+    false,
+  );
+});
