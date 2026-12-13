@@ -296,3 +296,31 @@ test("a solo manager can withdraw a submission without self approval", async (t)
   }
   assert.equal(list(await board())[0].reviewer, null);
 });
+import https from "node:https";
+
+test("the local building serves its board and never exposes files outside the demo", async (t) => {
+  const { startDemo } = await import("../examples/floors.mjs");
+  const demo = await startDemo(cluster.database(t));
+  t.after(demo.close);
+  function get(path) {
+    return new Promise((resolve, reject) => {
+      https
+        .get(
+          demo.origin + path,
+          { ca: demo.cert, agent: false, signal: AbortSignal.timeout(6000) },
+          (res) => {
+            let body = "";
+            res.on("data", (chunk) => (body += chunk));
+            res.on("end", () => resolve({ status: res.statusCode, body }));
+          },
+        )
+        .on("error", reject);
+    });
+  }
+  assert.match((await get("/")).body, /Plantas/);
+  assert.match((await get("/floors.css")).body, /@media/);
+  assert.match((await get("/building.mjs")).body, /actionsFor/);
+  assert.equal((await get("/floors.mjs")).status, 200);
+  assert.equal((await get("/package.json")).status, 403);
+  assert.equal((await get("/projects/portal/floors")).status, 403);
+});
