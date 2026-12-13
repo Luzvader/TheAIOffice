@@ -853,6 +853,84 @@ test("la confirmación revalida sin duplicados y no expone identificadores del c
   assert.equal(get("answer").textContent, success.text);
 });
 
+const mixedLinks = [
+  "#access=" + nextAccess + "&draft=example",
+  "#draft=example&access=" + nextAccess,
+  "#%61ccess=" + nextAccess + "&dr%61ft=example",
+  "#%64raft=example&acc%65ss=" + nextAccess,
+  "#web&draft&access=" + nextAccess,
+];
+
+test("al arrancar descarta los enlaces mixtos sin consultar ni activar perfiles", async () => {
+  for (const hash of mixedLinks) {
+    const { get, page, calls, click, submit, events } = await setup({
+      hash,
+      connection: profile,
+      duringMount({ page }) {
+        assert.equal(page.location.hash, "");
+      },
+    });
+    assert.equal(calls.length, 0);
+    assert.equal(get("provider").children.length, 0);
+    assert.match(get("draft-status").textContent, /no se pudo/i);
+    page.location.hash = "#web";
+    await events.hashchange();
+    click("example");
+    await submit("request-form");
+    assert.equal(calls[0].body.caseId, "web");
+    assert.equal(calls[0].body.provider, "builtin");
+    assert.equal(
+      new Headers(calls[0].options.headers).has("X-Office-Session"),
+      false,
+    );
+  }
+});
+
+test("al navegar un enlace mixto retira la conexión anterior y permite volver a entrar", async () => {
+  const { get, page, events, calls, change } = await setup({
+    connection: profile,
+  });
+  for (const hash of mixedLinks) {
+    await change("provider", profile.id);
+    const count = calls.length;
+    page.location.hash = hash;
+    await events.hashchange();
+    assert.equal(page.location.hash, "");
+    assert.equal(calls.length, count);
+    assert.equal(get("provider").value, "builtin");
+    assert.deepEqual(
+      get("provider").children.map((option) => option.value),
+      ["builtin"],
+    );
+    assert.match(get("draft-status").textContent, /no se pudo/i);
+    page.location.hash = "#%61ccess=" + firstAccess;
+    await events.hashchange();
+    assert.equal(
+      new Headers(calls.at(-1).options.headers).get("X-Office-Session"),
+      firstAccess,
+    );
+    assert.equal(get("provider").children.at(-1).value, profile.id);
+    page.location.hash = "#web";
+    await events.hashchange();
+    assert.equal(get("guide").href, "/#web");
+  }
+});
+
+test("una configuración pendiente no reactiva el perfil tras rechazar un enlace mixto", async () => {
+  const { get, calls } = await setup({
+    connection: profile,
+    transfer: null,
+    duringMount({ page, events }) {
+      page.location.hash = mixedLinks[1];
+      events.hashchange();
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].options.signal.aborted);
+  assert.equal(get("provider").children.length, 1);
+  assert.equal(get("provider").children[0].value, "builtin");
+});
+
 test("un fragmento mal formado no impide usar el planificador ni se usa como cabecera", async () => {
   const { calls, page, events, get, click, submit } = await setup({
     hash: "#access=mal%0Aformado",

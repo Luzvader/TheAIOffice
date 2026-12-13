@@ -88,27 +88,15 @@ const validProfile = (p) =>
   ["label", "model", "origin"].every((k) => typeof p[k] === "string" && p[k]) &&
   typeof p.remote === "boolean";
 
-// Distinguish an ordinary case link from a malformed terminal link.
-function sessionCode(fragment) {
-  const values = new URLSearchParams(fragment).getAll("access");
-  if (!values.length) return null;
-  return values.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(values[0])
-    ? values[0]
-    : "";
-}
-
 function takeAccess(page) {
-  const hash = page.location.hash.slice(1);
-  const code = sessionCode(hash);
-  if (code === null) return null;
-  // Mixed links remain invalid drafts and never grant a session.
-  const mixed = hash.startsWith("draft=");
-  page.history.replaceState(
-    null,
-    "",
-    page.location.pathname + (mixed ? "#draft=" : ""),
-  );
-  return mixed ? null : code;
+  const params = new URLSearchParams(page.location.hash.slice(1));
+  const values = params.getAll("access");
+  if (!values.length) return null;
+  page.history.replaceState(null, "", page.location.pathname);
+  // Check decoded keys before accepting any code, regardless of their order.
+  if (params.has("draft")) return { mixed: true };
+  const valid = values.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(values[0]);
+  return { code: valid ? values[0] : "" };
 }
 
 export async function mountAssistant({
@@ -118,17 +106,15 @@ export async function mountAssistant({
   transfer,
   loadBrain = () => import("./brain.mjs"),
 } = {}) {
-  let access = takeAccess(page);
+  let session = takeAccess(page);
   if (transfer === undefined) {
     transfer = await import("./poc-handoff.mjs").catch(() => null);
     // A different link opened during the import supersedes the first one.
-    if (page.location.hash) access = takeAccess(page);
+    if (page.location.hash) session = takeAccess(page);
   }
   const hash = page.location.hash.slice(1);
-  const receiving = transfer
-    ? transfer.isDraftLink()
-    : hash.startsWith("draft=");
-  if (receiving) access = null;
+  const receiving =
+    !session && (transfer ? transfer.isDraftLink() : hash.startsWith("draft="));
   if ((!receiving || !transfer) && !cases.has(hash) && hash)
     page.history.replaceState(null, "", page.location.pathname);
   const $ = (id) => root.getElementById(id);
@@ -171,8 +157,8 @@ export async function mountAssistant({
 
   async function api(endpoint, body, signal) {
     const headers = {};
-    if (access && body?.provider !== "builtin")
-      headers["X-Office-Session"] = access;
+    if (session?.code && body?.provider !== "builtin")
+      headers["X-Office-Session"] = session.code;
     if (body) headers["Content-Type"] = "application/json";
     const response = await request("/assistant/" + endpoint, {
       method: body ? "POST" : "GET",
@@ -558,7 +544,7 @@ export async function mountAssistant({
   });
   function shut() {
     disposed = true;
-    access = null;
+    session = null;
     profile = null;
     config?.abort();
     resetContext(true);
@@ -861,12 +847,20 @@ export async function mountAssistant({
   let config;
   async function connect() {
     config?.abort();
+    if (session?.mixed) {
+      config = null;
+      text(
+        "draft-status",
+        "No se pudo recibir el borrador. Abre por separado el enlace de la oficina y el de conexión.",
+      );
+      return;
+    }
     const controller = new AbortController();
     config = controller;
     try {
       const { connection } = await api("config", null, controller.signal);
       if (disposed || config !== controller) return;
-      if (access !== "" && validProfile(connection)) {
+      if (session?.code !== "" && validProfile(connection)) {
         profile = connection;
         const option = el("option", profile.label + " · " + profile.model);
         option.value = profile.id;
@@ -877,7 +871,7 @@ export async function mountAssistant({
             profile.label +
             " en Destino.",
         );
-      } else if (access !== null)
+      } else if (session)
         text(
           "connection",
           "Enlace no válido. El planificador local sigue disponible. Revisa Conexiones.",
@@ -898,10 +892,9 @@ export async function mountAssistant({
   page.addEventListener("hashchange", () => {
     if (disposed) return;
     const target = page.location.hash.slice(1);
-    const nextAccess = sessionCode(target);
-    if (nextAccess === null) return chooseCase(target);
-    page.history.replaceState(null, "", page.location.pathname);
-    access = nextAccess;
+    const nextSession = takeAccess(page);
+    if (!nextSession) return chooseCase(target);
+    session = nextSession;
     profile = null;
     resetContext(true);
     const option = el("option", "Planificador local");
