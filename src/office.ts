@@ -22,7 +22,7 @@ export const resourceProfile = z.strictObject({
 });
 export const staffingOptions = z.strictObject({
   inventory: z.strictObject({ ...scope, installed: z.array(id).max(500) }),
-  tokensPerHire: tokens,
+  tokensPerHire: tokens.optional(),
   catalog: z.array(resourceProfile).max(500),
 });
 const staffing = staffingOptions.refine(({ catalog, inventory }) => {
@@ -173,7 +173,8 @@ export function prepareWork(policy: unknown, actor: string, proposal: unknown) {
   };
   const planned = plan.tasks.map(allocate);
   function reserveHiring(count: number) {
-    if (!count || !project.staffing) return;
+    if (!count) return;
+    if (!project.staffing?.tokensPerHire) throw new Error("BUDGET");
     if (allocations.size >= 100) throw new Error("INVALID_PLAN");
     return allocate(
       hiringTask(

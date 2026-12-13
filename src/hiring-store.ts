@@ -84,8 +84,7 @@ export async function loadPolicy(
   const policy = parsed.data;
   if (policy.workspaceId !== workspaceId || policy.projectId !== projectId)
     throw new Error("FORBIDDEN");
-  const settings = policy.staffing;
-  if (!settings) return policy;
+  const settings = policy.staffing ?? {};
   const inventory = settings.inventory ?? {
     workspaceId,
     projectId,
@@ -96,20 +95,37 @@ export async function loadPolicy(
     inventory.projectId !== projectId
   )
     throw new Error("FORBIDDEN");
+  // Con catálogo explícito se prefiere la revisión exacta. También se busca
+  // el ID para detectar inventarios antiguos que solo conservan el nombre.
+  const allowed = settings.catalog?.map(fingerprint);
   const { rows } = await db.query<{
     resource_id: string;
     fingerprint: string;
     profile: unknown;
   }>(
-    `SELECT DISTINCT ON (resource_id) resource_id, fingerprint, profile
-     FROM office.hired_resources
-     WHERE workspace_id=$1 AND ($2::text[] IS NULL OR fingerprint=ANY($2))
-     ORDER BY resource_id, position DESC LIMIT 501`,
-    [workspaceId, settings.catalog?.map(fingerprint) ?? null],
+    `WITH latest AS (
+       SELECT DISTINCT ON (resource_id) resource_id, fingerprint, profile
+       FROM office.hired_resources
+       WHERE workspace_id=$1 AND ($2::text[] IS NULL OR resource_id=ANY($2))
+       ORDER BY resource_id, (fingerprint=ANY($3::text[])) DESC, position DESC
+     )
+     SELECT * FROM latest WHERE $2 IS NOT NULL OR (
+       (NOT $4 OR profile->>'location'='local') AND profile->'permissions' <@ $5::jsonb
+     ) ORDER BY resource_id LIMIT 501`,
+    [
+      workspaceId,
+      settings.catalog?.map((p) => p.id) ?? null,
+      allowed ?? null,
+      policy.localOnly,
+      JSON.stringify(policy.permissions),
+    ],
   );
   if (rows.length > 500) throw new Error("CATALOG_LIMIT");
   const shared: Profile[] = [];
+  const installed = new Set(inventory.installed);
   for (const row of rows) {
+    installed.delete(row.resource_id);
+    if (allowed && !allowed.includes(row.fingerprint)) continue;
     const checked = resourceProfile.safeParse(row.profile);
     if (
       !checked.success ||
@@ -127,7 +143,6 @@ export async function loadPolicy(
   const local = { ...settings, catalog, inventory };
   const valid = policySchema.safeParse({ ...policy, staffing: local });
   if (!valid.success) throw new Error("INVALID_POLICY");
-  const installed = new Set(inventory.installed);
   for (const profile of shared) installed.add(profile.id);
   return {
     ...policy,
