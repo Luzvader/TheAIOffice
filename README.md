@@ -1,5 +1,7 @@
 # The AI Office
 
+**Versión 0.1.0 · Prueba de concepto (PoC)**
+
 The AI Office es una oficina virtual en 3D para organizar el trabajo de equipos de agentes de IA. Partes de un encargo, ves quién se ocupa de cada tarea y decides si la entrega está lista o necesita cambios.
 
 ## Funciones principales
