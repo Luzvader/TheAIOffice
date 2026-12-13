@@ -43,7 +43,6 @@ export function mountStaffing(host, { base, settings, onChange }) {
   const groups = make("div", "groups");
   const row = make("div", "row");
   const team = field(row, "team", "Equipo", "text");
-  team.maxLength = 18;
   const size = field(row, "size", "Agentes");
   const add = make("button", "add", "Añadir agentes");
   const hint = make("p", "hint");
@@ -64,7 +63,7 @@ export function mountStaffing(host, { base, settings, onChange }) {
     team.disabled = size.disabled = add.disabled = busy || free() === 0;
     for (const chip of groups.children) chip.disabled = busy || free() === 0;
   }
-  function draw() {
+  function draw(keepDraft = false) {
     const total = used();
     const left = free();
     count.textContent = total + " de " + current.agentLimit + " agentes";
@@ -102,9 +101,9 @@ export function mountStaffing(host, { base, settings, onChange }) {
       Array.from(teams.keys(), (n) => n.toLocaleLowerCase("es")),
     );
     while (keys.has("equipo " + index)) index++;
-    team.value = "Equipo " + index;
+    if (!keepDraft) team.value = "Equipo " + index;
     size.max = String(left);
-    size.value = String(Math.min(3, left));
+    if (!keepDraft) size.value = String(Math.min(3, left));
     hint.textContent = left
       ? "La primera persona de cada equipo nuevo lo coordina. Usa el mismo nombre para ampliarlo."
       : total < MAX_AGENT_LIMIT
@@ -125,8 +124,10 @@ export function mountStaffing(host, { base, settings, onChange }) {
       });
       if (!live) return;
       if (accepted === false) throw new Error();
+      const keepDraft =
+        next.agentTeams.length === current.agentTeams.length && free() > 0;
       current = next;
-      draw();
+      draw(keepDraft);
       message(success);
     } catch {
       if (live)

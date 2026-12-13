@@ -273,3 +273,38 @@ test("una ampliación en curso es única y el desmontaje no altera otra planta",
   unmount();
   assert.deepEqual(host.children, ["otra planta"]);
 });
+
+test("subir la capacidad conserva el equipo y las plazas que se están preparando", async () => {
+  const { fields: f, calls } = await panel();
+  f.team.value = "Calidad";
+  f.size.value = "8";
+  f.limit.value = "14";
+  await f.add.onclick();
+  assert.match(f.status.textContent, /Guarda/);
+  assert.equal(calls.length, 0);
+  await f.save.onclick();
+  assert.equal(f.team.value, "Calidad");
+  assert.equal(f.size.value, "8");
+  await f.add.onclick();
+  assert.equal(calls.at(-1).agentTeams.length, 8);
+  assert.ok(calls.at(-1).agentTeams.every((t) => t === "Calidad"));
+  assert.notEqual(f.team.value, "Calidad");
+  const chip = f.groups.children[0];
+  chip.onclick();
+  assert.equal(f.team.value, "Calidad");
+  assert.equal(f.size.value, "1");
+});
+test("un nombre más largo no se recorta al de otro equipo", async () => {
+  const name = "A".repeat(18);
+  const { fields: f, calls } = await panel({
+    settings: { agentTeams: [name] },
+  });
+  assert.ok(!f.team.maxLength || f.team.maxLength < 0);
+  f.team.value = name + "B";
+  await f.add.onclick();
+  assert.equal(calls.length, 0);
+  assert.match(f.status.textContent, /18/);
+  f.team.value = " " + name + " ";
+  await f.add.onclick();
+  assert.deepEqual(calls[0].agentTeams, Array(4).fill(name));
+});
