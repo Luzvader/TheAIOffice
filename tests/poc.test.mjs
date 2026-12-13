@@ -232,9 +232,9 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
   );
 });
 
-// Exercise the page's actual controls, with a browser that has no WebGL.
+// Exercise real controls with either a test renderer or no WebGL.
 // Use the IDs of the shipped HTML rather than silently accepting missing controls.
-async function textGuide(t, reduced, available = true) {
+async function textGuide(t, reduced, { available = true, view } = {}) {
   const { openGuide } = await import("../src/view/poc.mjs");
   const html = await readFile(
     new URL("../src/view/poc.html", import.meta.url),
@@ -277,11 +277,13 @@ async function textGuide(t, reduced, available = true) {
     querySelector() {
       return this;
     },
-    contains() {
-      return false;
+    contains(target) {
+      return (
+        this === target || this.children.some((child) => child.contains(target))
+      );
     },
     getContext() {
-      return null;
+      return view ? {} : null;
     },
     addEventListener() {},
   });
@@ -304,6 +306,9 @@ async function textGuide(t, reduced, available = true) {
       },
     },
     matchMedia: () => ({ matches: reduced, addEventListener() {} }),
+    ResizeObserver: class {
+      observe() {}
+    },
     requestAnimationFrame: (fn) => {
       frame = fn;
     },
@@ -323,20 +328,35 @@ async function textGuide(t, reduced, available = true) {
         : Reflect.deleteProperty(globalThis, k),
     );
   }
-  await openGuide();
+  get("fallback").hidden = true;
+  await openGuide(view ? async () => ({ stage: () => view }) : undefined);
   if (!available) return { get };
   assert.equal(get("poc").hidden, false);
-  assert.equal(get("fallback").hidden, false);
+  assert.equal(get("fallback").hidden, !!view);
   frame(time);
   return {
     get,
     click: (id) => get(id).onclick(),
     jump: (i) => get("progress").children[i].onclick(),
-    key: (key) => keydown({ key, preventDefault() {} }),
+    key(key) {
+      let prevented = false;
+      keydown({
+        key,
+        target: document.activeElement,
+        preventDefault() {
+          prevented = true;
+        },
+      });
+      return prevented;
+    },
     roster: () =>
       get("people").children.map((li) => li.children[1].textContent),
     advance: (seconds) => {
-      for (let n = 0; n < seconds * 10; n++) frame((time += 100));
+      for (let n = 0; n < seconds * 10; n++) {
+        const next = frame;
+        frame = undefined;
+        next((time += 100));
+      }
     },
   };
 }
@@ -499,6 +519,48 @@ test("se entrega la tarjeta durante la visita, nunca en el ascensor", async () =
   assert.deepEqual(scene.cards(), []);
 });
 
+test("los atajos funcionan en el contenedor de la vista web y respetan el teclado de sus hijos", async (t) => {
+  const { get, click, jump, key } = await textGuide(t, true);
+  click("choose-web");
+  const host = get("preview-host");
+  for (const [shortcut, step] of [
+    ["ArrowRight", "05 / 06"],
+    ["ArrowLeft", "03 / 06"],
+    ["Home", "01 / 06"],
+    ["End", "06 / 06"],
+  ]) {
+    jump(2);
+    get("next").focus();
+    click("next");
+    assert.equal(document.activeElement, host);
+    assert.ok(host.contains(host));
+    const [picker, region] = host.children[0].children;
+    assert.equal(region.getAttribute("role"), "region");
+    for (const child of [...picker.children, region]) {
+      assert.ok(host.contains(child));
+      child.focus();
+      for (const k of [
+        "ArrowRight",
+        "ArrowLeft",
+        "Home",
+        "End",
+        " ",
+        "Enter",
+        "Tab",
+      ])
+        assert.equal(key(k), false);
+      assert.equal(get("counter").textContent, "04 / 06");
+    }
+    host.focus();
+    assert.equal(key(" "), true);
+    assert.equal(get("pause-text").textContent, "Pausar");
+    assert.equal(key(" "), true);
+    assert.equal(key(shortcut), true);
+    assert.equal(get("counter").textContent, step);
+    assert.equal(host.hidden, true);
+  }
+});
+
 test("el foco alcanza la web elegida, se conserva al volver y los cambios de caso desmontan la vista", async (t) => {
   const { get, click, jump, key } = await textGuide(t, true);
   click("choose-web");
@@ -586,10 +648,12 @@ test("el cierre distingue un intento fallido de la entrega y permite corregirlo"
 });
 
 test("la guía explica cómo recuperarse si falta la ejecución del ejemplo", async (t) => {
-  const { get } = await textGuide(t, false, false);
+  const { get } = await textGuide(t, false, { available: false });
   assert.equal(get("poc").hidden, true);
   assert.equal(get("loading").hidden, false);
   assert.match(get("loading").textContent, /servidor local/);
+  for (const id of ["keys", "restart", "routes"])
+    assert.equal(get(id).hidden, true, id);
 });
 
 test("sin WebGL el reparto, la visita y la entrega siguen a cada planta elegida", async (t) => {
@@ -636,3 +700,42 @@ test("sin WebGL el reparto, la visita y la entrega siguen a cada planta elegida"
   advance(17);
   assert.equal(get("counter").textContent, "05 / 06");
 });
+
+for (const method of ["draw", "configure"]) {
+  test(
+    "un fallo posterior de " +
+      method +
+      " conserva la lista y el reloj de la visita",
+    async (t) => {
+      const view = {
+        configure() {},
+        location() {},
+        invalidate() {},
+        draw() {},
+      };
+      const { get, jump, click, roster, advance } = await textGuide(t, false, {
+        view,
+      });
+      jump(4);
+      click("auto");
+      assert.deepEqual(roster(), ["Sub-CEO de Diseño"]);
+      let failures = 0;
+      view[method] = () => {
+        failures++;
+        throw new Error("Fallo gráfico de prueba");
+      };
+      advance(9);
+      assert.equal(failures, 1);
+      assert.equal(get("fallback").hidden, false);
+      assert.equal(get("world").hidden, true);
+      assert.equal(get("list").hidden, false);
+      assert.equal(roster().length, 6);
+      advance(18);
+      assert.equal(get("work").hidden, false);
+      assert.equal(roster().length, 5);
+      assert.equal(failures, 1);
+      click("next");
+      assert.equal(get("design").hidden, false);
+    },
+  );
+}

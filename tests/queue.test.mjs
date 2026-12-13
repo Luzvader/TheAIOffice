@@ -540,6 +540,40 @@ for (const observed of ["list", "settle", "enqueue", "claim"]) {
   );
 }
 
+test("un cambio de política al adjudicar no revierte otra caducidad observada", async (t) => {
+  const { queue, job, pool, config } = await setup(t, {
+    workspaceTokens: 200,
+    projectTokens: 200,
+    userTokens: 200,
+  });
+  await queue.enqueue(owner, project, (await job("a")).input);
+  const first = await queue.claim(owner, project);
+  await pool.query(
+    "UPDATE office.queue_attempts SET expires_at = clock_timestamp() - interval '1 second'",
+  );
+  await queue.enqueue(owner, project, (await job("b")).input);
+  const changed = createQueue(pool, { ...config, tokensFor: () => 30 });
+  await assert.rejects(changed.claim(owner, project, "b"), /POLICY/);
+
+  const copy = cluster.database(t, pool);
+  await copy.query(
+    "UPDATE office.queue_attempts SET expires_at = clock_timestamp() + interval '1 minute' WHERE attempt_id='a'",
+  );
+  const resumed = server(copy).queue;
+  await assert.rejects(resumed.settle(owner, project, receipt(first)), /STATE/);
+  const rows = await resumed.list(owner, project);
+  assert.deepEqual(
+    rows.map(({ attemptId, state }) => [attemptId, state]),
+    [
+      ["a", "uncertain"],
+      ["b", "pending"],
+    ],
+  );
+  assert.deepEqual(await balances(copy), [80, 80, 80]);
+  assert.equal((await resumed.claim(owner, project, "b")).attemptId, "b");
+  assert.deepEqual(await balances(copy), [80, 80, 80]);
+});
+
 test("una caducidad bloqueada no impide otra adjudicación", async (t) => {
   const { queue, job, pool } = await setup(t, {
     workspaceTokens: 200,
