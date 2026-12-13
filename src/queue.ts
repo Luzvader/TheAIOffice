@@ -286,8 +286,12 @@ export function createQueue(pool: Database, config: Config) {
     });
   }
 
-  function claim(sessionId: string, projectId: string, attemptId?: string) {
-    return inProject(sessionId, projectId, async (db, actor) => {
+  async function claim(
+    sessionId: string,
+    projectId: string,
+    attemptId?: string,
+  ) {
+    const outcome = await inProject(sessionId, projectId, async (db, actor) => {
       await expire(db, projectId, actor, "claim");
       const { userId } = actor;
       const { rows } = await db.query<Job & { tokens: number }>(
@@ -306,7 +310,7 @@ export function createQueue(pool: Database, config: Config) {
       if (
         tokensFor({ workspaceId, projectId, userId, ...request }) !== reserved
       )
-        throw new Error("POLICY");
+        return new Error("POLICY");
       const result = await db.query<Attempt & { leaseId: string }>(
         `
         UPDATE office.queue_attempts SET state='running',
@@ -317,6 +321,9 @@ export function createQueue(pool: Database, config: Config) {
       );
       return result.rows[0]!;
     });
+    // La caducidad de otros intentos debe conservarse aunque cambie la tarifa.
+    if (outcome instanceof Error) throw outcome;
+    return outcome;
   }
 
   async function finish(
