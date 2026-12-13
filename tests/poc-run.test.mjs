@@ -424,6 +424,8 @@ test("el resultado web llega a la descarga tras la decisión y el traspaso entre
   assert.equal(get("project-prompt").value, "Prueba B");
   assert.equal(outgoing.length, 0);
   await click("send-prompt");
+  assert.match(get("transfer-status").textContent, /recibió el texto/i);
+  assert.doesNotMatch(get("transfer-status").textContent, /borrador abierto/i);
   assert.deepEqual(outgoing, [
     ["assistant", { caseId: "web", prompt: "Prueba B" }],
   ]);

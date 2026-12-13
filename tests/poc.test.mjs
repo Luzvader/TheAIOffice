@@ -948,6 +948,11 @@ test("un proyecto arranca en el editor, sigue el puesto activo y la guía conser
   click("next");
   advance(14);
   click("project-mode");
+  assert.equal(get("run-rail").hidden, false);
+  assert.equal(
+    get("run-rail").children[3].getAttribute("aria-current"),
+    "step",
+  );
   assert.equal(get("guide-panel").hidden, true);
   assert.equal(get("run-gate").hidden, false);
   assert.equal(get("project-prompt").value, prompt);
@@ -964,6 +969,12 @@ test("un proyecto arranca en el editor, sigue el puesto activo y la guía conser
   click("view-first");
   click("view-second");
   assert.equal(get("view-second").getAttribute("aria-pressed"), "true");
+  click("return-scene");
+  click("inspect-project");
+  assert.equal(document.activeElement, get("delivery-host"));
+  get("view-first").focus();
+  click("view-first");
+  assert.equal(document.activeElement, get("view-first"));
   key("Home");
   assert.equal(get("project-prompt").value, prompt);
   assert.equal(get("project-work").hidden, true);

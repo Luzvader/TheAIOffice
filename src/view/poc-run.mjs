@@ -165,7 +165,6 @@ export function mountProject({
     run = projectRun(plan, reduced());
     $("project-draft").hidden = true;
     $("project-work").hidden = false;
-    rail.hidden = false;
     rail.replaceChildren(
       ...plan.steps.map((step, i) => {
         const button = doc.createElement("button");
@@ -251,6 +250,7 @@ export function mountProject({
     focus("inspect-project");
   }
   function render() {
+    rail.hidden = false;
     const { current: step, index, plan, waiting, complete } = run;
     const { steps } = plan;
     const label = String(index + 1) + " / " + steps.length;
@@ -387,7 +387,7 @@ export function mountProject({
     if (!run) validate();
     if (!fromResult && prompt.value !== value) return;
     status.textContent = received
-      ? "Borrador abierto en otra pestaña. Sin envío a modelos."
+      ? "La otra pestaña recibió el texto. Comprueba el borrador antes de continuar."
       : "No se pudo copiar. Permite abrir una pestaña local y vuelve a intentarlo.";
   }
   prompt.oninput = () => {
@@ -432,9 +432,13 @@ export function mountProject({
     syncMotion();
     controls();
   });
-  bind("inspect-project", () =>
-    preview ? returnScene() : showVersion(run.current.preview?.version),
-  );
+  bind("inspect-project", () => {
+    if (preview) return returnScene();
+    if (!run?.current.preview) return;
+    showVersion(run.current.preview.version);
+    focus("delivery-host");
+    $("delivery-host").scrollIntoView({ block: "nearest" });
+  });
   bind("return-scene", returnScene);
   bind("view-first", () => showVersion(1));
   bind("view-second", () => showVersion(2));
