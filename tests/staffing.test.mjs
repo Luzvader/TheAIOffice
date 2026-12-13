@@ -69,6 +69,8 @@ test("la interfaz y la persistencia aceptan exactamente las mismas ampliaciones"
     " ",
     "Á".repeat(18),
     "Á".repeat(19),
+    "🌕".repeat(9),
+    "🌕".repeat(10),
     "Ｗｅｂ",
     "web",
     "qa",

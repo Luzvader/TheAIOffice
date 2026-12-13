@@ -20,7 +20,7 @@ const fitsLabel = (name: string) => name.length <= 18;
 const storedOptions = z.strictObject({
   name: label.optional(),
   agentLimit: agentLimit.optional(),
-  agentTeams: agentTeams.refine((teams) => teams.every(fitsLabel)).optional(),
+  agentTeams: agentTeams.optional(),
   theme: z.enum(["sea", "sun", "grove", "iris"]).optional(),
   agents: z
     .array(

@@ -10,7 +10,8 @@ const teamName = z
   .normalize("NFKC")
   .trim()
   .min(1)
-  .max(18);
+  // Contar unidades UTF-16 como el campo del editor y la vista de plantas.
+  .refine((name) => name.length <= 18);
 export const agentTeams = z.array(teamName).max(MAX_AGENT_LIMIT);
 const options = z.object({
   agentLimit: agentLimit.optional(),
