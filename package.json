@@ -1,0 +1,26 @@
+{
+  "name": "the-ai-office",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "demo": "node examples/demo.mjs",
+    "build": "tsc",
+    "lint": "prettier --check src tests examples package.json tsconfig.json .github/workflows",
+    "test": "node --test tests/*.test.mjs",
+    "coverage": "node --experimental-test-coverage --test-coverage-include='src/*.ts' --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test tests/*.test.mjs",
+    "check": "npm run build && npm run lint && npm run coverage && npm run demo"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.6",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3"
+  }
+}
