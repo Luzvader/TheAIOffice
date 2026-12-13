@@ -1,6 +1,15 @@
-import { staff, dispenserX } from "./day.mjs";
+import {
+  staff,
+  dispenserX,
+  cafeSeat,
+  siteRoutes,
+  seated,
+  between,
+  reserve,
+} from "./day.mjs";
 import { wingLayout, wingPose } from "./expansion.mjs";
 import { layout } from "./layout.mjs";
+import { seatFor } from "./site.mjs";
 import { bossRoute } from "./visit.mjs";
 
 const titles = {
@@ -70,22 +79,12 @@ export function cast(snapshot) {
 const planned = (state) => ["planned", "queued"].includes(state);
 const working = (state) =>
   ["running", "review", "cancelling", "blocked", "uncertain"].includes(state);
-const seatsInCafe = [
-  [5.1, 2.54, 0.56],
-  [6.17, 2.56, 0.15],
-  [7.1, 2.55, -0.56],
-  [8.1, 5.48, -2.61],
-  [10.18, 4.55, -1.92],
-  [9.24, 2.7, -0.63],
-  [5.01, 5.36, 2.26],
-  [9.35, 5.88, -2.75],
-];
 const hall = -0.42;
 function stop(place, action, angle, path, sit = 1, from) {
   return { place, action, angle, path, sit, from };
 }
 function lounge(id) {
-  const [x, z, angle] = seatsInCafe[id - 1];
+  const [x, z, angle] = id === 7 ? [5.01, 5.36, 2.26] : cafeSeat(id);
   const through = [
     [7.94, hall],
     [7.94, 3.4],
@@ -95,12 +94,15 @@ function lounge(id) {
   if (id === 8) through.push([9.16, 4.56]);
   return stop("break", "sip", angle, [...through, [x, z]], id <= 5 ? 1 : 0);
 }
-function destinations(people, seats, visiting, directors) {
+function destinations(people, seats, visiting, directors, routes) {
   const places = new Map();
-  function desk({ id, state }) {
-    if (!working(state) && !planned(state)) return lounge(id);
+  function desk(person) {
+    const { id, state } = person;
+    if (!working(state) && !planned(state))
+      return routes ? routes.lounge(id) : lounge(id);
     const action =
       state === "running" || state === "planned" ? "type" : "check";
+    if (routes) return routes.desk(person, id === 5 ? "check" : action);
     if (id === 1) return stop("ceo", action, 0, bossRoute);
     if (id === 5)
       return stop(
@@ -133,56 +135,72 @@ function destinations(people, seats, visiting, directors) {
       if (head)
         places.set(
           leader,
-          stop(head.room, "talk", 0, [
-            [x, hall],
-            [x, -2.15],
-            [x - 2.85, -2.32],
-            [x - 2.85, -5.1],
-            [x, -5.1],
-          ]),
+          routes
+            ? routes.meet(head.room, 0)
+            : stop(head.room, "talk", 0, [
+                [x, hall],
+                [x, -2.15],
+                [x - 2.85, -2.32],
+                [x - 2.85, -5.1],
+                [x, -5.1],
+              ]),
         );
       for (const { id, room } of attendees) {
         const s = id === leader + 1 ? -1 : 1;
         places.set(
           id,
-          stop(
-            room,
-            "talk",
-            -s * 1.32,
-            [
-              [x + s * 0.65, hall],
-              [x + s * 0.65, -2.1],
-              [x + s * 2.03, -2.37],
-              [x + s * 2.03, -3.85],
-            ],
-            1,
-            head?.id,
-          ),
+          routes
+            ? routes.meet(room, s, head?.id)
+            : stop(
+                room,
+                "talk",
+                -s * 1.32,
+                [
+                  [x + s * 0.65, hall],
+                  [x + s * 0.65, -2.1],
+                  [x + s * 2.03, -2.37],
+                  [x + s * 2.03, -3.85],
+                ],
+                1,
+                head?.id,
+              ),
         );
       }
     } else if (head && planned(head.state) && places.has(1) && !visiting) {
       const side = leader === 2 ? -1 : 1;
       const lane = -7.6 + side * 0.62;
-      places.set(1, stop("ceo", "talk", 0, bossRoute));
+      places.set(
+        1,
+        routes
+          ? routes.desk({ id: 1 }, "talk")
+          : stop("ceo", "talk", 0, bossRoute),
+      );
       places.set(
         leader,
-        stop(
-          "ceo",
-          "talk",
-          Math.PI + side * 0.42,
-          [
-            [lane, hall],
-            [lane, -1.92],
-            [-7.6 + side * 1.25, -2.62],
-          ],
-          1,
-          1,
-        ),
+        routes
+          ? routes.guest(side)
+          : stop(
+              "ceo",
+              "talk",
+              Math.PI + side * 0.42,
+              [
+                [lane, hall],
+                [lane, -1.92],
+                [-7.6 + side * 1.25, -2.62],
+              ],
+              1,
+              1,
+            ),
       );
     }
   }
   if (visiting && places.has(1))
-    places.set(1, stop("ceo", "talk", 0, bossRoute));
+    places.set(
+      1,
+      routes
+        ? routes.desk({ id: 1 }, "talk")
+        : stop("ceo", "talk", 0, bossRoute),
+    );
   return places;
 }
 
@@ -276,8 +294,72 @@ export function actor(destination) {
   return { go, step, pose };
 }
 
-export function activity(style) {
-  const { seats } = layout(style);
+// In a shared corridor, finish the reserved walk before following a
+// replacement event. A later update supersedes any queued destination.
+function siteActor(initial, calendar, now) {
+  let target = initial,
+    pending,
+    legs = [],
+    arrived = now();
+  function go(next, delay = 0, instant = false) {
+    if (instant) {
+      legs = [];
+      pending = undefined;
+      target = next;
+      arrived = now() - 1;
+      return;
+    }
+    if (legs.length) {
+      pending = next;
+      return;
+    }
+    const points = between(target.path, next.path);
+    target = next;
+    if (points.length > 1) legs = reserve(calendar, points, now() + delay);
+  }
+  function step() {
+    if (!legs.length || now() < legs.at(-1).end) return;
+    arrived = legs.at(-1).end;
+    legs = [];
+    if (pending) {
+      const next = pending;
+      pending = undefined;
+      go(next);
+    }
+  }
+  function pose() {
+    const leg = legs.find((s) => s.end > now());
+    if (leg) {
+      const dt = Math.max(0, now() - leg.start);
+      return {
+        x: leg.point[0] + leg.vx * dt,
+        z: leg.point[1] + leg.vz * dt,
+        angle: leg.angle,
+        place: "walk",
+        action: now() < leg.start ? "stand" : "walk",
+        sit: 0,
+        carry: target.action === "sip",
+      };
+    }
+    const [x, z] = target.path.at(-1);
+    const { place, angle, action, sit } = target;
+    return {
+      x,
+      z,
+      angle,
+      place,
+      action,
+      sit: sit * Math.min(1, (now() - arrived) * 6),
+      carry: action === "sip",
+    };
+  }
+  return { go, step, pose };
+}
+
+export function activity(style, site) {
+  const seats = site ? null : layout(style).seats;
+  const routes = site && siteRoutes(site);
+  const calendar = [];
   const actors = new Map();
   const extraPoses = new Map();
   const transfers = new Map();
@@ -291,17 +373,17 @@ export function activity(style) {
     turn = 0,
     nextCoffee = 9;
   function update(roster, instant = false, visiting = false) {
-    const wing = wingLayout(roster);
+    const wing = site ? null : wingLayout(roster);
     extraPoses.clear();
     const leaders = new Map();
     for (const p of roster) {
-      const pose = wingPose(wing, p);
+      if (p.id < 10) continue;
+      const pose = site ? seated(site, p) : wingPose(wing, p);
       if (!pose) continue;
       extraPoses.set(p.id, pose);
       if (p.role === "leader") leaders.set(p.group, pose);
     }
-    // Annex teams meet at their shared table. A board can supply members
-    // in any order, so look up the leader only after collecting the group.
+    // Collect the whole team before looking up its leader, regardless of order.
     for (const p of roster) {
       if (p.role !== "specialist" || !planned(p.state)) continue;
       const member = extraPoses.get(p.id);
@@ -311,7 +393,9 @@ export function activity(style) {
       Object.assign(member, { action: "talk", emoji: "👍" });
     }
     updateBase(
-      roster.filter((p) => p.id >= 1 && p.id <= 8),
+      roster.filter(
+        (p) => p.id >= 1 && p.id <= 8 && (!site || seatFor(site, p)),
+      ),
       instant,
       visiting,
     );
@@ -333,18 +417,23 @@ export function activity(style) {
       else if (!planned(previous.find((p) => p.id === id)?.state))
         directors.add(id);
     }
-    const next = destinations(people, seats, visiting, directors);
+    if (instant) calendar.length = 0;
+    const next = destinations(people, seats, visiting, directors, routes);
     for (const id of actors.keys()) if (!next.has(id)) actors.delete(id);
     if (!next.has(coffee) || next.get(coffee).place !== "break") coffee = 0;
     for (const [id, dest] of next) {
-      if (!actors.has(id)) actors.set(id, actor(dest));
+      if (!actors.has(id))
+        actors.set(
+          id,
+          site ? siteActor(dest, calendar, () => clock) : actor(dest),
+        );
       const delay =
         (dest.place === "break"
           ? [0, 0.5, 0.4, 0, 0]
           : [0, 1.17, 2.2, 0, 2.64])[id - 1] ?? (id % 4) * 0.42;
       if (id !== coffee || instant) actors.get(id).go(dest, delay, instant);
       if (dest.from && !instant) {
-        if (!transfers.has(id))
+        if (transfers.get(id)?.from !== dest.from)
           transfers.set(id, { from: dest.from, elapsed: 0 });
       } else transfers.delete(id);
     }
@@ -357,6 +446,8 @@ export function activity(style) {
   }
   function step(dt) {
     clock += dt;
+    for (let i = calendar.length - 1; i >= 0; i--)
+      if (calendar[i].end <= clock) calendar.splice(i, 1);
     for (const a of actors.values()) a.step(dt);
     cards.length = 0;
     const busy = new Set();
@@ -367,6 +458,7 @@ export function activity(style) {
         job.elapsed > 2.65 ||
         busy.has(job.from) ||
         sender?.action !== "talk" ||
+        recipient.action !== "talk" ||
         sender.place !== recipient.place
       )
         continue;
@@ -394,24 +486,26 @@ export function activity(style) {
       if (!idle.length) return;
       coffee = idle[turn++ % idle.length].id;
       actors.get(coffee).go(
-        stop(
-          "break",
-          "coffee",
-          Math.PI - 0.687,
-          [
-            [7.94, hall],
-            [7.94, 3.4],
-            [7.94, 1.94],
-            [dispenserX - 0.485, 1.82],
-          ],
-          0,
-        ),
+        routes
+          ? routes.coffee
+          : stop(
+              "break",
+              "coffee",
+              Math.PI - 0.687,
+              [
+                [7.94, hall],
+                [7.94, 3.4],
+                [7.94, 1.94],
+                [dispenserX - 0.485, 1.82],
+              ],
+              0,
+            ),
       );
       served = 0;
     } else if (coffee && actors.get(coffee).pose().action === "coffee") {
       served += dt;
       if (served > 2.4) {
-        actors.get(coffee).go(lounge(coffee));
+        actors.get(coffee).go(routes ? routes.lounge(coffee) : lounge(coffee));
         coffee = 0;
         nextCoffee = clock + 12;
       }
