@@ -1209,6 +1209,11 @@ test("dos pestañas conservan las altas de la misma planta al guardar un límite
   await stale.add.onclick();
   assert.deepEqual(data, persisted);
   assert.equal(b.panel().limit.value, "14");
+  if (b.panel().layout)
+    assert.match(
+      b.panel().layout.textContent,
+      /Al guardar · 14 puestos · 3 salas/,
+    );
   assert.equal(b.panel().team.value, "Soporte");
   assert.equal(b.panel().size.value, "2");
   await b.panel().save.onclick();
