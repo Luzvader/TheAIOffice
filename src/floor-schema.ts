@@ -156,5 +156,15 @@ export function migrateFloors(pool: Pool) {
       CREATE TRIGGER withdraw_provider_requests AFTER UPDATE OF active ON office.members
         FOR EACH ROW WHEN (NOT NEW.active) EXECUTE FUNCTION office.withdraw_provider_requests();
     `,
+    `
+      ALTER TABLE office.floors
+        ADD COLUMN agent_limit integer NOT NULL DEFAULT 12,
+        ADD COLUMN agent_teams text[] NOT NULL DEFAULT '{}',
+        ADD CONSTRAINT floor_capacity CHECK (
+          agent_limit BETWEEN 8 AND 100
+          AND cardinality(agent_teams) + 8 <= agent_limit
+          AND array_position(agent_teams, NULL) IS NULL
+        );
+    `,
   ]);
 }
