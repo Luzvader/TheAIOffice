@@ -203,3 +203,325 @@ test("la escena distingue entre el puesto delegado y una visita sin encargos", a
   assert.equal(deskFor(subCEO, []), null);
   assert.equal(deskPose(visitor, scene), null);
 });
+
+test("la ocupación crece solo por altas y nunca por tareas, manteniendo las asignaciones de cada piso", async () => {
+  const { crew } = await import("../src/view/floor-team.mjs");
+  const { deskFor } = await import("../src/view/floor-scene.mjs");
+  const original = crew(floor);
+  assert.deepEqual(original.settings, { agentLimit: 12, agentTeams: [] });
+  assert.equal(crew({ ...floor, agentLimit: 50 }).scene.length, 8);
+  const next = crew({ ...floor, agentTeams: ["Web", "QA", "web", "Web"] });
+  assert.deepEqual(next.desks, original.desks);
+  assert.deepEqual(next.scene.slice(0, 8), original.scene);
+  assert.deepEqual(
+    next.roster.slice(8).map((p) => [p.desk, p.id, p.team, p.role]),
+    [
+      [9, 10, "Web", "leader"],
+      [10, 11, "QA", "leader"],
+      [11, 12, "Web", "specialist"],
+      [12, 13, "Web", "specialist"],
+    ],
+  );
+  assert.equal(deskFor({ id: 9 }, next.scene), null);
+  for (const person of next.roster.slice(8)) {
+    assert.equal(deskFor(person, next.scene), person.desk);
+    assert.deepEqual(next.links.get(person.desk), []);
+    assert.equal(next.scene[person.desk - 1].state, "draft");
+  }
+  assert.equal(crew(board.floors[0]).scene.length, 8);
+  assert.throws(
+    () => crew({ ...floor, agentTeams: Array(5).fill("QA") }),
+    /AGENT_LIMIT/,
+  );
+  const full = crew({
+    ...floor,
+    agentLimit: 100,
+    agentTeams: Array(92).fill("QA"),
+    items: Array.from({ length: 400 }, (_, i) => task("job-" + i)),
+  });
+  assert.equal(full.scene.length, 100);
+  assert.equal(full.roster.at(-1).id, 101);
+  assert.equal(full.desks.size, 400);
+  assert.equal(full.links.get(1).length, 400);
+  assert.equal(new Set(full.roster.map((p) => p.id)).size, 100);
+});
+
+test("el panel solo admite al gestor y confirma la plantilla devuelta por el servidor sin perder borradores", async () => {
+  const { staffingPanel } = await import("../src/view/floor-team.mjs");
+  const boss = { ...board, manager: true };
+  const host = {};
+  const mounts = [],
+    requests = [];
+  let removed = 0;
+  const mount = (node, options) => {
+    assert.equal(node, host);
+    assert.equal(options.base, 8);
+    mounts.push(options);
+    return () => removed++;
+  };
+  let accept = false;
+  const panel = staffingPanel(
+    host,
+    async (cmd) => {
+      requests.push(cmd);
+      if (accept) panel.update(boss, { ...floor, ...cmd, number: cmd.floor });
+      return accept;
+    },
+    mount,
+  );
+  panel.update(board, floor);
+  panel.update(boss, { ...floor, expired: true });
+  assert.equal(mounts.length, 0);
+  panel.update(boss, floor);
+  panel.update(boss, { ...floor, items: [] });
+  assert.equal(mounts.length, 1);
+  const next = { agentLimit: 14, agentTeams: ["QA"] };
+  assert.equal(await mounts[0].onChange(next), false);
+  accept = true;
+  assert.equal(await mounts[0].onChange(next), true);
+  for (const command of requests)
+    assert.deepEqual(command, {
+      action: "staffing",
+      floor: 2,
+      ...next,
+      expected: { agentLimit: 12, agents: 8 },
+    });
+  assert.equal(mounts.length, 1);
+  panel.update(boss, { ...floor, ...next, agentTeams: ["QA", "QA"] });
+  assert.equal(removed, 1);
+  assert.equal(mounts.length, 2);
+  panel.update(boss, board.floors[0]);
+  assert.equal(removed, 2);
+  assert.equal(await mounts[1].onChange(next), false);
+  panel.update(board, board.floors[0]);
+  assert.equal(removed, 3);
+  assert.equal(await mounts[2].onChange(next), false);
+  assert.equal(requests.length, 2);
+  panel.update(boss, floor);
+  panel.clear();
+  assert.equal(removed, 4);
+  assert.equal(await mounts[3].onChange(next), false);
+});
+
+test("al ampliar, la cámara, la selección y la postura usan el puesto y el actor correctos", async () => {
+  const { crew } = await import("../src/view/floor-team.mjs");
+  const { floorScene } = await import("../src/view/floor-scene.mjs");
+  const controls = {},
+    configs = [],
+    selections = [],
+    locations = [];
+  let pick,
+    release,
+    draws = 0,
+    layouts = 0,
+    tick,
+    zoom,
+    stopped = false;
+  const reduced = { matches: true };
+  const view = {
+    configure(opts) {
+      configs.push(opts);
+    },
+    draw() {
+      if (stopped) throw new Error("context lost");
+      draws++;
+    },
+    invalidate() {},
+    magnify(k) {
+      zoom = k;
+    },
+    location(room, actor) {
+      locations.push([room.id, actor?.id]);
+    },
+  };
+  const doc = {
+    defaultView: {
+      matchMedia: () => reduced,
+      Option: class {},
+      requestAnimationFrame: (fn) => {
+        tick = fn;
+        return 1;
+      },
+      cancelAnimationFrame() {},
+    },
+    querySelector(key) {
+      return (controls[key] ??= {
+        children: [],
+        classList: { add() {}, remove() {} },
+        add() {},
+        replaceChildren() {},
+        addEventListener() {},
+      });
+    },
+  };
+  const engine = {
+    stage(canvas, bubbles, choose, reset) {
+      pick = choose;
+      release = reset;
+      return view;
+    },
+  };
+  const wings = {
+    wingLayout(roster) {
+      layouts++;
+      return {
+        seats: new Map(
+          roster.filter((p) => p.id >= 10).map((p) => [p.id, p.desk]),
+        ),
+      };
+    },
+    wingPose(layout, p) {
+      return { x: layout.seats.get(p.id), z: p.group };
+    },
+  };
+  let wing = Promise.withResolvers();
+  const scene = floorScene((id) => selections.push(id), {
+    doc,
+    loadStage: async () => engine,
+    loadExpansion: () => wing.promise,
+  });
+  const update = (f, desk = null) => {
+    const { scene: states, roster } = crew(f);
+    return scene.update(f.number, states, desk, roster);
+  };
+  await update(floor);
+  assert.equal(configs.at(-1).staff.length, 8);
+  const extended = { ...floor, agentTeams: ["Datos", "QA", "Datos"] };
+  const pending = update(extended, 9);
+  scene.clear();
+  update(board.floors[0]);
+  assert.equal(controls["#floor-view"].hidden, false);
+  wing.reject(new Error("stale"));
+  await pending;
+  assert.equal(controls["#floor-view"].hidden, false);
+  wing = Promise.withResolvers();
+  wing.resolve(wings);
+  await update(extended, 9);
+  assert.equal(configs.at(-1).staff.length, 11);
+  assert.equal(layouts, 1);
+  assert.deepEqual(locations.at(-1), ["all", 10]);
+  const { sample, staff } = configs.at(-1);
+  assert.equal(sample(staff[0]).action, "type");
+  assert.deepEqual(sample(staff.at(-1)), { x: 11, z: 0 });
+  pick({ id: 9 });
+  pick(staff[8]);
+  assert.deepEqual(selections, [9]);
+  release();
+  assert.deepEqual(selections, [9, null]);
+  controls["#room-view"].value = "moon";
+  controls["#room-view"].onchange();
+  await update({ ...extended, agentLimit: 16, items: [] });
+  assert.deepEqual(locations.at(-1), ["moon", undefined]);
+  assert.equal(configs.length, 3);
+  assert.equal(sample(staff[0]).action, "idle");
+  await update(board.floors[0]);
+  assert.equal(configs.at(-1).staff.length, 8);
+  assert.deepEqual(locations.at(-1), ["all", undefined]);
+  await update(extended);
+  assert.equal(configs.at(-1).staff.length, 11);
+  assert.ok(draws >= 5);
+  scene.clear();
+  pick(staff[8]);
+  assert.equal(controls["#floor-view"].hidden, true);
+  assert.equal(selections.at(-1), null);
+  await update(extended);
+  controls["#zoom-in"].onclick();
+  assert.equal(zoom, 1.3);
+  controls["#zoom-out"].onclick();
+  assert.ok(zoom < 1);
+  controls["#pause-motion"].onclick();
+  tick(100);
+  tick(116);
+  reduced.onchange();
+  assert.equal(controls["#pause-motion"].textContent, "Reanudar");
+  stopped = true;
+  tick(132);
+  assert.equal(controls[".camera"].hidden, true);
+  assert.equal(controls["#no-scene"].hidden, false);
+});
+
+test("una respuesta perdida no deja el control por detrás de la plantilla del servidor", async () => {
+  const { staffingPanel } = await import("../src/view/floor-team.mjs");
+  const boss = { ...board, manager: true };
+  const mounts = [];
+  const next = { agentLimit: 14, agentTeams: ["Web"] };
+  const snapshot = { ...floor, ...next };
+  const panel = staffingPanel(
+    {},
+    async () => {
+      panel.update(boss, snapshot);
+      return false;
+    },
+    (_, options) => {
+      mounts.push(options);
+      return () => {};
+    },
+  );
+  panel.update(boss, floor);
+  assert.equal(await mounts[0].onChange(next), false);
+  panel.update(boss, snapshot);
+  assert.deepEqual(mounts.at(-1).settings, next);
+});
+
+test("cada guardado compara límite y ocupación con la última plantilla confirmada", async () => {
+  const { staffingPanel } = await import("../src/view/floor-team.mjs");
+  const boss = { ...board, manager: true };
+  let confirmed = { ...floor, agentLimit: 12, agentTeams: [] };
+  const requests = [];
+  let save,
+    current = true;
+  const panel = staffingPanel(
+    {},
+    async (command) => {
+      requests.push(command);
+      if (current)
+        confirmed = {
+          ...confirmed,
+          agentLimit: command.agentLimit,
+          agentTeams: command.agentTeams,
+        };
+      panel.update(boss, confirmed);
+      return current;
+    },
+    (_, options) => {
+      save = options.onChange;
+      return () => {};
+    },
+  );
+  panel.update(boss, confirmed);
+  assert.equal(await save({ agentLimit: 16, agentTeams: [] }), true);
+  assert.equal(
+    await save({ agentLimit: 16, agentTeams: ["Web", "Web"] }),
+    true,
+  );
+  assert.equal(
+    await save({ agentLimit: 14, agentTeams: ["Web", "Web"] }),
+    true,
+  );
+  current = false;
+  confirmed = { ...confirmed, agentLimit: 10 };
+  const stale = save;
+  assert.equal(
+    await stale({ agentLimit: 14, agentTeams: ["Web", "Web", "QA"] }),
+    false,
+  );
+  assert.equal(
+    await stale({ agentLimit: 14, agentTeams: ["Web", "Web", "QA"] }),
+    false,
+  );
+  current = true;
+  assert.equal(
+    await save({ agentLimit: 15, agentTeams: ["Web", "Web"] }),
+    true,
+  );
+  assert.deepEqual(
+    requests.map((cmd) => cmd.expected),
+    [
+      { agentLimit: 12, agents: 8 },
+      { agentLimit: 16, agents: 8 },
+      { agentLimit: 16, agents: 10 },
+      { agentLimit: 14, agents: 10 },
+      { agentLimit: 10, agents: 10 },
+    ],
+  );
+});

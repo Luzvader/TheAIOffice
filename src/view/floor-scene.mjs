@@ -1,9 +1,10 @@
 import { rooms, staff, sample } from "./day.mjs";
 
-const $ = (selector) => document.querySelector(selector);
 const icons = { planned: "📋", running: "💻", review: "🔎", accepted: "✅" };
 
 function slot(actor, scene) {
+  // Actor 9 visits the floor. Desk 9 is occupied by actor 10.
+  if (actor.id > staff.length && actor.desk === undefined) return;
   const desk = actor.desk ?? actor.id;
   return scene.find((agent) => agent.desk === desk);
 }
@@ -28,14 +29,25 @@ export function deskPose(actor, scene) {
 }
 
 // Keep task references, names, credentials and authorizations in the board.
-export function floorScene(select) {
+export function floorScene(
+  select,
+  {
+    doc = document,
+    loadStage = () => import("./stage.mjs"),
+    loadExpansion = () => import("./expansion.mjs"),
+  } = {},
+) {
+  const $ = (selector) => doc.querySelector(selector);
+  const win = doc.defaultView;
   const canvas = $("#floor-view");
   const messages = $("#bubbles");
   const camera = $(".camera");
   const pause = $("#pause-motion");
   const room = $("#room-view");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = win.matchMedia("(prefers-reduced-motion: reduce)");
   let view,
+    expansion,
+    loadingWing,
     active,
     rendered,
     following,
@@ -45,17 +57,23 @@ export function floorScene(select) {
     time = 0;
   let failed = false,
     paused = reduced.matches;
-  for (const r of rooms) room.add(new Option(r.label, r.id));
+  for (const r of rooms) room.add(new win.Option(r.label, r.id));
 
+  function hideScene(unavailable = false) {
+    win.cancelAnimationFrame(frame);
+    frame = 0;
+    rendered = null;
+    canvas.hidden = messages.hidden = camera.hidden = true;
+    $("#no-scene").hidden = false;
+    $("#no-scene").textContent = unavailable
+      ? "Vista 3D no disponible. Elige un agente de la lista para consultar sus tareas."
+      : "Preparando la oficina 3D…";
+    if (unavailable) $("#viewport").classList.add("fallback");
+  }
   function fallback() {
     failed = true;
-    cancelAnimationFrame(frame);
     messages.replaceChildren();
-    $("#viewport").classList.add("fallback");
-    camera.hidden = true;
-    $("#no-scene").hidden = false;
-    $("#no-scene").textContent =
-      "Vista 3D no disponible. Elige un agente de la lista para consultar sus tareas.";
+    hideScene(true);
   }
   function focus(id) {
     following = id;
@@ -63,7 +81,7 @@ export function floorScene(select) {
     if (view && !failed)
       view.location(
         rooms[0],
-        staff.find((p) => (p.desk ?? p.id) === id),
+        active?.roster.find((p) => (p.desk ?? p.id) === id),
       );
   }
   // A lost rendering context must never clear a valid board or its controls.
@@ -84,7 +102,7 @@ export function floorScene(select) {
       time += dt;
       view.invalidate();
     }
-    if (draw(dt, paused)) frame = requestAnimationFrame(run);
+    if (draw(dt, paused)) frame = win.requestAnimationFrame(run);
   }
   function controls() {
     pause.textContent = paused ? "Reanudar" : "Pausar";
@@ -93,24 +111,38 @@ export function floorScene(select) {
   function paint() {
     if (!active || failed || !view) return;
     const switched = active.number !== rendered?.number;
-    if (switched) {
-      time = last = 0;
-      focus(following);
+    const recast = active.cast !== rendered?.cast;
+    if (recast) {
+      const { roster } = active;
+      const layout =
+        roster.length > staff.length ? expansion.wingLayout(roster) : null;
+      view.configure({
+        staff: roster,
+        sample: (actor) =>
+          actor.id >= 10
+            ? expansion.wingPose(layout, actor)
+            : deskPose(actor, active.scene),
+        cards: () => [],
+      });
     }
+    if (switched) time = last = 0;
+    if (switched || (recast && following !== null) || active.refocus)
+      focus(following);
     if (
       switched ||
       JSON.stringify(active.scene) !== JSON.stringify(rendered.scene)
     )
       view.invalidate();
     rendered = active;
-    canvas.hidden = camera.hidden = false;
+    $("#viewport").classList.remove("fallback");
+    canvas.hidden = messages.hidden = camera.hidden = false;
     $("#no-scene").hidden = true;
     if (draw(0, switched || paused) && !frame)
-      frame = requestAnimationFrame(run);
+      frame = win.requestAnimationFrame(run);
   }
   async function start() {
     try {
-      const { stage } = await import("./stage.mjs");
+      const { stage } = await loadStage();
       view = stage(
         canvas,
         messages,
@@ -124,26 +156,49 @@ export function floorScene(select) {
           select(null, { keepCamera: true });
         },
       );
-      view.configure({
-        staff,
-        sample: (actor) => deskPose(actor, active.scene),
-        // Renderers with animated assignments must suppress scripted cards.
-        cards: () => [],
-      });
+      return present();
+    } catch {
+      fallback();
+    }
+  }
+  const expanded = () => active?.roster.length > staff.length;
+  async function loadWing() {
+    try {
+      expansion = await loadExpansion();
+      if (expanded()) present();
+    } catch {
+      if (expanded()) hideScene(true);
+    } finally {
+      loadingWing = undefined;
+    }
+  }
+  function update(number, scene, desk, roster = staff) {
+    if (failed) return;
+    active = {
+      number,
+      scene,
+      refocus: following !== desk,
+      roster,
+      cast: JSON.stringify(roster),
+    };
+    following = desk;
+    return present();
+  }
+  function present() {
+    if (!active || failed) return;
+    if (!view) return (loading ??= start());
+    if (expanded() && !expansion) {
+      hideScene();
+      return (loadingWing ??= loadWing());
+    }
+    try {
       paint();
     } catch {
       fallback();
     }
   }
-  function update(number, scene, desk) {
-    if (failed) return;
-    active = { number, scene };
-    if (following !== desk) focus(desk);
-    if (!view) loading ??= start();
-    else paint();
-  }
   function clear() {
-    cancelAnimationFrame(frame);
+    win.cancelAnimationFrame(frame);
     frame = last = time = 0;
     active = following = rendered = null;
     canvas.hidden = camera.hidden = true;
