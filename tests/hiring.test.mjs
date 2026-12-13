@@ -324,6 +324,260 @@ test("cancelar la incorporación no habilita al equipo ni a sus descendientes", 
   assert.deepEqual(run.inventory("ines").installed, []);
 });
 
+function startWork(send, id) {
+  send(id, "plan");
+  send(id, "queue");
+  const attempt = { attemptId: "try-" + id };
+  send(id, "start", attempt);
+  return attempt;
+}
+
+function request(attempt, capability, targetId) {
+  return {
+    ...attempt,
+    requires: [{ capability }],
+    ...(targetId && { targetId }),
+  };
+}
+
+function approveHire(send, id) {
+  const attempt = startWork(send, id);
+  send(id, "submit", { ...attempt, evidenceId: "trial-" + id });
+  send(id, "accept", {}, "leo");
+}
+
+test("el CEO contrata en plena ejecución sin reiniciar intentos ni renumerar puestos", () => {
+  const run = fixture().run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  const audit = startWork(send, "audit");
+  send("audit", "submit", { ...audit, evidenceId: "audit-ok" });
+  send("audit", "accept", {}, "leo");
+  const before = run.history("ines");
+  const scene = run.scene("leo");
+  const cmd = {
+    ...request(ceo, "layout"),
+    commandId: "once",
+    expectedVersion: 4,
+  };
+  const events = send("plan", "request-hire", cmd);
+  assert.deepEqual(
+    events.map((e) => [e.taskId, e.action, e.state, e.desk]),
+    [
+      ["plan", "request-hire", "running", 1],
+      ["hr", "created", "draft", 6],
+    ],
+  );
+  assert.equal(events[0].attemptId, ceo.attemptId);
+  assert.deepEqual(send("plan", "request-hire", cmd), events);
+  assert.throws(
+    () =>
+      send("plan", "request-hire", {
+        ...cmd,
+        requires: [{ capability: "contrast" }],
+      }),
+    /IDEMPOTENCY_CONFLICT/,
+  );
+  assert.throws(
+    () =>
+      send("plan", "request-hire", {
+        ...request(ceo, "preview"),
+        expectedVersion: 4,
+      }),
+    /VERSION_CONFLICT/,
+  );
+  assert.deepEqual(run.history("ines"), [...before, ...events]);
+  assert.ok(
+    run
+      .history("ines")
+      .every((e) => e.correlationId === before[0].correlationId),
+  );
+  assert.deepEqual(run.scene("leo").slice(1, 5), scene.slice(1));
+  assert.deepEqual(
+    mergeScene(scene, run.changes("leo", before.length)),
+    run.scene("leo"),
+  );
+  assert.doesNotMatch(JSON.stringify(run.history("leo")), /layout|designer/);
+
+  const delivery = { ...ceo, evidenceId: "result" };
+  assert.throws(() => send("plan", "submit", delivery), /HIRING_PENDING/);
+  startWork(send, "ux");
+  approveHire(send, "hr");
+  assert.deepEqual(run.inventory("ines").installed, ["designer"]);
+  assert.equal(send("plan", "submit", delivery)[0].attemptId, ceo.attemptId);
+  assert.equal(run.staffing("ines").reservedTokens, 8650);
+});
+
+test("la líder eleva al CEO una necesidad de un especialista en curso y solo espera ese encargo", () => {
+  const run = fixture().run();
+  const send = commands(run);
+  send("plan", "plan");
+  const ux = startWork(send, "ux");
+  const design = startWork(send, "design");
+  send("ux", "request-hire", request(ux, "preview", "design"));
+  const staffing = run.staffing("ines");
+  assert.equal(staffing.assignments.at(-1).parentId, "plan");
+  assert.equal(staffing.assignments.at(-1).model, "local-base");
+  assert.deepEqual(staffing.hires, [
+    {
+      taskId: "design",
+      requestedBy: "ux",
+      hiringId: "hr",
+      action: "install",
+      kind: "plugin",
+      resourceId: "reader",
+    },
+  ]);
+  assert.throws(() => run.staffing("leo"), /FORBIDDEN/);
+  staffing.assignments.at(-1).tokens = 0;
+  staffing.hires[0].resourceId = "fake";
+  const delivery = { ...design, evidenceId: "ready" };
+  assert.throws(() => send("design", "submit", delivery), /HIRING_PENDING/);
+  const qa = startWork(send, "qa");
+  send("qa", "submit", { ...qa, evidenceId: "cases" });
+  approveHire(send, "hr");
+  assert.equal(send("design", "submit", delivery)[0].state, "review");
+  assert.deepEqual(run.inventory("ines").installed, ["reader"]);
+  assert.equal(run.staffing("ines").reservedTokens, 8650);
+});
+
+test("se comparten altas pendientes y aceptadas y se revisa cada incorporación por separado", () => {
+  const f = fixture();
+  f.design.requires = [{ capability: "layout" }];
+  const run = f.run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  const ux = startWork(send, "ux");
+  send("plan", "request-hire", request(ceo, "layout"));
+  send("ux", "request-hire", request(ux, "contrast"));
+  send("ux", "request-hire", request(ux, "contrast"));
+  assert.equal(run.staffing("ines").reservedTokens, 8800);
+  assert.deepEqual(
+    run.staffing("ines").hires.map((h) => h.hiringId),
+    ["hr", "hr-1"],
+  );
+  approveHire(send, "hr-1");
+  assert.deepEqual(run.inventory("ines").installed, ["access"]);
+  assert.throws(
+    () => send("plan", "submit", { ...ceo, evidenceId: "early" }),
+    /HIRING_PENDING/,
+  );
+  send("ux", "request-hire", request(ux, "contrast"));
+  send("ux", "submit", { ...ux, evidenceId: "result" });
+  approveHire(send, "hr");
+  send("plan", "request-hire", request(ceo, "preview"));
+  approveHire(send, "hr-2");
+  assert.equal(run.staffing("ines").reservedTokens, 8950);
+  assert.deepEqual(run.inventory("ines").installed, [
+    "access",
+    "designer",
+    "reader",
+  ]);
+});
+
+test("se rechazan sin efectos peticiones ajenas, de otros puestos o fuera del intento activo", () => {
+  const run = fixture().run();
+  const send = commands(run);
+  startWork(send, "plan");
+  const ux = startWork(send, "ux");
+  const design = startWork(send, "design");
+  const before = run.history("ines");
+  const cmd = request(ux, "layout");
+  assert.throws(
+    () => send("design", "request-hire", request(design, "layout")),
+    /HIERARCHY/,
+  );
+  assert.throws(
+    () => send("ux", "request-hire", { ...cmd, targetId: "audit" }),
+    /HIERARCHY/,
+  );
+  assert.throws(
+    () => send("ux", "request-hire", { ...cmd, requestedBy: "plan" }),
+    /INVALID_COMMAND/,
+  );
+  assert.throws(
+    () => send("ux", "request-hire", { ...cmd, attemptId: "old" }),
+    /ATTEMPT/,
+  );
+  assert.throws(() => send("ux", "request-hire", cmd, "leo"), /FORBIDDEN/);
+  assert.deepEqual(run.history("ines"), before);
+  send("ux", "lost", ux);
+  assert.throws(() => send("ux", "request-hire", cmd), /TRANSITION/);
+  send("ux", "cancel");
+  assert.throws(() => send("ux", "request-hire", cmd), /TRANSITION/);
+  assert.deepEqual(run.inventory("ines").installed, []);
+});
+
+test("una petición rechazada conserva el saldo, la versión y los límites del destinatario", () => {
+  const f = fixture();
+  f.staffing.tokensPerHire = 300;
+  f.staffing.catalog[0].permissions = ["draft"];
+  f.staffing.catalog[1].location = "cloud";
+  const run = f.run();
+  f.staffing.catalog[0].permissions = [];
+  const send = commands(run);
+  send("plan", "plan");
+  const ux = startWork(send, "ux");
+  const before = run.history("ines");
+  for (const cap of ["contrast", "layout", "unknown"])
+    assert.throws(
+      () => send("ux", "request-hire", request(ux, cap, "qa")),
+      /NO_CAPABILITY/,
+    );
+  assert.throws(
+    () =>
+      send("ux", "request-hire", {
+        ...ux,
+        requires: [{ capability: "layout" }, { capability: "preview" }],
+      }),
+    /BUDGET/,
+  );
+  assert.deepEqual(run.history("ines"), before);
+  send("ux", "request-hire", request(ux, "layout"));
+  assert.throws(
+    () => send("ux", "request-hire", request(ux, "preview")),
+    /BUDGET/,
+  );
+  assert.equal(run.staffing("ines").reservedTokens, 8800);
+  assert.equal(run.scene("ines").length, 6);
+});
+
+test("cancelar la solicitud no da acceso y un alta nueva puede sustituirla sin reiniciar", () => {
+  const f = fixture();
+  f.proposal.tasks.splice(1);
+  const run = f.run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  const cmd = request(ceo, "preview");
+  send("plan", "request-hire", cmd);
+  send("hr", "cancel");
+  assert.deepEqual(run.inventory("ines").installed, []);
+  assert.throws(
+    () => send("plan", "submit", { ...ceo, evidenceId: "early" }),
+    /HIRING_PENDING/,
+  );
+  send("plan", "request-hire", cmd);
+  approveHire(send, "hr-1");
+  send("plan", "submit", { ...ceo, evidenceId: "final" });
+  assert.equal(send("plan", "accept", {}, "leo")[0].state, "accepted");
+  assert.deepEqual(run.inventory("ines").installed, ["reader"]);
+});
+
+test("si se cancela al solicitante durante el alta, RRHH solo conserva la demanda activa", () => {
+  const run = fixture().run();
+  const send = commands(run);
+  const ceo = startWork(send, "plan");
+  const ux = startWork(send, "ux");
+  send("ux", "request-hire", {
+    ...ux,
+    requires: [{ capability: "layout" }, { capability: "preview" }],
+  });
+  send("plan", "request-hire", request(ceo, "preview"));
+  send("ux", "cancel");
+  approveHire(send, "hr");
+  assert.deepEqual(run.inventory("ines").installed, ["reader"]);
+});
+
 test("la demo recorre las dos vías, la delegación y la reutilización sin proveedor", () => {
   const output = execFileSync(process.execPath, ["examples/hiring.mjs"], {
     encoding: "utf8",
@@ -332,5 +586,7 @@ test("la demo recorre las dos vías, la delegación y la reutilización sin prov
   assert.match(output, /CEO → RRHH/);
   assert.match(output, /UX → CEO → RRHH/);
   assert.match(output, /Diseño en cola/);
+  assert.match(output, /UX en curso → CEO → RRHH/);
+  assert.match(output, /mismo intento/);
   assert.match(output, /0 nuevas incorporaciones/);
 });

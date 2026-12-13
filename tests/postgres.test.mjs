@@ -42,6 +42,60 @@ async function taskRun(repo, sessionId, projectId) {
 
 const denied = { message: "DENIED" };
 
+test("una petición durante el intento y la nueva tarea de RRHH conservan su ejecución en PostgreSQL", async (t) => {
+  const pool = cluster.database(t);
+  await migrate(pool);
+  const { repo } = setup(pool);
+  await repo.createProject("s1", "portal");
+  const actor = await repo.requireProject("s1", "portal");
+  const staffing = {
+    inventory: { workspaceId: "estudio", projectId: "portal", installed: [] },
+    tokensPerHire: 120,
+    catalog: [
+      {
+        id: "reader",
+        kind: "plugin",
+        capabilities: ["preview"],
+        action: "install",
+        permissions: ["read"],
+        location: "local",
+        trial: "passed",
+      },
+    ],
+  };
+  const run = createTaskRun({
+    policy: { ...policy, staffing },
+    proposal,
+    sessionId: "s1",
+    resolveSession: () => actor,
+  });
+  const initial = run.history("s1");
+  await repo.appendEvents("s1", "portal", initial);
+  for (const [i, action] of [
+    "plan",
+    "queue",
+    "start",
+    "request-hire",
+  ].entries()) {
+    const next = run.dispatch("s1", {
+      schemaVersion: 1,
+      taskId: "plan",
+      commandId: "command-" + i,
+      expectedVersion: i + 1,
+      action,
+      ...(i >= 2 && { attemptId: "active" }),
+      ...(action === "request-hire" && {
+        requires: [{ capability: "preview" }],
+      }),
+    });
+    await repo.appendEvents("s1", "portal", next);
+  }
+  const history = await repo.history("s1", "portal", initial[0].correlationId);
+  assert.deepEqual(history, run.history("s1"));
+  assert.equal(history.at(-1).role, "hr");
+  assert.doesNotMatch(JSON.stringify(history), /reader|preview/);
+});
+
 test("se conserva el rol de RRHH al recuperar los eventos de un proyecto", async (t) => {
   const pool = cluster.database(t);
   await migrate(pool);
