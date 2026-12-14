@@ -633,14 +633,7 @@ test("el foco alcanza la web elegida, se conserva al volver y los cambios de cas
 
 test("cambiar de caso limpia el ejercicio, los roles y el avance automático", async (t) => {
   const { get, click, jump, roster, key } = await textGuide(t, false);
-  for (const id of [
-    "sysadmin",
-    "soc",
-    "finance",
-    "personal",
-    "consulting",
-    "dev",
-  ]) {
+  for (const id of ["sysadmin", "soc", "finance", "consulting", "dev"]) {
     click("choose-" + id);
     assert.match(get("counter").textContent, /^01/);
     assert.equal(get("auto").getAttribute("aria-checked"), "false");
@@ -650,7 +643,7 @@ test("cambiar de caso limpia el ejercicio, los roles y el avance automático", a
     click("auto");
     assert.equal(get("auto").getAttribute("aria-checked"), "true");
   }
-  click("choose-personal");
+  click("choose-sysadmin");
   jump(3);
   const activity = () =>
     get("story-page").children[2].children.find(
@@ -672,7 +665,6 @@ test("el cierre distingue un intento fallido de la entrega y permite corregirlo"
     ["sysadmin", 3, /120 de 120/],
     ["soc", 3, /EV-12/],
     ["finance", 2, /24.000/],
-    ["personal", 3, /560/],
   ]) {
     click("choose-" + id);
     key("End");
@@ -735,10 +727,6 @@ test("sin WebGL el reparto, la visita y la entrega siguen a cada planta elegida"
   advance(17);
   assert.equal(get("counter").textContent, "04 / 06");
   click("close");
-  click("choose-funds");
-  advance(17);
-  assert.equal(get("counter").textContent, "04 / 06");
-  click("cancel-case");
   advance(17);
   assert.equal(get("counter").textContent, "05 / 06");
 });
@@ -1010,20 +998,12 @@ test("un proyecto arranca en el editor, sigue el puesto activo y la guía conser
   assert.equal(get("project-work").hidden, true);
 });
 
-test("sin WebGL se completan catorce proyectos, se ven las cuatro plantas y la consultora puede quedar en espera", async (t) => {
+test("sin WebGL se completan doce proyectos, se ven las cuatro plantas y la consultora puede quedar en espera", async (t) => {
   const { get, click, key, advance, roster } = await textGuide(t, true, {
     projects: true,
   });
   assert.equal(get("fallback").hidden, false);
-  for (const id of [
-    "dev",
-    "sysadmin",
-    "soc",
-    "finance",
-    "personal",
-    "web",
-    "consulting",
-  ]) {
+  for (const id of ["dev", "sysadmin", "soc", "finance", "web", "consulting"]) {
     click("choose-" + id);
     let outcome;
     for (const second of [false, true]) {

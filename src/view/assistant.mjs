@@ -4,8 +4,7 @@ const cases = new Map([
   ["dev", "Desarrollo"],
   ["sysadmin", "Sistemas"],
   ["soc", "SOC"],
-  ["finance", "Firma de inversión"],
-  ["personal", "Finanzas personales"],
+  ["finance", "Finanzas"],
   ["web", "Agencia web"],
   ["consulting", "Consultora TI"],
 ]);
@@ -154,7 +153,10 @@ export async function mountAssistant({
     // A different link opened during the import supersedes the first one.
     if (page.location.hash) session = takeAccess(page);
   }
-  const hash = page.location.hash.slice(1);
+  const hash =
+    page.location.hash === "#personal"
+      ? "finance"
+      : page.location.hash.slice(1);
   const receiving =
     !session && (transfer ? transfer.isDraftLink() : hash.startsWith("draft="));
   if ((!receiving || !transfer) && !cases.has(hash) && hash)
@@ -995,7 +997,8 @@ export async function mountAssistant({
     if (disposed) return;
     const target = page.location.hash.slice(1);
     const nextSession = takeAccess(page);
-    if (!nextSession) return chooseCase(target);
+    if (!nextSession)
+      return chooseCase(target === "personal" ? "finance" : target);
     session = nextSession;
     profile = null;
     resetContext(true);
@@ -1039,6 +1042,7 @@ export async function mountAssistant({
     )
       return false;
 
+    if (!cases.has(draft.caseId)) return false;
     chooseCase(draft.caseId);
     $("prompt").value = draft.prompt;
     changed();

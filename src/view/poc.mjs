@@ -27,9 +27,6 @@ async function start(data, loadStage, mode) {
   let interactive = mode === "project";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const help = $("help");
-  const chooser = $("chooser");
-  $("choose-funds").onclick = () => chooser.showModal();
-  $("cancel-case").onclick = () => chooser.close();
   $("keys").onclick = () => help.showModal();
   $("close").onclick = () => help.close();
 
@@ -41,7 +38,7 @@ async function start(data, loadStage, mode) {
     missing = false;
   const catalog = [
     { id: "dev", label: "Desarrollo", steps: development },
-    ...cases,
+    ...cases.filter((entry) => entry.id !== "personal"),
   ];
   let story, chapters, playback, steps, example, team, unmount;
   const title = (chapter) =>
@@ -81,9 +78,6 @@ async function start(data, loadStage, mode) {
     $("poc").dataset.mode = interactive ? "project" : "guide";
     $("case-label").textContent =
       (interactive ? "Proyecto · " : "Guía · ") + story.label;
-    const finance = ["finance", "personal"].includes(story.id);
-    if (finance) $("choose-funds").setAttribute("aria-current", "true");
-    else $("choose-funds").removeAttribute("aria-current");
     for (const entry of catalog) {
       const item = $("choose-" + entry.id);
       if (entry === story) item.setAttribute("aria-current", "true");
@@ -119,7 +113,6 @@ async function start(data, loadStage, mode) {
   };
   for (const entry of catalog) {
     $("choose-" + entry.id).onclick = () => {
-      if (chooser.open) chooser.close();
       selectCase(entry);
     };
   }
@@ -462,13 +455,7 @@ async function start(data, loadStage, mode) {
       if (i === index) steps[i].setAttribute("aria-current", "step");
       else steps[i].removeAttribute("aria-current");
     });
-    const prefix =
-      story.id === "finance"
-        ? "Firma · "
-        : story.id === "personal"
-          ? "Personal · "
-          : "";
-    $("label").textContent = prefix + (current.label ?? page.dataset.label);
+    $("label").textContent = current.label ?? page.dataset.label;
     $("counter").textContent =
       number(index + 1) + " / " + number(chapters.length);
     $("announce").textContent =
@@ -588,7 +575,6 @@ async function start(data, loadStage, mode) {
     if (
       !playback ||
       help.open ||
-      chooser.open ||
       staffing.open ||
       map.open ||
       $("run-record").open ||
@@ -684,7 +670,8 @@ async function start(data, loadStage, mode) {
     }).catch(() => null);
   }
   if (!story) {
-    const requested = globalThis.location?.hash.slice(1);
+    const hash = globalThis.location?.hash.slice(1);
+    const requested = hash === "personal" ? "finance" : hash;
     selectCase(catalog.find((entry) => entry.id === requested) ?? catalog[0]);
     if (receiving)
       $("transfer-status").textContent =
@@ -717,7 +704,6 @@ async function start(data, loadStage, mode) {
     if (
       !document.hidden &&
       !help.open &&
-      !chooser.open &&
       !staffing.open &&
       !map.open &&
       !$("run-record").open &&

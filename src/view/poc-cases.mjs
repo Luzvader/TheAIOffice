@@ -197,7 +197,7 @@ export const cases = [
   },
   {
     id: "finance",
-    label: "Inversión",
+    label: "Finanzas",
     title: "Un informe que explica el cierre de una cartera",
     roles: [
       "Dirección de inversiones",

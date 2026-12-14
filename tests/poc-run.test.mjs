@@ -524,7 +524,7 @@ test("el selector anuncia la función de cada caso y el enlace del asistente vue
     "Reservas y CI/CD",
     "Bases de datos",
     "Incidentes",
-    "Cartera y gastos",
+    "Cartera de inversión",
     "Diseño y soporte",
     "Suboficinas",
   ])

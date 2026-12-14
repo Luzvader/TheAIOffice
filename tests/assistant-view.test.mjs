@@ -217,20 +217,15 @@ test("oculta el formulario y la vuelta a la oficina hasta preparar el primer env
   assert.equal(get("answer").textContent, success.text);
 });
 
-test("siete casos con ejemplos distintos y ejecución local sin credenciales ni historial", async () => {
+test("seis casos con ejemplos distintos y ejecución local sin credenciales ni historial", async () => {
   const { get, change, calls, click, submit } = await setup({ hash: "#soc" });
   assert.equal(get("case").value, "soc");
+  const html = await source("assistant.html");
+  assert.doesNotMatch(html, /value="personal"/);
+  assert.match(html, /value="finance">Finanzas/);
   const examples = new Set();
   const { briefFor } = await import("../src/view/poc-briefs.mjs");
-  for (const id of [
-    "dev",
-    "sysadmin",
-    "soc",
-    "finance",
-    "personal",
-    "web",
-    "consulting",
-  ]) {
+  for (const id of ["dev", "sysadmin", "soc", "finance", "web", "consulting"]) {
     await change("case", id);
     assert.equal(get("prompt").value, "");
     assert.equal(get("guide").href, "/#" + id);
@@ -238,7 +233,7 @@ test("siete casos con ejemplos distintos y ejecución local sin credenciales ni 
     assert.equal(get("prompt").value, briefFor(id).prompt);
     examples.add(get("prompt").value);
   }
-  assert.equal(examples.size, 7);
+  assert.equal(examples.size, 6);
   await change("role", "auditor");
   const prompt = get("prompt").value;
   await submit("request-form");
@@ -456,7 +451,7 @@ test("otro enlace de terminal retira el código e invalida el envío y el cuader
   assert.equal(calls.at(-1).url, "/assistant/config");
   page.location.hash = "#personal";
   await events.hashchange();
-  assert.equal(get("case").value, "personal");
+  assert.equal(get("case").value, "finance");
 });
 
 test("el conflicto de otra pestaña descarta los adjuntos y la autorización", async () => {
@@ -1008,7 +1003,7 @@ test("la lectura que falla tras cancelar una confirmación no bloquea la siguien
   );
 });
 
-test("la guía conserva los siete casos al volver del asistente, cambiar y recargar", async (t) => {
+test("la guía conserva los seis casos al volver del asistente, cambiar y recargar", async (t) => {
   const { openGuide } = await import("../src/view/poc.mjs");
   await import("../src/view/assistant.mjs");
   const { story } = await import("../examples/poc.mjs");
@@ -1069,16 +1064,12 @@ test("la guía conserva los siete casos al volver del asistente, cambiar y recar
     assert.equal(nodes.get("poc").hidden, false);
     assert.equal(nodes.get("choose-" + id)["aria-current"], "true");
   }
+  location.hash = "#personal";
+  await reload("finance");
+  assert.equal(location.hash, "#finance");
+  location.hash = "#web";
   await reload("web");
-  for (const id of [
-    "web",
-    "soc",
-    "sysadmin",
-    "finance",
-    "personal",
-    "consulting",
-    "dev",
-  ]) {
+  for (const id of ["web", "soc", "sysadmin", "finance", "consulting", "dev"]) {
     nodes.get("choose-" + id).click();
     assert.equal(location.hash, "#" + id);
     await reload(id);
@@ -1153,7 +1144,7 @@ test("los errores del proveedor explican cómo recuperar el acceso o comprobar l
 
 test("recibe texto editable sin acceso, solicitud, adjuntos ni guardado automático", async () => {
   const saved = [];
-  const draft = { caseId: "personal", prompt: "Ensayo <b>mensual</b> 🪴" };
+  const draft = { caseId: "finance", prompt: "Ensayo <b>mensual</b> 🪴" };
   const ui = await setup({
     hash: "#draft=example",
     connection: profile,
@@ -1172,9 +1163,9 @@ test("recibe texto editable sin acceso, solicitud, adjuntos ni guardado automát
     },
   });
   const { get, click, calls, unlock, submit, page } = ui;
-  assert.equal(page.location.hash, "#personal");
-  assert.equal(get("case").value, "personal");
-  assert.equal(get("guide").href, "/#personal");
+  assert.equal(page.location.hash, "#finance");
+  assert.equal(get("case").value, "finance");
+  assert.equal(get("guide").href, "/#finance");
   assert.equal(get("provider").value, "builtin");
   assert.equal(get("provider").children.length, 0);
   assert.equal(get("prompt").value, draft.prompt);
@@ -1194,7 +1185,7 @@ test("recibe texto editable sin acceso, solicitud, adjuntos ni guardado automát
   click("save-prompt");
   await submit("note-form");
   assert.deepEqual(saved, [
-    ["personal", draft.prompt + " corregido", undefined],
+    ["finance", draft.prompt + " corregido", undefined],
   ]);
   assert.deepEqual(calls, []);
   assert.equal(get("selection").textContent, "Sin notas adjuntas");
@@ -1430,7 +1421,7 @@ test("una entrega pendiente respeta la cancelación, la edición y la salida sin
           get("prompt").oninput();
         }
         if (action === "exit") events.pagehide();
-        incoming.resolve({ caseId: "personal", prompt: "Entrega" });
+        incoming.resolve({ caseId: "finance", prompt: "Entrega" });
       },
     });
     assert.equal(
@@ -1587,7 +1578,7 @@ test("espera al caso del borrador antes de habilitar los diálogos del cuaderno"
 test("solo acepta tras escribir caso y texto, y no vuelve a aplicarlos al resolverse el canal", async () => {
   const incoming = Promise.withResolvers();
   let deliver;
-  const draft = { caseId: "personal", prompt: "Entrega original" };
+  const draft = { caseId: "finance", prompt: "Entrega original" };
   const ui = await setup({
     hash: "#draft=example",
     transfer: {
@@ -1604,8 +1595,8 @@ test("solo acepta tras escribir caso y texto, y no vuelve a aplicarlos al resolv
       assert.equal(deliver(draft), true);
       assert.equal(get("case").value, draft.caseId);
       assert.equal(get("prompt").value, draft.prompt);
-      assert.equal(get("guide").href, "/#personal");
-      assert.equal(page.location.hash, "#personal");
+      assert.equal(get("guide").href, "/#finance");
+      assert.equal(page.location.hash, "#finance");
       get("prompt").value = "Nueva edición";
       get("prompt").oninput();
       incoming.resolve(draft);
