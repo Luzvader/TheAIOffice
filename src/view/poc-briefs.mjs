@@ -3,13 +3,9 @@ const briefs = {
     title: "Reservas de hotel desde el móvil",
     feature: "CI/CD y pruebas de regresión",
     lesson:
-      "Prueba el alta de un huésped y observa qué fallo detiene el despliegue.",
+      "Prueba el alta, pide la corrección y decide si autorizas el despliegue.",
     prompt:
       "Desarrolla el alta de huéspedes para reservar un hotel desde el móvil. Usa correo obligatorio, conserva el nombre si falta el correo y simula el flujo CI/CD hasta producción.",
-    alternative:
-      "Desarrolla el alta de huéspedes para reservar un hotel desde el móvil. Usa correo opcional, conserva el nombre y simula el flujo CI/CD hasta producción.",
-    hint: "Escribe correo obligatorio o correo opcional.",
-    change: "Hacer opcional el correo",
   },
   sysadmin: {
     title: "Mantenimiento de bases de datos",
@@ -18,10 +14,6 @@ const briefs = {
       "Actualiza los nodos por turnos y sigue los eventos después de cada reinicio.",
     prompt:
       "Actualiza las bases de datos de reservas en Windows Server. Valida 120 registros, aplica el parche, reinicia por turnos y vigila los Event Logs.",
-    alternative:
-      "Actualiza las bases de datos de reservas en Windows Server. Valida 240 registros, aplica el parche, reinicia por turnos y mantén la vigilancia.",
-    hint: "Cambia el número de registros esperados, entre 2 y 1.000.000.",
-    change: "Probar con 240 registros",
   },
   soc: {
     title: "SOC agéntico ante una alerta",
@@ -30,10 +22,6 @@ const briefs = {
       "Cruza evidencias, autoriza la contención y revisa cómo se previene otra alerta.",
     prompt:
       "Investiga una alerta del SIEM con 12 eventos ficticios. Simula la contención del equipo, la limpieza y la prevención. Entrega al siguiente turno un parte sin referencia.",
-    alternative:
-      "Investiga una alerta de TheHive con 12 eventos ficticios. Simula la contención, la limpieza y la prevención. Entrega un parte con referencia interna.",
-    hint: "Indica con referencia o sin referencia. Puedes cambiar el número de eventos.",
-    change: "Incluir referencia",
   },
   finance: {
     title: "Cartera ante un cambio de mercado",
@@ -42,10 +30,6 @@ const briefs = {
       "Sigue las señales del mercado y comprueba qué órdenes genera la estrategia ficticia.",
     prompt:
       "Simula la gestión de una cartera con 12.000 € en acciones, 8.000 € en bonos y 4.000 € en efectivo. Cierre previo de 23.000 €. Reacciona a cambios del mercado y audita el saldo.",
-    alternative:
-      "Simula la gestión de una cartera con 10.000 € en acciones, 8.000 € en bonos y 5.000 € en efectivo. Cierre previo de 23.000 €. Reacciona a cambios del mercado y audita el saldo.",
-    hint: "Cambia los importes enteros de acciones, bonos, efectivo o cierre previo.",
-    change: "Cambiar la composición",
   },
   personal: {
     title: "Presupuesto de un hogar ficticio",
@@ -54,22 +38,14 @@ const briefs = {
       "Compara gastos sintéticos con el objetivo que puedes guardar después en tu cuaderno.",
     prompt:
       "Compara el presupuesto de mayo con un objetivo mensual de 1.600 €. Hay 2.100 € de ingresos y gastos de 900 €, 440 € y 200 €.",
-    alternative:
-      "Repite el presupuesto de mayo con un objetivo mensual de 1.450 €. Conserva los 2.100 € de ingresos y los gastos de 900 €, 440 € y 200 €.",
-    hint: "Cambia el objetivo mensual entero y, si quieres, los gastos o los ingresos.",
-    change: "Bajar el objetivo a 1450 €",
   },
   web: {
     title: "Del primer mensaje al soporte",
     feature: "Agencia web automatizada",
     lesson:
-      "Crea la tienda con RRHH, aprueba el prototipo y sigue el despliegue y el soporte.",
+      "Llama a RRHH, prueba el pago, aprueba el prototipo y sigue el soporte.",
     prompt:
       "WhatsApp de la panadería Miga de Alba: «Queremos una tienda en migadealba.example para vender pan de la primera hornada con una pasarela de pagos. ¿Podéis publicarla y darnos soporte?»",
-    alternative:
-      "Recibe por chatbot el encargo de un estudio de arquitectura, Estudio Umbral. Presenta Casa Patio y simula la compra de estudioumbral.example, el despliegue y el soporte.",
-    hint: "Elige panadería o arquitectura para cambiar la página.",
-    change: "Probar con arquitectura",
   },
   consulting: {
     title: "Una cadena hotelera abre su portal",
@@ -78,10 +54,6 @@ const briefs = {
       "Sigue al CEO, amplía Desarrollo y reúne las cuatro entregas para decidir el lanzamiento.",
     prompt:
       "Como CEO, coordina el portal de reservas del Hotel Norte. Amplía Desarrollo para probar la web, pide a Sistemas y al SOC que validen el servicio y revisa con Finanzas el límite de 1.800 €.",
-    alternative:
-      "Como CEO, coordina el portal de reservas de un hotel entre cuatro suboficinas. Revisa el piloto con un límite de 1.350 € y detén la entrega si se supera.",
-    hint: "Cambia el límite de coste en euros enteros. El piloto cuesta 1500 €.",
-    change: "Bajar el límite a 1350 €",
   },
 };
 
@@ -390,7 +362,14 @@ function development(prompt) {
         ["Sin correo", behavior],
         ["Con correo", "Alta aceptada"],
       ],
-      preview(2),
+      {
+        ...preview(2),
+        ...decision(
+          "¿Autorizas el despliegue en producción simulada?",
+          "Autorizar despliegue",
+          "La versión corregida supera las dos pruebas. Si la dejas en espera, seguirá en ensayo.",
+        ),
+      },
     ),
     stage(
       "Aceptación",
