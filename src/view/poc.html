@@ -66,7 +66,7 @@
         The AI Office
       </div>
       <span class="context" id="case-label">Recorrido guiado</span>
-      <span class="badge">Simulación local</span>
+      <span class="badge">PoC local</span>
       <button
         id="keys"
         hidden
@@ -144,6 +144,7 @@
             Volver
           </button>
           <div class="scene-actions">
+            <span id="trial-count" role="status" hidden></span>
             <button
               id="staff-open"
               hidden
@@ -277,9 +278,8 @@
             <svg aria-hidden="true"><use href="#i-arrow" /></svg>
           </button>
           <p class="project-fine" id="project-local">
-            Simulación guiada con datos ficticios. Sigue los pasos indicados.
-            Cuando aparezca «Tu decisión», podrás continuar o dejar el proyecto
-            en espera.
+            Sigue el trabajo del equipo paso a paso. Cuando aparezca «Tu
+            decisión», podrás continuar o dejar el proyecto en espera.
           </p>
         </div>
         <div id="project-work" hidden>
@@ -413,7 +413,7 @@
               Auditoría puede revisar el resultado sin editarlo.
             </p>
             <div class="example">
-              <div class="caption">Presupuesto de UX · Simulado</div>
+              <div class="caption">Presupuesto de UX</div>
               <div class="bar" aria-hidden="true"></div>
               <div class="row"><span>Coordinación</span><b>1.200</b></div>
               <div class="row"><span>Diseño móvil</span><b>2.300</b></div>
@@ -445,7 +445,7 @@
             </p>
             <div class="example">
               <div class="caption">
-                Visita simulada · <span id="trip-status" role="status"></span>
+                Visita · <span id="trip-status" role="status"></span>
               </div>
               <strong
                 >Dirección pide a Diseño revisar el contraste del aviso de
@@ -495,7 +495,7 @@
               falta una prueba. Comprueba el aviso del prototipo.
             </p>
             <div class="example note">
-              <div class="caption">Prototipo simulado</div>
+              <div class="caption">Prototipo</div>
               <div class="row"><span>Nombre</span><b>Sol</b></div>
               <div class="row"><span>Correo</span><b id="email">Vacío</b></div>
               <button id="try">Probar sin correo</button>
@@ -544,7 +544,7 @@
                 </dd>
                 <dt><code>node examples/hiring.mjs</code></dt>
                 <dd>
-                  Simula altas, revisión y reutilización en la terminal, sin
+                  Prueba altas, revisión y reutilización en la terminal, sin
                   instalar herramientas.
                 </dd>
                 <dt><code>node examples/design-packs.mjs</code></dt>
@@ -553,10 +553,7 @@
                   retirada de un paquete visual.
                 </dd>
               </dl>
-              <p>
-                Todos usan datos ficticios. Sin cuentas de proveedores,
-                inferencia ni pagos.
-              </p>
+              <p>No requieren cuentas de proveedores, inferencia ni pagos.</p>
             </details>
           </article>
         </div>

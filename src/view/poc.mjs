@@ -185,6 +185,7 @@ async function start(data, loadStage, mode) {
   // Rebuild geometry only if the set of actors or furniture changes.
   let built,
     activeSite,
+    loadTest = false,
     members = [];
   function configure(all = false) {
     $("staff-back").hidden = !inspected;
@@ -211,6 +212,7 @@ async function start(data, loadStage, mode) {
         project?.run?.current,
       );
     const { site, extras, attending } = places;
+    loadTest = places.loadTest;
     activeSite = site;
     map.update(places);
     $("scene").dataset.expanded = String(site.limit > 5);
@@ -224,6 +226,7 @@ async function start(data, loadStage, mode) {
       scene.upper,
       alternate,
       attending,
+      loadTest,
       extras.map((p) => p.team),
     ]);
     if (view && key !== built) {
@@ -255,18 +258,18 @@ async function start(data, loadStage, mode) {
               sit: 1,
               y: 0,
             };
-          if (person.id < 10) return scene.sample(person);
+          if (!loadTest && person.id < 10) return scene.sample(person);
           const seat = seatFor(site, person);
           return {
             ...seat,
             place: seat.roomId,
             y: 0,
-            action: "sip",
+            action: loadTest ? "type" : "sip",
             sit: 1,
-            carry: true,
+            carry: !loadTest,
           };
         },
-        cards: () => scene.cards(),
+        cards: () => (loadTest ? [] : scene.cards()),
       };
       withView((stage) => stage.configure(options));
       built = key;
@@ -299,13 +302,15 @@ async function start(data, loadStage, mode) {
           name.textContent = person.name + " · " + person.title;
         }
         const status = document.createElement("strong");
-        status.textContent = visitor
-          ? scene.upper
-            ? "En planta"
-            : "De visita"
-          : person.id >= 10
-            ? "Disponible"
-            : labels[person.state];
+        status.textContent = loadTest
+          ? "En pruebas"
+          : visitor
+            ? scene.upper
+              ? "En planta"
+              : "De visita"
+            : person.id >= 10
+              ? "Disponible"
+              : labels[person.state];
         row.append(badge, name, status);
         return row;
       }),

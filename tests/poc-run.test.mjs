@@ -525,7 +525,10 @@ test("la demostración obligatoria no sustituye la aprobación del proyecto", as
     assert.equal(p.complete, true);
     assert.ok(report().includes("Decisión tomada · " + action));
     assert.match(report(), /Decisión tomada · Dejar en espera/);
-    assert.doesNotMatch(report(), /Producción simulada|Piloto aceptado/);
+    assert.doesNotMatch(
+      report(),
+      /Publico la tienda y aviso al cliente|Piloto aceptado/,
+    );
   }
 });
 

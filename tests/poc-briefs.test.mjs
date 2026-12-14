@@ -552,3 +552,15 @@ test("el inicio presenta el proyecto completo junto a la demostración obligator
   assert.match(web.lesson, /prototipo/);
   assert.match(web.lesson, /soporte/);
 });
+
+test("los encargos y las fases usan el lenguaje de la oficina", async () => {
+  const { cases } = await import("../src/view/poc-cases.mjs");
+  const copy = JSON.stringify([
+    cases,
+    ...ids.map((id) => [briefFor(id), planProject(id, briefFor(id).prompt)]),
+  ]);
+  assert.equal(
+    copy.match(/\b(?:simulad\w*|simular?|simulaci[óo]n|fictici\w*)\b/i)?.[0],
+    undefined,
+  );
+});
