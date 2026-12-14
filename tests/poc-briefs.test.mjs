@@ -477,3 +477,55 @@ test("el parte rechaza las elecciones contradictorias con pronombre", () => {
     "Parte de 12 eventos sin referencia y con ella",
   );
 });
+
+test("los proyectos reproducen procesos completos con aprobación antes del impacto", () => {
+  for (const [id, before, after] of [
+    ["dev", ["hotel", "CI"], ["despliegue", "producción"]],
+    ["sysadmin", ["Windows Server", "BD-A"], ["reinicio", "Event Log", "BD-B"]],
+    [
+      "soc",
+      ["SIEM", "TheHive", "EDR", "SSH"],
+      ["aislamiento", "CrowdStrike", "RTR", "firewall"],
+    ],
+    ["finance", ["mercado", "estrategia"], ["compra", "venta", "cotización"]],
+    [
+      "web",
+      ["WhatsApp", "boceto"],
+      ["dominio", "CI/CD", "producción", "incidencia"],
+    ],
+    ["consulting", ["CEO", "hotel", "CI/CD", "SOC"], ["piloto"]],
+  ]) {
+    const { prompt, alternative } = briefFor(id);
+    for (const input of [prompt, alternative]) {
+      const { steps } = hasResult(id, input);
+      const gate = steps.findIndex((s) => s.gate);
+      for (const [terms, part] of [
+        [before, steps.slice(0, gate + 1)],
+        [after, steps.slice(gate + 1)],
+      ])
+        for (const term of terms)
+          assert.ok(
+            JSON.stringify(part).toLowerCase().includes(term.toLowerCase()),
+            id + " " + term,
+          );
+    }
+  }
+});
+
+test("la estrategia ficticia conserva el total y nunca vende más acciones de las disponibles", () => {
+  for (const [equity, sold] of [
+    [0, 0],
+    [150, 150],
+    [1200, 600],
+  ]) {
+    const plan = hasResult(
+      "finance",
+      `Acciones ${equity}, bonos 100, efectivo 50`,
+    );
+    const orders = plan.steps.find((step) => step.label === "Órdenes");
+    const amounts = orders.rows.map(([, value]) =>
+      Number(value.replace(/\D/g, "")),
+    );
+    assert.deepEqual(amounts, [sold, equity - sold, 100 + sold, 50]);
+  }
+});

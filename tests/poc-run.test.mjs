@@ -521,11 +521,11 @@ test("el selector anuncia la función de cada caso y el enlace del asistente vue
     "utf8",
   );
   for (const word of [
-    "Control de calidad",
-    "Reintentos",
-    "Privacidad",
-    "Auditoría y memoria",
-    "Cadena de agentes",
+    "Reservas y CI/CD",
+    "Bases de datos",
+    "Incidentes",
+    "Cartera y gastos",
+    "Diseño y soporte",
     "Suboficinas",
   ])
     assert.ok(html.includes(word), word);

@@ -221,6 +221,7 @@ test("siete casos con ejemplos distintos y ejecución local sin credenciales ni 
   const { get, change, calls, click, submit } = await setup({ hash: "#soc" });
   assert.equal(get("case").value, "soc");
   const examples = new Set();
+  const { briefFor } = await import("../src/view/poc-briefs.mjs");
   for (const id of [
     "dev",
     "sysadmin",
@@ -234,6 +235,7 @@ test("siete casos con ejemplos distintos y ejecución local sin credenciales ni 
     assert.equal(get("prompt").value, "");
     assert.equal(get("guide").href, "/#" + id);
     click("example");
+    assert.equal(get("prompt").value, briefFor(id).prompt);
     examples.add(get("prompt").value);
   }
   assert.equal(examples.size, 7);

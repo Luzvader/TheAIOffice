@@ -50,6 +50,6 @@ Abre el enlace privado de la terminal, elige el **Destino** y revisa el envío a
 
 ## Prueba de concepto (PoC)
 
-La demo interactiva incluye siete casos. Si aún no la has iniciado, ejecuta `npm run poc`. Abre [Desarrollo](http://127.0.0.1:4174/#dev) y pulsa **Iniciar proyecto**. Prueba a enviar el formulario sin correo y comprueba si la corrección conserva el nombre.
+La simulación guiada incluye siete casos con datos ficticios. Los agentes siguen un guion y se detienen para pedirte una decisión. Las alertas, operaciones de cartera y publicaciones web son simuladas. Si aún no la has iniciado, ejecuta `npm run poc`. Abre [Desarrollo](http://127.0.0.1:4174/#dev) y pulsa **Iniciar proyecto**. Prueba el alta de un huésped sin correo y comprueba cómo la CI bloquea el despliegue hasta que el formulario conserva el nombre.
 
 También puedes probar [Sistemas](http://127.0.0.1:4174/#sysadmin), [SOC](http://127.0.0.1:4174/#soc), [Firma de inversión](http://127.0.0.1:4174/#finance), [Finanzas personales](http://127.0.0.1:4174/#personal), [Agencia web](http://127.0.0.1:4174/#web) y [Consultora TI](http://127.0.0.1:4174/#consulting).
