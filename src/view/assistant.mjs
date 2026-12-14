@@ -1,53 +1,12 @@
+import { briefFor } from "./poc-briefs.mjs";
+
 const cases = new Map([
-  [
-    "dev",
-    [
-      "Desarrollo",
-      "Planifica la mejora de un formulario de alta móvil. Si falta el correo, conserva el nombre y muestra un aviso. Incluye dos pruebas de aceptación.",
-    ],
-  ],
-  [
-    "sysadmin",
-    [
-      "Sistemas",
-      "Organiza un ensayo de recuperación de un inventario ficticio de 120 registros. La copia es de las 08:55 y la parada comienza a las 09:00. Define qué comprobar antes de reabrir.",
-    ],
-  ],
-  [
-    "soc",
-    [
-      "SOC",
-      "Redacta el parte de un ejercicio defensivo con 12 eventos ficticios. Ocho son habituales y tres corresponden a mantenimiento. Deja EV-12 pendiente de revisión humana.",
-    ],
-  ],
-  [
-    "finance",
-    [
-      "Firma de inversión",
-      "Prepara una conciliación ficticia con 12.000 € en acciones, 8.000 € en bonos y 4.000 € en efectivo. Compara con el cierre previo de 23.000 €, sin recomendaciones.",
-    ],
-  ],
-  [
-    "personal",
-    [
-      "Finanzas personales",
-      "Comprueba el presupuesto mensual ficticio de un hogar con 2.100 € de ingresos y gastos de 900 €, 440 € y 200 €. Explica la diferencia frente a los 1.600 € previstos.",
-    ],
-  ],
-  [
-    "web",
-    [
-      "Agencia web",
-      "Prepara el encargo de una portada para la panadería ficticia Miga de Alba. Destaca la masa madre y el pan recién hecho a las 08:00. Incluye una revisión para móvil.",
-    ],
-  ],
-  [
-    "consulting",
-    [
-      "Consultora TI",
-      "Reparte el piloto de un portal de incidencias entre Desarrollo, Sistemas, SOC y Finanzas. Define un resultado verificable por equipo y una revisión conjunta con un límite de 1.800 €.",
-    ],
-  ],
+  ["dev", "Desarrollo"],
+  ["sysadmin", "Sistemas"],
+  ["soc", "SOC"],
+  ["finance", "Finanzas"],
+  ["web", "Agencia web"],
+  ["consulting", "Consultora TI"],
 ]);
 // HTML maxlength counts UTF-16 units. The API and notebook count code points.
 function validText(value, max, min = 1) {
@@ -194,7 +153,10 @@ export async function mountAssistant({
     // A different link opened during the import supersedes the first one.
     if (page.location.hash) session = takeAccess(page);
   }
-  const hash = page.location.hash.slice(1);
+  const hash =
+    page.location.hash === "#personal"
+      ? "finance"
+      : page.location.hash.slice(1);
   const receiving =
     !session && (transfer ? transfer.isDraftLink() : hash.startsWith("draft="));
   if ((!receiving || !transfer) && !cases.has(hash) && hash)
@@ -606,7 +568,7 @@ export async function mountAssistant({
     changed();
   };
   bind("example", () => {
-    $("prompt").value = cases.get(current)[1];
+    $("prompt").value = briefFor(current).prompt;
     changed();
     $("prompt").focus();
   });
@@ -857,7 +819,7 @@ export async function mountAssistant({
   async function refresh() {
     if (!book) return;
     const id = ++searchId;
-    text("scope", name + " · " + cases.get(current)[0]);
+    text("scope", name + " · " + cases.get(current));
     const query = $("search").value.trim();
     noteLayout?.disconnect();
     $("notes").replaceChildren();
@@ -955,7 +917,7 @@ export async function mountAssistant({
       book &&
       page.confirm(
         "¿Vaciar todas las notas de " +
-          cases.get(current)[0] +
+          cases.get(current) +
           "? Esta acción no se puede deshacer.",
       )
     )
@@ -1035,7 +997,8 @@ export async function mountAssistant({
     if (disposed) return;
     const target = page.location.hash.slice(1);
     const nextSession = takeAccess(page);
-    if (!nextSession) return chooseCase(target);
+    if (!nextSession)
+      return chooseCase(target === "personal" ? "finance" : target);
     session = nextSession;
     profile = null;
     resetContext(true);
@@ -1079,6 +1042,7 @@ export async function mountAssistant({
     )
       return false;
 
+    if (!cases.has(draft.caseId)) return false;
     chooseCase(draft.caseId);
     $("prompt").value = draft.prompt;
     changed();

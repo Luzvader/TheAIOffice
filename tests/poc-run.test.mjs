@@ -284,10 +284,9 @@ async function panel() {
     return nodes.get(id);
   };
   const doc = { getElementById: get, createElement: node };
-  const outgoing = [],
-    downloads = [],
+  const downloads = [],
     changes = [];
-  let block = false;
+
   const controller = mountProject({
     document: doc,
     reduced: () => false,
@@ -319,23 +318,15 @@ async function panel() {
     showPreview(preview) {
       changes.push(preview?.type ?? "office");
     },
-    async sendDraft(destination, data) {
-      if (block) throw Error("NOT_READY");
-      outgoing.push([destination, data]);
-      return true;
-    },
     siteDocument: (v) => "<html>" + v + "</html>",
     download: (...args) => downloads.push(args),
   });
-  const choose = (id = "dev", draft) =>
-    controller.select(
-      {
-        id,
-        label: id,
-        roles: ["Dirección", "Gestión", "Diseño", "Pruebas", "Revisión"],
-      },
-      draft,
-    );
+  const choose = (id = "dev") =>
+    controller.select({
+      id,
+      label: id,
+      roles: ["Dirección", "Gestión", "Diseño", "Pruebas", "Revisión"],
+    });
   choose();
   return {
     controller,
@@ -344,27 +335,12 @@ async function panel() {
     get,
     click: (id) => get(id).onclick(),
     downloads,
-    outgoing,
-    block: () => {
-      block = true;
-    },
   };
 }
-test("el prompt viene cargado, se valida mientras se escribe y la persona conserva el control del encargo", async () => {
+test("el proyecto precargado solo avanza tras la decisión", async () => {
   const { controller: ui, get, click, changes } = await panel();
-  assert.equal(get("project-prompt").value, "Prueba A");
+  assert.equal(get("project-prompt").textContent, "Prueba A");
   assert.equal(get("project-check").textContent, "Inicial");
-  click("change-prompt");
-  assert.equal(get("project-check").textContent, "Alternativa");
-  click("reset-prompt");
-  get("project-prompt").value = " ";
-  get("project-prompt").oninput();
-  assert.equal(get("begin-project").disabled, true);
-  click("begin-project");
-  assert.equal(ui.run, null);
-  get("project-prompt").value = "Prueba A";
-  get("project-prompt").oninput();
-  assert.equal(get("begin-project").disabled, false);
   click("begin-project");
   assert.equal(get("project-draft").hidden, true);
   assert.equal(get("project-work").hidden, false);
@@ -395,43 +371,14 @@ test("el prompt viene cargado, se valida mientras se escribe y la persona conser
   assert.ok(get("record-content").textContent.includes("Acta 6"));
   click("record-close");
   assert.equal(get("run-record").open, false);
-  click("run-edit");
-  assert.equal(get("project-prompt").value, "Prueba A");
+  click("run-choice");
+  assert.equal(get("project-prompt").textContent, "Prueba A");
   assert.equal(get("project-work").hidden, true);
-  click("change-prompt");
-  click("begin-project");
-  ui.command("next");
-  ui.command("next");
-  ui.command("next");
-  click("run-approve");
-  click("run-next");
-  click("run-next");
-  assert.equal(get("run-outcome").textContent, "Alternativa verificada");
-  assert.match(get("run-previous").textContent, /Inicial verificada/);
 });
 
-test("el resultado web llega a la descarga tras la decisión y el traspaso entre pestañas es expreso", async () => {
-  const {
-    controller: ui,
-    get,
-    click,
-    downloads,
-    choose,
-    outgoing,
-    block,
-  } = await panel();
-  choose("web", "Prueba B");
-  assert.equal(get("project-prompt").value, "Prueba B");
-  assert.equal(outgoing.length, 0);
-  await click("send-prompt");
-  assert.match(get("transfer-status").textContent, /recibió el texto/i);
-  assert.doesNotMatch(get("transfer-status").textContent, /borrador abierto/i);
-  assert.deepEqual(outgoing, [
-    ["assistant", { caseId: "web", prompt: "Prueba B" }],
-  ]);
-  block();
-  await click("send-prompt");
-  assert.match(get("transfer-status").textContent, /pestaña/);
+test("el resultado web y el acta se descargan después de la decisión sin transferencias", async () => {
+  const { controller: ui, get, click, downloads, choose } = await panel();
+  choose("web");
   click("begin-project");
   click("save-site");
   click("save-report");
@@ -450,32 +397,11 @@ test("el resultado web llega a la descarga tras la decisión y el traspaso entre
   assert.ok(downloads[1].some((v) => v.includes("Acta 6")));
   choose("soc");
   assert.equal(ui.run, null);
-  assert.equal(get("project-prompt").value, "Prueba A");
-  assert.equal(get("transfer-status").textContent, "");
+  assert.equal(get("project-prompt").textContent, "Prueba A");
+
   assert.equal(get("run-rail").hidden, true);
 });
 
-test("la recepción de un envío anterior no se atribuye al texto que se acaba de editar", async () => {
-  const { get, click, outgoing } = await panel();
-  const ack = click("send-prompt");
-  get("project-prompt").value = "Prueba B";
-  get("project-prompt").oninput();
-  await ack;
-  assert.equal(outgoing[0][1].prompt, "Prueba A");
-  assert.equal(get("transfer-status").textContent, "");
-  assert.equal(get("send-prompt").disabled, false);
-});
-test("el cambio de variante permite recuperar un encargo editado sin releer el prompt de ejemplo", async () => {
-  const { get, click } = await panel();
-  const value = "Mis instrucciones de ejemplo A";
-  get("project-prompt").value = value;
-  get("project-prompt").oninput();
-  click("change-prompt");
-  assert.equal(get("project-prompt").value, "Prueba B");
-  assert.match(get("change-label").textContent, /mi prompt/i);
-  click("change-prompt");
-  assert.equal(get("project-prompt").value, value);
-});
 test("cada planta tiene responsables identificables en escena y al narrar el paso", async () => {
   const { projectTeam } = await import("../src/view/poc-run.mjs");
   const { briefFor, planProject } = await import("../src/view/poc-briefs.mjs");
@@ -493,7 +419,7 @@ test("cada planta tiene responsables identificables en escena y al narrar el pas
     assert.equal(person.name, team.names[step.actor - 1]);
     names.add(person.name);
   }
-  assert.equal(names.size, 4);
+  assert.deepEqual(names, new Set(["Mara", "Vera", "Teo", "Álex", "Sara"]));
 });
 test("el temporizador explica el avance y se detiene durante las decisiones", async () => {
   const { projectRun } = await timeline();
@@ -514,26 +440,91 @@ test("el temporizador explica el avance y se detiene durante las decisiones", as
   p.approve();
   assert.equal(p.remaining, 9);
 });
-test("el selector anuncia la función de cada caso y el enlace del asistente vuelve a la oficina", async () => {
+test("el selector anuncia la función de cada caso y conserva las descargas locales", async () => {
   const { readFile } = await import("node:fs/promises");
   const html = await readFile(
     new URL("../src/view/poc.html", import.meta.url),
     "utf8",
   );
   for (const word of [
-    "Control de calidad",
-    "Reintentos",
-    "Privacidad",
-    "Auditoría y memoria",
-    "Cadena de agentes",
+    "Reservas y CI/CD",
+    "Bases de datos",
+    "Incidentes",
+    "Cartera de inversión",
+    "Diseño y soporte",
     "Suboficinas",
   ])
     assert.ok(html.includes(word), word);
-  assert.match(
-    await readFile(
-      new URL("../src/view/assistant.html", import.meta.url),
-      "utf8",
-    ),
-    /Volver a la oficina/,
+  assert.match(html, /id="save-report"/);
+  assert.match(html, /id="save-site"/);
+  assert.doesNotMatch(
+    html,
+    /share-report|send-prompt|id="(?:staff-hr|team-hr|hr-quick)"/,
   );
+});
+
+test("el encargo fijo no depende del DOM y aplazar bloquea la entrega hasta reiniciar", async () => {
+  const { get, click, controller } = await panel();
+  const html = await (
+    await import("node:fs/promises")
+  ).readFile(new URL("../src/view/poc.html", import.meta.url), "utf8");
+  assert.doesNotMatch(
+    html,
+    /textarea|contenteditable|change-prompt|reset-prompt|run-edit/i,
+  );
+  assert.match(html, /<p id="project-prompt"/);
+  get("project-prompt").textContent = "Prueba B";
+  click("begin-project");
+  assert.equal(controller.run.plan.summary, "Inicial");
+  for (let n = 0; n < 3; n++) click("run-next");
+  click("run-choice");
+  assert.equal(controller.run.complete, true);
+  assert.equal(controller.run.approved, false);
+  assert.equal(controller.run.next(), false);
+  assert.equal(controller.run.approve(), false);
+  assert.equal(get("run-result").dataset.hold, "true");
+  click("run-history");
+  assert.match(
+    get("record-content").textContent,
+    /Decisión tomada · Dejar en espera/,
+  );
+  assert.doesNotMatch(get("record-content").textContent, /Acta 6/);
+  click("record-close");
+  click("run-choice");
+  assert.equal(get("project-prompt").textContent, "Prueba A");
+});
+
+test("la demostración obligatoria no sustituye la aprobación del proyecto", async () => {
+  const { projectRun, projectReport } = await timeline();
+  const { briefFor, planProject } = await import("../src/view/poc-briefs.mjs");
+  for (const [id, action, approval] of [
+    ["web", "Llamar a RRHH", "Aprobar el prototipo"],
+    ["consulting", "Ampliar a 18 plazas", "Aceptar piloto integrado"],
+  ]) {
+    const plan = planProject(id, briefFor(id).prompt);
+    const p = projectRun(plan, false);
+    const report = () => projectReport(p, () => "Equipo");
+    for (let n = 0; n < 12 && !p.waiting; n++) p.tick(100);
+    assert.equal(p.current.gate.approve, action);
+    assert.equal(p.defer(), false);
+    assert.equal(p.next(), false);
+    assert.equal(p.seek(p.index + 1), false);
+    const first = p.index;
+    p.approve();
+    for (let n = 0; n < 12 && !p.waiting; n++) p.tick(100);
+    assert.equal(p.current.gate.approve, approval);
+    assert.equal(p.approved, false);
+    assert.equal(p.next(), false);
+    assert.equal(p.seek(p.index + 1), false);
+    assert.ok(report().includes("Decisión tomada · " + action));
+    assert.match(report(), /Pendiente de decisión/);
+    assert.ok(p.defer());
+    assert.ok(p.seek(first));
+    assert.equal(p.waiting, false);
+    assert.ok(p.seek(p.furthest));
+    assert.equal(p.complete, true);
+    assert.ok(report().includes("Decisión tomada · " + action));
+    assert.match(report(), /Decisión tomada · Dejar en espera/);
+    assert.doesNotMatch(report(), /Producción simulada|Piloto aceptado/);
+  }
 });

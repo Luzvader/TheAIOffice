@@ -1,49 +1,49 @@
 const briefs = {
   dev: {
-    title: "Alta móvil sin perder el nombre",
-    feature: "Devolución y corrección",
+    title: "Reservas de hotel desde el móvil",
+    feature: "CI/CD y pruebas de regresión",
     lesson:
-      "Comprueba cómo un fallo reproducido por QA vuelve al equipo y se corrige.",
+      "Prueba el alta de un huésped y observa qué fallo detiene el despliegue.",
     prompt:
-      "Mejora un formulario de alta móvil con correo obligatorio. Si alguien intenta enviarlo sin correo, conserva el nombre escrito y avisa de lo que falta.",
+      "Desarrolla el alta de huéspedes para reservar un hotel desde el móvil. Usa correo obligatorio, conserva el nombre si falta el correo y simula el flujo CI/CD hasta producción.",
     alternative:
-      "Prepara el alta móvil con correo opcional. Al pulsar enviar sin correo, la pantalla debe conservar el nombre escrito y completar el alta de prueba.",
+      "Desarrolla el alta de huéspedes para reservar un hotel desde el móvil. Usa correo opcional, conserva el nombre y simula el flujo CI/CD hasta producción.",
     hint: "Escribe correo obligatorio o correo opcional.",
     change: "Hacer opcional el correo",
   },
   sysadmin: {
-    title: "Recuperación del inventario",
-    feature: "Reintento verificado",
+    title: "Mantenimiento de bases de datos",
+    feature: "Supervisión continua",
     lesson:
-      "Observa cómo un recuento incompleto impide cerrar el ensayo y activa un reintento.",
+      "Actualiza los nodos por turnos y sigue los eventos después de cada reinicio.",
     prompt:
-      "Ensaya la recuperación de un inventario ficticio de 120 registros. Prueba primero la copia parcial y verifica el recuento con la copia íntegra antes de cerrar.",
+      "Actualiza las bases de datos de reservas en Windows Server. Valida 120 registros, aplica el parche, reinicia por turnos y vigila los Event Logs.",
     alternative:
-      "Repite el ensayo con un inventario ficticio de 240 registros. Comprueba el fallo de la copia parcial y valida todo el recuento tras reintentar.",
+      "Actualiza las bases de datos de reservas en Windows Server. Valida 240 registros, aplica el parche, reinicia por turnos y mantén la vigilancia.",
     hint: "Cambia el número de registros esperados, entre 2 y 1.000.000.",
     change: "Probar con 240 registros",
   },
   soc: {
-    title: "Parte de relevo del SOC",
-    feature: "Traspaso con privacidad",
+    title: "SOC agéntico ante una alerta",
+    feature: "Respuesta a incidentes",
     lesson:
-      "Revisa qué datos sintéticos puede recibir el turno siguiente y aprueba el parte.",
+      "Cruza evidencias, autoriza la contención y revisa cómo se previene otra alerta.",
     prompt:
-      "Prepara un parte defensivo de 12 eventos ficticios. El turno entrante debe recibir un resumen sin referencia de caso y el estado de la revisión humana.",
+      "Investiga una alerta del SIEM con 12 eventos ficticios. Simula la contención del equipo, la limpieza y la prevención. Entrega al siguiente turno un parte sin referencia.",
     alternative:
-      "Prepara el parte defensivo de 12 eventos ficticios con referencia interna de caso. El analista debe revisar el resumen antes del relevo de turno.",
+      "Investiga una alerta de TheHive con 12 eventos ficticios. Simula la contención, la limpieza y la prevención. Entrega un parte con referencia interna.",
     hint: "Indica con referencia o sin referencia. Puedes cambiar el número de eventos.",
     change: "Incluir referencia",
   },
   finance: {
-    title: "Cierre de cartera ficticia",
-    feature: "Auditoría independiente",
+    title: "Cartera ante un cambio de mercado",
+    feature: "Estrategia y reacción",
     lesson:
-      "Contrasta el libro con el inventario de posiciones y corrige un apunte duplicado.",
+      "Sigue las señales del mercado y comprueba qué órdenes genera la estrategia ficticia.",
     prompt:
-      "Concilia una cartera ficticia con 12.000 € en acciones, 8.000 € en bonos y 4.000 € en efectivo. Compárala con el cierre previo de 23.000 €.",
+      "Simula la gestión de una cartera con 12.000 € en acciones, 8.000 € en bonos y 4.000 € en efectivo. Cierre previo de 23.000 €. Reacciona a cambios del mercado y audita el saldo.",
     alternative:
-      "Concilia una cartera ficticia con 10.000 € en acciones, 8.000 € en bonos y 5.000 € en efectivo. Compárala con el cierre previo de 23.000 €.",
+      "Simula la gestión de una cartera con 10.000 € en acciones, 8.000 € en bonos y 5.000 € en efectivo. Cierre previo de 23.000 €. Reacciona a cambios del mercado y audita el saldo.",
     hint: "Cambia los importes enteros de acciones, bonos, efectivo o cierre previo.",
     change: "Cambiar la composición",
   },
@@ -60,26 +60,26 @@ const briefs = {
     change: "Bajar el objetivo a 1450 €",
   },
   web: {
-    title: "Portada lista para descargar",
-    feature: "Cadena de agentes",
+    title: "Del primer mensaje al soporte",
+    feature: "Agencia web automatizada",
     lesson:
-      "Sigue el encargo desde la recepción hasta el boceto, la revisión y el HTML final.",
+      "Crea la tienda con RRHH, aprueba el prototipo y sigue el despliegue y el soporte.",
     prompt:
-      "Prepara una portada para la panadería ficticia Miga de Alba. Destaca la masa madre y el horario de la primera hornada, con una revisión en móvil.",
+      "WhatsApp de la panadería Miga de Alba: «Queremos una tienda en migadealba.example para vender pan de la primera hornada con una pasarela de pagos. ¿Podéis publicarla y darnos soporte?»",
     alternative:
-      "Prepara una portada para el estudio de arquitectura ficticio Estudio Umbral. Destaca Casa Patio y la forma de contactar, con una revisión en móvil.",
+      "Recibe por chatbot el encargo de un estudio de arquitectura, Estudio Umbral. Presenta Casa Patio y simula la compra de estudioumbral.example, el despliegue y el soporte.",
     hint: "Elige panadería o arquitectura para cambiar la página.",
     change: "Probar con arquitectura",
   },
   consulting: {
-    title: "Piloto del portal de incidencias",
-    feature: "Traspaso entre suboficinas",
+    title: "Una cadena hotelera abre su portal",
+    feature: "Coordinación de suboficinas",
     lesson:
-      "Visita cuatro plantas, reúne sus entregas y comprueba si el coste permite cerrar.",
+      "Sigue al CEO, amplía Desarrollo y reúne las cuatro entregas para decidir el lanzamiento.",
     prompt:
-      "Reparte el piloto ficticio del portal de incidencias entre Desarrollo, Sistemas, SOC y Finanzas. Reúne sus entregas con un límite de 1.800 €.",
+      "Como CEO, coordina el portal de reservas del Hotel Norte. Amplía Desarrollo para probar la web, pide a Sistemas y al SOC que validen el servicio y revisa con Finanzas el límite de 1.800 €.",
     alternative:
-      "Repite el piloto del portal de incidencias con las cuatro suboficinas y un límite de 1.350 €. Detén el cierre si las entregas superan el presupuesto.",
+      "Como CEO, coordina el portal de reservas de un hotel entre cuatro suboficinas. Revisa el piloto con un límite de 1.350 € y detén la entrega si se supera.",
     hint: "Cambia el límite de coste en euros enteros. El piloto cuesta 1500 €.",
     change: "Bajar el límite a 1350 €",
   },
@@ -246,6 +246,10 @@ function decision(question, approve, reason) {
   return { gate: { question, approve, reason } };
 }
 
+function requiredAction(question, approve, reason) {
+  return { gate: { question, approve, reason, required: true } };
+}
+
 function result(id, summary, outcome, steps, status = "done") {
   return { id, summary, outcome, status, steps };
 }
@@ -307,8 +311,8 @@ function development(prompt) {
   return result("dev", requirement + " en el alta móvil.", behavior + ".", [
     stage(
       "Encargo",
-      "Defino el alta móvil",
-      "Fijo la regla del correo y encargo a Nico comprobar que el formulario conserva el nombre.",
+      "Nueva función para reservar un hotel",
+      "Pido a Nico el alta del huésped en la app de reservas y fijo qué debe ocurrir si falta el correo.",
       1,
       1,
       "Criterios del alta",
@@ -319,8 +323,8 @@ function development(prompt) {
     ),
     stage(
       "Reparto",
-      "Reparto prototipo y pruebas",
-      "Pido a Lía el formulario y a Omar que pruebe el envío con y sin correo.",
+      "Preparo la rama y el flujo de CI/CD",
+      "Asigno a Lía la rama de alta y a Omar las pruebas automáticas que deben pasar antes de integrar.",
       2,
       2,
       "Casos de aceptación",
@@ -331,20 +335,20 @@ function development(prompt) {
     ),
     stage(
       "Versión inicial",
-      "Entrego el primer formulario",
-      "Paso a Omar el formulario móvil para que pruebe ambos envíos en la primera versión.",
+      "La integración continua compila la v1",
+      "Abro la solicitud de integración y la CI prueba el formulario móvil con y sin correo.",
       3,
       3,
       "Formulario v1",
       [
-        ["Nombre de prueba", "Luz"],
+        ["Nombre de prueba", "Alex Ejemplo"],
         ["Correo", requirement],
       ],
       preview(1),
     ),
     stage(
       "Devolución",
-      "Rechazo el envío que borra el nombre",
+      "La CI bloquea la integración",
       "Veo que el nombre se borra al enviar sin correo y devuelvo el defecto a Lía con la prueba.",
       4,
       4,
@@ -378,7 +382,7 @@ function development(prompt) {
     stage(
       "Verificación",
       "Repito las dos pruebas en móvil",
-      "Repito los envíos, confirmo que el nombre se conserva y paso el resultado a Ada.",
+      "La CI repite las dos pruebas en verde y habilita el despliegue de la v2 al entorno de ensayo.",
       4,
       4,
       "Pruebas repetidas",
@@ -390,8 +394,8 @@ function development(prompt) {
     ),
     stage(
       "Aceptación",
-      "Acepto la segunda versión",
-      "Contrasto la versión final con el defecto y las dos pruebas antes de cerrar el alta móvil.",
+      "Publico el alta en la app del hotel",
+      "Tras probar una reserva en ensayo, promuevo la misma versión a producción simulada y verifico el alta.",
       5,
       5,
       "Acta de aceptación",
@@ -425,98 +429,114 @@ function recovery(prompt) {
   const partial = number(count.value - 1);
   return result(
     "sysadmin",
-    "Restaurar " + expected + " registros en el laboratorio.",
-    expected + " registros verificados tras el reintento con la copia íntegra.",
+    "Actualizar dos nodos y validar " + expected + " registros.",
+    "Ambos nodos actualizados con " +
+      expected +
+      " registros y vigilancia simulada.",
     [
       stage(
-        "Encargo",
-        "Fijo el criterio de recuperación",
-        "Encargo a Sistemas el ensayo y le doy el recuento que debe comprobar para cerrar.",
+        "Inventario",
+        "Planifico el cambio por turnos",
+        "Actualizo el motor de BBDD y corrijo una vulnerabilidad de Windows Server sin parar ambos nodos a la vez.",
+        2,
         1,
-        1,
-        "Ficha del ensayo",
+        "Plan de mantenimiento",
         [
-          ["Entorno", "Laboratorio ficticio"],
-          ["Registros esperados", expected],
+          ["BD-A", "Primario · atiende reservas"],
+          ["BD-B", "Réplica · primer turno"],
+          ["Objetivo", expected + " registros"],
         ],
       ),
       stage(
-        "Preparación",
-        "Identifico las dos copias",
-        "Entrego a Administración el catálogo de copias para que registre qué versión prueba en cada intento.",
+        "Respaldo",
+        "Pruebo la copia fuera del servicio",
+        "Restauro una copia parcial en el laboratorio y comparo su contenido con el inventario antes de tocar los nodos.",
         4,
         2,
-        "Catálogo de copias",
+        "Ensayo de recuperación",
         [
-          ["Primer intento", "Copia parcial"],
-          ["Reintento disponible", "Copia íntegra"],
-        ],
-      ),
-      stage(
-        "Primer intento",
-        "Restauro la copia parcial",
-        "Recupero los registros disponibles con la primera copia y paso el resultado a Control de calidad.",
-        3,
-        3,
-        "Restauración parcial",
-        [
-          ["Copia aplicada", "Parcial"],
-          ["Registros recuperados", partial],
+          ["Esperados", expected],
+          ["Recuperados", partial],
         ],
       ),
       stage(
         "Parada",
-        "El recuento parcial falla",
-        "Cuento un registro menos de lo acordado y pido a Administración repetir el ensayo con la copia íntegra.",
+        "Falta una reserva en la copia",
+        "Bloqueo el cambio hasta verificar una copia íntegra y la posibilidad de volver a la versión anterior.",
         5,
         4,
-        "Resultado del primer intento",
+        "Control previo",
         [
-          ["Restaurados", partial],
-          ["Esperados", expected],
-          ["Resultado", "Ensayo incompleto"],
+          ["Diferencia", "1 registro"],
+          ["Nodos modificados", "Ninguno"],
         ],
         decision(
-          "¿Reintentas con la copia íntegra?",
-          "Reintentar restauración",
-          "El recuento de la copia parcial queda un registro por debajo del esperado.",
+          "¿Reintentas con la copia íntegra y autorizas el cambio si coincide?",
+          "Validar y actualizar",
+          "Si falla la verificación, ambos nodos conservan su versión.",
         ),
       ),
       stage(
-        "Reintento",
-        "Restauro la copia íntegra",
-        "Recupero el inventario en el mismo laboratorio y paso la instancia a Control de calidad.",
+        "Respaldo válido",
+        "La copia íntegra supera la prueba",
+        "Restauro la copia íntegra y verifico el recuento antes de iniciar la actualización.",
         3,
         3,
-        "Segundo intento",
+        "Punto de recuperación",
         [
-          ["Copia aplicada", "Íntegra"],
-          ["Registros restaurados", expected],
-        ],
-      ),
-      stage(
-        "Verificación",
-        "Verifico el inventario recuperado",
-        "Abro el listado, verifico el total y entrego a Sistemas la evidencia de ambos intentos.",
-        5,
-        4,
-        "Recuento verificado",
-        [
-          ["Observados", expected],
-          ["Esperados", expected],
+          ["Recuperados", expected],
           ["Diferencia", "0"],
         ],
       ),
       stage(
-        "Aceptación",
-        "Cierro el ensayo de recuperación",
-        "Compruebo que los dos intentos constan en el acta y doy por aceptado el ensayo.",
+        "Réplica",
+        "Actualizo y reinicio BD-B",
+        "Instalo la nueva versión del motor y el parche de Windows Server en la réplica con BD-A en servicio.",
+        3,
+        3,
+        "Primer turno",
+        [
+          ["Motor", "v4 → v5"],
+          ["Windows Server", "Parche aplicado"],
+          ["Event Log", "Aviso · réplica retrasada"],
+        ],
+      ),
+      stage(
+        "Supervisión",
+        "Espero a que la réplica se sincronice",
+        "El agente de guardia frena la rotación hasta que el Event Log confirma la recuperación del servicio.",
+        5,
+        4,
+        "Dos lecturas de BD-B",
+        [
+          ["09:07", "Retraso de réplica · no rotar"],
+          ["09:09", "Sincronizada · " + expected + " registros"],
+        ],
+      ),
+      stage(
+        "Rotación",
+        "Paso las reservas a BD-B",
+        "Con BD-B atendiendo consultas, actualizo el motor, aplico el parche y reinicio BD-A antes de reincorporarlo.",
+        3,
+        3,
+        "Segundo turno",
+        [
+          ["BD-A", "v5 · parche aplicado"],
+          ["Consulta en BD-B", "Correcta"],
+        ],
+      ),
+      stage(
+        "Guardia",
+        "La vigilancia continúa tras el cambio",
+        "Dejo al agente revisando los Event Logs de ambos nodos en la simulación y derivando los fallos a guardia.",
         2,
         5,
-        "Acta de recuperación",
+        "Monitor de eventos",
         [
-          ["Cierre", "Recuperación verificada"],
-          ["Intentos", "2"],
+          ["09:12 · BD-A", "Servicio iniciado tras el reinicio"],
+          ["09:13 · BD-B", "Sin errores de replicación"],
+          ["Registros por nodo", expected],
+          ["Siguiente ronda", "09:15 · buscar nuevos fallos"],
         ],
       ),
     ],
@@ -563,59 +583,102 @@ function securityReport(prompt) {
   return result(
     "soc",
     "Parte de " + number(total) + " eventos " + mode.toLowerCase() + ".",
-    "Relevo confirmado " + mode.toLowerCase() + ", con 1 evento pendiente.",
+    "Incidente contenido en el ensayo y relevo " + mode.toLowerCase() + ".",
     [
       stage(
-        "Encargo",
-        "Acoto el parte defensivo",
-        "Encargo al SOC un relevo sintético con la información mínima para que el siguiente turno continúe.",
+        "Alerta",
+        "Abro el incidente del equipo de reservas",
+        "Recibo la alerta del SIEM en TheHive y asigno al triaje el lote de eventos de la sede ficticia.",
+        2,
         1,
-        1,
-        "Regla de divulgación",
+        "Caso de entrenamiento",
         [
-          ["Modo", mode],
-          ["Lectura", "Turno entrante"],
+          [
+            "Entrada",
+            /thehive/.test(prompt)
+              ? "TheHive · caso asignado"
+              : "SIEM · alerta automática",
+          ],
+          ["Eventos", number(total)],
+          ["Señal", "Conexión saliente inesperada"],
         ],
       ),
       stage(
-        "Triaje",
-        "Separo el evento que requiere atención",
-        "Separo el evento pendiente del resto del lote y paso al responsable solo los datos del ejercicio.",
+        "Investigación",
+        "Cruzo tres fuentes de evidencia",
+        "Consulto trazas ficticias del SIEM y del EDR por API y comparo por SSH el registro del firewall con la misma franja.",
         3,
         2,
-        "Ficha de triaje",
+        "Cronología correlacionada",
         [
-          ["Rutinarios o previstos", number(total - 1)],
-          ["Pendiente", "1"],
+          ["10:01 · EDR", "Proceso no reconocido"],
+          ["10:02 · Firewall", "Conexión al destino señalado"],
+          ["10:03 · SIEM", "Coinciden equipo y hora"],
         ],
       ),
       stage(
-        "Redacción",
-        "Retiro los detalles de identidad",
-        "Retiro nombres, contactos e identificadores del evento y entrego al analista el borrador para revisión.",
-        2,
+        "Diagnóstico",
+        "Delimito el alcance del incidente",
+        "Identifico un solo equipo afectado y preparo el traspaso sin nombres ni datos de conexión.",
+        4,
         3,
-        "Borrador mínimo",
+        "Parte provisional",
         rows,
       ),
       stage(
-        "Revisión",
-        "Reviso lo que verá el siguiente turno",
-        "Compruebo que el turno pueda continuar sin datos de identidad y dejo el parte para tu aprobación.",
-        4,
+        "Autorización",
+        "Propongo contener el equipo afectado",
+        "Compruebo que la recepción del hotel dispone de un puesto alternativo antes de pedir el aislamiento.",
+        5,
         4,
         "Parte revisado",
         rows,
         decision(
-          "¿Autorizas el traspaso de este parte?",
-          "Aprobar parte mínimo",
-          "El relevo necesita una revisión humana antes de compartir el resumen.",
+          "¿Autorizas la respuesta simulada y el parte de relevo?",
+          "Simular respuesta",
+          "El aislamiento dejaría el puesto sin servicio durante la intervención.",
         ),
       ),
       stage(
+        "Contención",
+        "Aíslo el puesto en el simulador",
+        "El aislamiento de red detiene las conexiones del equipo y el EDR conserva la evidencia ficticia.",
+        4,
+        3,
+        "Contención verificada",
+        [
+          ["Equipo", "Aislado"],
+          ["Otros puestos", "Operativos"],
+        ],
+      ),
+      stage(
+        "Erradicación",
+        "Verifico la retirada de la amenaza",
+        "La escena representa la limpieza con CrowdStrike RTR y una comprobación posterior del EDR.",
+        4,
+        3,
+        "Resultado de la simulación",
+        [
+          ["Artefacto", "Retirado"],
+          ["Nueva revisión", "Sin detecciones"],
+        ],
+      ),
+      stage(
+        "Prevención",
+        "Ensayo una política de bloqueo",
+        "Simulo el bloqueo del destino en el firewall y compruebo que las reservas legítimas siguen funcionando.",
+        2,
+        4,
+        "Pruebas de la política",
+        [
+          ["Conexión de prueba", "Bloqueada"],
+          ["Portal de reservas", "Accesible"],
+        ],
+      ),
+      stage(
         "Relevo",
-        "Registro la recepción del parte",
-        "Recibo el parte aprobado y me hago cargo de que la revisión del evento continúe en el próximo turno.",
+        "Dejo el seguimiento al próximo turno",
+        "Tras verificar la recuperación, entrego el parte mínimo con una revisión pendiente por si reaparece la señal.",
         5,
         5,
         "Parte del relevo",
@@ -661,6 +724,8 @@ function audit(prompt) {
   }
   const { equity, bonds, cash, previous } = values;
   const total = equity + bonds + cash;
+  // Rotación ficticia entre dos posiciones al precio ya reflejado en el inventario.
+  const rotation = Math.min(equity, 600);
   const duplicate = 250;
   const stated = total + duplicate;
   const closingRows = [
@@ -694,14 +759,15 @@ function audit(prompt) {
     [
       stage(
         "Encargo",
-        "Defino el cierre de cartera",
-        "Pido a Análisis reunir las posiciones y a Control revisar el libro por separado antes de la firma.",
+        "Investigo el mercado antes de operar",
+        "El boletín simulado anuncia volatilidad y encargo a Análisis revisar la cartera antes de activar la estrategia.",
         1,
         1,
         "Alcance de conciliación",
         [
           ["Libro sintético", euros(stated)],
           ["Fuente de contraste", "Inventario de posiciones"],
+          ["Estrategia", "Si el índice baja de 100, rotar hasta 600 € a bonos"],
         ],
       ),
       stage(
@@ -731,21 +797,50 @@ function audit(prompt) {
           ["Diferencia", euros(duplicate)],
         ],
         decision(
-          "¿Apruebas corregir el apunte duplicado?",
-          "Corregir el duplicado",
+          "¿Corriges el duplicado y activas la estrategia simulada?",
+          "Corregir y simular",
           "El libro supera el inventario por un apunte contado dos veces.",
         ),
       ),
       stage(
         "Corrección",
         "Corrijo el libro del ejemplo",
-        "Retiro la segunda anotación del libro sintético y regreso el ajuste a Control para que repita la conciliación.",
+        "Retiro la segunda anotación del libro sintético y envío el ajuste a Control para que repita la conciliación.",
         2,
         3,
         "Libro corregido",
         [
           ["Apunte retirado", euros(duplicate)],
           ["Total corregido", euros(total)],
+        ],
+      ),
+      stage(
+        "Señal · 10:15",
+        "El índice cruza el umbral",
+        "Recibo una cotización ficticia y calculo la venta de acciones sin superar la posición disponible.",
+        3,
+        3,
+        "Señal de mercado",
+        [
+          ["10:14 · índice", "102 · mantener"],
+          ["10:15 · índice", "98 · umbral cruzado"],
+          ["Venta prevista", euros(rotation)],
+        ],
+      ),
+      stage(
+        "Órdenes",
+        "Proceso las órdenes de prueba",
+        rotation
+          ? "Simulo la venta de acciones y la compra de bonos por el mismo importe, sin comisiones ni conexión a un bróker."
+          : "Sin acciones disponibles, descarto la venta y la compra para evitar un saldo negativo.",
+        2,
+        3,
+        "Cartera tras la señal",
+        [
+          ["Venta y compra", euros(rotation) + " por operación"],
+          ["Acciones", euros(equity - rotation)],
+          ["Bonos", euros(bonds + rotation)],
+          ["Efectivo", euros(cash)],
         ],
       ),
       stage(
@@ -944,6 +1039,12 @@ function webDelivery(prompt) {
         "Elige un único encargo para la portada, panadería o arquitectura.",
     };
   const variant = bakery ? "bakery" : "studio";
+  const domain = bakery ? "migadealba.example" : "estudioumbral.example";
+  const channel = /chatbot/.test(prompt)
+    ? "Chatbot"
+    : /correo/.test(prompt)
+      ? "Correo"
+      : "WhatsApp";
   const client = bakery ? "Miga de Alba" : "Estudio Umbral";
   const hero = bakery
     ? "Masa madre y primera hornada"
@@ -953,88 +1054,183 @@ function webDelivery(prompt) {
   });
   return result(
     "web",
-    "Crear una portada para " + client + " con revisión móvil.",
-    "Portada de " + client + " aprobada en HTML descargable.",
+    "Crear la tienda de " + client + " con una pasarela de pagos simulada.",
+    "Tienda de " + client + " con pago de prueba y HTML descargable.",
     [
       stage(
         "Recepción",
-        "Registro el encargo de portada",
-        "Recojo la ficha del cliente ficticio, confirmo la sección principal y paso el encargo a Contenidos.",
+        "Respondo al primer mensaje",
+        "«Te enviaremos por aquí el boceto de la tienda y una prueba de pago antes de publicar».",
         2,
         1,
         "Ficha del encargo",
         [
           ["Cliente", client],
           ["Destacado", hero],
+          ["Canal", channel],
+          ["Atención", "Chatbot, WhatsApp o correo"],
         ],
       ),
       stage(
         "Contenido",
-        "Preparo los textos de la portada",
-        "Escribo la presentación, ordeno el contenido destacado y paso el guion a Desarrollo.",
+        "Preparo el contenido para móvil",
+        "Ordeno la presentación, los productos y el contacto para que el cliente pueda revisar la tienda desde el móvil.",
         3,
         2,
         "Guion de portada",
         [
           ["Destacado", hero],
-          ["Cierre", "Contacto del ejemplo"],
+          ["Pie de página", "Contacto y atención al cliente"],
         ],
       ),
       stage(
         "Boceto",
-        "Convierto el guion en un boceto",
-        "Monto el esquema con titular, destacados y contacto, y lo entrego a Calidad para revisar la navegación.",
+        "Creo el escaparate de la tienda",
+        "Preparo el catálogo y el resumen del pedido, pero nadie del equipo sabe integrar una pasarela de pagos.",
         4,
         3,
-        "Portada v1",
+        "Prototipo de tienda",
         [
-          ["Vista", "Boceto esquemático"],
           ["Cliente", client],
+          ["Catálogo", hero],
+          ["Pago en línea", "Falta la habilidad de integración"],
         ],
         preview(1),
       ),
       stage(
-        "Revisión",
-        "Reviso el contacto y el orden móvil",
-        "Compruebo el orden de lectura y la posición del contacto, y pido tu aprobación para el acabado.",
+        "Equipo",
+        "Falta una especialidad para poder cobrar",
+        "Reviso las habilidades disponibles y propongo llamar a Clara para que el equipo pueda completar el pedido.",
         5,
         4,
         "Revisión del boceto",
         [
-          ["Orden", "Titular, destacados, contacto"],
-          ["Decisión", "Validar el guion visual"],
+          ["Diseño", "Boceto pendiente de aprobación"],
+          ["Pasarela de pagos", "Sin especialista disponible"],
         ],
         {
           ...preview(1),
+          ...requiredAction(
+            "¿Llamas a RRHH para crear la habilidad de pagos?",
+            "Llamar a RRHH",
+            "Llama a Clara para que cree la habilidad y la asigne a Desarrollo web antes de presentar la tienda.",
+          ),
+        },
+      ),
+      stage(
+        "RRHH",
+        "Creo la habilidad «Integración de pagos»",
+        "Creo la habilidad para conectar la pasarela de pagos y se la asigno al agente de desarrollo web.",
+        "hr",
+        3,
+        "Ficha de la nueva habilidad",
+        [
+          ["Responsable", "Clara · RRHH"],
+          ["Asignada a", "Desarrollo web"],
+          ["Alcance", "Solo pagos simulados, sin datos bancarios"],
+        ],
+        preview(1),
+      ),
+      stage(
+        "Prueba de pago",
+        "Compruebo la pasarela en la tienda",
+        "Uso la nueva habilidad para probar un rechazo y un pago aceptado, y verifico que solo el segundo confirma el pedido.",
+        4,
+        3,
+        "Pedido de prueba",
+        [
+          ["Primer intento", "Rechazado · Pedido pendiente"],
+          ["Segundo intento", "Aceptado · Pedido confirmado"],
+          ["Cargos reales", "Ninguno"],
+        ],
+        preview(2),
+      ),
+      stage(
+        "Revisión",
+        "Presento el prototipo al cliente",
+        "Verifico la navegación móvil, el contacto y el pedido de prueba, y envío el prototipo al cliente por el mismo canal.",
+        5,
+        4,
+        "Revisión del prototipo",
+        [
+          ["Cliente", client],
+          ["Canal", channel],
+          ["Pruebas", "Diseño móvil y pago verificados"],
+        ],
+        {
+          ...preview(2),
           ...decision(
-            "¿Pasas el boceto a la versión final?",
-            "Aprobar el boceto",
-            "La jerarquía aprobada guiará el acabado de la portada.",
+            "¿Apruebas el prototipo para lanzar la tienda?",
+            "Aprobar el prototipo",
+            "El dominio, la infraestructura y la publicación quedan pendientes hasta que el cliente dé su aprobación.",
           ),
         },
       ),
       stage(
         "Acabado",
-        "Preparo la portada terminada",
-        "Aplico el acabado al esquema aprobado y paso a Calidad la portada en HTML para la comprobación final.",
+        "Preparo la web para el lanzamiento",
+        "Aplico el diseño aprobado y empaqueto la tienda en HTML para que Calidad valide el contenido antes de publicar.",
         4,
         3,
-        "Portada v2",
+        "Versión final",
         [
-          ["Cliente", client],
           ["Entrega", "HTML autónomo"],
+          ["Calidad", "Catálogo y contacto revisados"],
+        ],
+        preview(2),
+      ),
+      stage(
+        "Dominio",
+        "Registro el dominio solicitado",
+        "Simulo la compra del dominio del cliente y preparo el alojamiento y el certificado mediante scripts.",
+        4,
+        3,
+        "Infraestructura de prueba",
+        [
+          ["Dominio", domain],
+          ["Servicio", "Alojamiento y certificado listos"],
+        ],
+        preview(2),
+      ),
+      stage(
+        "Despliegue",
+        "Publico la tienda y aviso al cliente",
+        "El flujo CI/CD ejecuta las pruebas y despliega la tienda en producción simulada, y Cuentas envía el enlace al cliente.",
+        4,
+        3,
+        "Producción simulada",
+        [
+          ["Dominio", domain],
+          ["Validación", "Portada y pedido disponibles"],
+          ["Canal", channel],
+        ],
+        preview(2),
+      ),
+      stage(
+        "Soporte",
+        "Vuelvo al hilo del cliente",
+        "El cliente escribe «mi dominio no abre» y recupero su proyecto tras simular la verificación de identidad.",
+        2,
+        4,
+        "Incidencia · una semana después",
+        [
+          ["Canal", channel],
+          ["Cliente", client],
+          ["Sitio", domain],
+          ["Diagnóstico", "El dominio apunta al servidor anterior"],
         ],
         preview(2),
       ),
       stage(
         "Entrega",
-        "Acepto la portada descargable",
-        "Confirmo que la revisión móvil y el contacto están resueltos, y entrego la versión final para descargar.",
+        "Resuelvo el aviso y entrego la web",
+        "Corrijo el destino simulado y respondo en el mismo hilo tras verificar que el dominio vuelve a mostrar la portada.",
         1,
         5,
         "Entrega de la portada",
         [
           ["Cliente", client],
+          ["Respuesta", "Tu dominio ya muestra la portada."],
           ["Archivo", "HTML listo para descargar"],
         ],
         preview(2),
@@ -1109,49 +1305,87 @@ function consultingPilot(prompt) {
       stage(
         "Encargo",
         "Fijo un encargo común para el piloto",
-        "Defino el portal de incidencias y pido que las cuatro suboficinas aporten evidencias al mismo piloto.",
+        "Como CEO, encargo a las cuatro suboficinas abrir el portal de reservas del hotel dentro del presupuesto.",
         1,
         1,
         "Orden del piloto",
         [
-          ["Proyecto", "Portal de incidencias ficticio"],
+          ["Proyecto", "Hotel Norte · Reserva R-17"],
           ["Límite", euros(budget.value)],
         ],
       ),
       stage(
         "Reparto",
         "Reparto el trabajo entre cuatro plantas",
-        "Asigno formulario, restauración, alertas y costes para que cada equipo devuelva un entregable verificable.",
+        "Encargo el formulario a Desarrollo, la recuperación a Sistemas, la alerta al SOC y el presupuesto a Finanzas.",
         1,
         2,
         "Plan de visitas",
         [
           ["Oficinas", "Desarrollo, Sistemas, SOC y Finanzas"],
           ["Revisión", "Una sola acta conjunta"],
+          ["Objetivo", "Validar R-17 de extremo a extremo"],
         ],
       ),
       stage(
         "Desarrollo",
         "Entrego el formulario del piloto",
-        "Pruebo el alta de un ticket con categoría y prioridad y paso el registro a Sistemas para el ensayo.",
+        "La CI/CD publica el formulario en pruebas y confirmo la primera reserva R-17 antes del ensayo de carga.",
         3,
         3,
         "Formulario v1",
         [
-          ["Prueba", "Ticket con categoría y prioridad"],
+          ["Prueba", "Reserva R-17 confirmada"],
           ["Coste", euros(departmentCosts[0])],
         ],
         { floor: 0 },
       ),
       stage(
+        "Capacidad",
+        "Preparo una prueba con más equipos",
+        "El CEO pide espacio para probar reservas simultáneas y propone ampliar solo la suboficina de Desarrollo.",
+        1,
+        2,
+        "Simulación de capacidad",
+        [
+          ["Desarrollo", "12 plazas · 2 salas de reuniones · 1 de descanso"],
+          ["Cambio", "Añadir 6 puestos sin activar más agentes"],
+          ["Otras plantas", "Conservan su configuración"],
+        ],
+        {
+          floor: 0,
+          demoLimit: 12,
+          ...requiredAction(
+            "¿Amplías Desarrollo para las pruebas de carga?",
+            "Ampliar a 18 plazas",
+            "Compara el plano antes y después. El ensayo conserva los límites que hayas configurado en Ampliar.",
+          ),
+        },
+      ),
+      stage(
+        "Ampliación",
+        "Verifico el nuevo plano de Desarrollo",
+        "La planta crece para las pruebas de carga y envío a Sistemas la reserva confirmada para verificar la recuperación.",
+        3,
+        3,
+        "Resultado del ensayo",
+        [
+          ["Desarrollo", "18 plazas · 3 salas de reuniones · 2 de descanso"],
+          ["Agentes activos", "5 antes y después"],
+          ["Sede y otras suboficinas", "Sin cambios"],
+          ["Reserva", "R-17 confirmada con carga"],
+        ],
+        { floor: 0, demoLimit: 18 },
+      ),
+      stage(
         "Sistemas",
-        "Verifico que reaparece el ticket",
-        "Restauro el entorno de prueba, compruebo el ticket y entrego el acta con el intervalo del ensayo al SOC.",
+        "Compruebo la reserva tras el reinicio",
+        "Parcheo el nodo de reservas, lo reinicio y paso al SOC un aviso del registro de eventos junto al acta.",
         4,
         3,
         "Acta de recuperación",
         [
-          ["Registro", "Ticket recuperado"],
+          ["Registro", "R-17 disponible en ambos nodos"],
           ["Coste", euros(departmentCosts[1])],
         ],
         { floor: 1 },
@@ -1159,12 +1393,12 @@ function consultingPilot(prompt) {
       stage(
         "SOC",
         "Entrego la ficha de alerta simulada",
-        "Clasifico el aviso sintético durante el ensayo y paso la ficha al expediente compartido para la revisión.",
+        "Cruzo el aviso con el SIEM y confirmo que coincide con la ventana de mantenimiento de R-17.",
         3,
         3,
         "Ficha de alerta",
         [
-          ["Resultado", "Aviso sintético clasificado"],
+          ["Resultado", "Reinicio autorizado · sin bloqueo"],
           ["Coste", euros(departmentCosts[2])],
         ],
         { floor: 2 },

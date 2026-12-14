@@ -1,4 +1,3 @@
-import { configureAssistant, createAssistantAPI } from "./assistant.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -40,12 +39,7 @@ export function story() {
 
 const files = new Map([
   ["/", new URL("../src/view/poc.html", import.meta.url)],
-  ["/asistente", new URL("../src/view/assistant.html", import.meta.url)],
-  ["/assistant.css", new URL("../src/view/assistant.css", import.meta.url)],
-  ["/assistant.mjs", new URL("../src/view/assistant.mjs", import.meta.url)],
-  ["/brain.mjs", new URL("../src/view/brain.mjs", import.meta.url)],
   ["/poc-briefs.mjs", new URL("../src/view/poc-briefs.mjs", import.meta.url)],
-  ["/poc-handoff.mjs", new URL("../src/view/poc-handoff.mjs", import.meta.url)],
   [
     "/poc-deliveries.mjs",
     new URL("../src/view/poc-deliveries.mjs", import.meta.url),
@@ -96,13 +90,10 @@ for (const path of [
 }
 
 const host = "127.0.0.1";
-export function createPoc({ model } = {}) {
-  const assistant = createAssistantAPI(model);
+export function createPoc() {
   const data = JSON.stringify(story());
   const app = createServer(async (req, res) => {
     const port = app.address().port;
-    if (req.url?.startsWith("/assistant/"))
-      return assistant.handle(req, res, port);
     const address = port === 80 ? host : host + ":" + port;
     const json = req.url === "/story.json";
     const file = files.get(req.url);
@@ -115,7 +106,7 @@ export function createPoc({ model } = {}) {
       return res.writeHead(404).end();
     const type = json
       ? "application/json"
-      : req.url === "/" || req.url === "/asistente"
+      : req.url === "/"
         ? "text/html"
         : req.url.endsWith(".css")
           ? "text/css"
@@ -137,8 +128,6 @@ export function createPoc({ model } = {}) {
       res.writeHead(500).end();
     }
   });
-  app.once("close", assistant.revoke);
-  Object.defineProperty(app, "assistantAccess", { value: assistant.access });
   return app;
 }
 
@@ -146,40 +135,35 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  try {
-    const { port, model } = await configureAssistant(
-      process.argv.slice(2),
-      process.env,
+  const args = process.argv.slice(2);
+  const port = Number(args[0] ?? 4174);
+  if (
+    args.length > 1 ||
+    (args.length && !/^\d+$/.test(args[0])) ||
+    port > 65535
+  ) {
+    console.error(
+      "Usa npm run poc -- [puerto]. La simulación solo admite un puerto local.",
     );
-    const app = createPoc({ model });
+    process.exitCode = 1;
+  } else {
+    const app = createPoc();
     app.once("error", (error) => {
       console.error(
         error.code === "EADDRINUSE"
-          ? "Puerto ocupado. Cierra la guía anterior o elige otro puerto antes del proveedor."
+          ? "Puerto ocupado. Cierra la guía anterior o elige otro puerto."
           : "No se pudo abrir la guía local.",
       );
       process.exitCode = 1;
     });
     app.listen(port, host, () => {
-      const base = "http://" + host + ":" + app.address().port;
-      console.log("The AI Office · Guía local · " + base + "/");
-      if (model) {
-        console.error(
-          "Abre el enlace privado en este equipo. No lo compartas. Ctrl+C revoca el acceso.",
-        );
-        console.error(base + "/asistente#access=" + app.assistantAccess);
-      }
-    });
-  } catch (error) {
-    if (error.message === "CANCELLED") {
-      console.error("Conexión cancelada.");
-    } else {
-      console.error(
-        error.message === "LOCKED"
-          ? "Abre una terminal interactiva o configura NVIDIA_API_KEY en el entorno."
-          : "Configuración no válida. Usa npm run poc -- [puerto] [--nvidia | --ollama NOMBRE | --lm-studio NOMBRE | --agent NOMBRE].",
+      console.log(
+        "The AI Office · Guía local · http://" +
+          host +
+          ":" +
+          app.address().port +
+          "/",
       );
-    }
-    process.exitCode = 1;
+    });
   }
 }

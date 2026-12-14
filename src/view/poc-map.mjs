@@ -349,6 +349,7 @@ export function officeMap(doc, { manual, in3D, focus, edit }) {
   $("map-open").onclick = open;
   $("map-close").onclick = () => dialog.close();
   $("map-edit").onclick = () => {
+    if (!dialog.open || $("map-edit").hidden) return;
     dialog.close();
     edit();
   };

@@ -43,7 +43,6 @@
   color: var(--green);
 }
 #guide-mode svg,
-.prompt-field button svg,
 .run-link svg,
 .run-footer svg {
   width: 16px;
@@ -60,15 +59,9 @@
   margin-top: 18px;
   border-radius: 16px;
   background: #fff;
-  padding: 4px 14px 8px;
+  padding: 14px 16px;
   box-shadow: 0 3px 4px #24373505;
 }
-.prompt-field:focus-within {
-  border-color: var(--green);
-  box-shadow: 0 0 0 3px #24594d25;
-}
-.prompt-head,
-.prompt-tools,
 .run-navigation,
 .run-footer,
 .project-outputs,
@@ -79,69 +72,21 @@
   align-items: center;
   gap: 8px;
 }
-.prompt-head,
-.prompt-tools,
 .run-footer,
 .run-meta,
 .delivery-header {
   justify-content: space-between;
 }
-.prompt-head label {
+.prompt-field strong {
   font-size: 14px;
-  font-weight: 650;
-}
-.prompt-tools,
-#reset-prompt {
-  color: var(--soft);
-  font-size: 12px;
-}
-#reset-prompt,
-#change-prompt {
-  min-height: 34px;
-  padding: 4px 7px;
-  gap: 4px;
+  color: var(--green);
 }
 #project-prompt {
-  display: block;
-  width: 100%;
-  font: inherit;
-  line-height: 1.4;
-  min-height: 104px;
-  max-height: 40svh;
-  resize: vertical;
-  border: none;
-  padding: 4px 1px;
-  color: var(--ink);
-  background: transparent;
+  margin: 6px 0 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
-#project-prompt:focus {
-  outline: none;
-}
-#project-prompt:focus-visible {
-  outline: 2px solid #006cbd;
-  outline-offset: 3px;
-  border-radius: 4px;
-}
-.prompt-tools {
-  margin-top: 5px;
-}
-#prompt-length {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-#change-prompt {
-  border-radius: 10px;
-  background: #eef2e8;
-  color: #275548;
-  font-size: 13px;
-  padding-inline: 10px;
-}
-#change-prompt:hover {
-  background: #dde9dc;
-}
-#project-hint,
-.project-fine,
-.project-notice {
+.project-fine {
   color: var(--soft);
   font-size: 13px;
   line-height: 1.4;
@@ -196,20 +141,9 @@
   align-self: flex-start;
   margin: -14px 0 8px;
 }
-#send-prompt {
-  display: flex;
-  margin: 0 auto -6px;
-  min-height: 38px;
-}
-#project-local,
-.project-notice {
-  text-align: center;
-}
 #project-local {
+  text-align: center;
   margin-bottom: 0;
-}
-.project-notice:empty {
-  display: none;
 }
 #run-rail {
   grid-column: 1/-1;
@@ -391,9 +325,6 @@
   background: var(--green);
   color: white;
 }
-#report-hint {
-  margin-bottom: 0;
-}
 .run-navigation {
   margin-top: 15px;
   flex-wrap: wrap;
@@ -408,13 +339,13 @@
 #run-approve {
   flex: 1;
 }
-#run-edit {
+#run-choice {
   font-size: 13px;
   padding: 5px 10px;
   min-height: 40px;
 }
-#run-gate:not([hidden]) ~ .run-navigation #run-edit,
-#run-result:not([hidden]) ~ .run-navigation #run-edit {
+#run-gate:not([hidden]) ~ .run-navigation #run-choice,
+#run-result:not([hidden]) ~ .run-navigation #run-choice {
   border: 1px solid #abbeb2;
   min-height: 46px;
   flex: auto;
@@ -524,8 +455,6 @@
   }
   #project-prompt {
     font-size: 15px;
-    min-height: 88px;
-    height: 98px;
   }
   .project-panel h1 {
     font-size: 25px;
@@ -653,21 +582,11 @@
   .project-panel h1 {
     font-size: 22px;
   }
-  .prompt-head label {
-    font-size: 13px;
-  }
-  #change-prompt {
-    font-size: 12px;
-    padding-inline: 6px;
-  }
-  #prompt-length {
-    font-size: 11px;
-  }
   .run-footer button {
     font-size: 12px;
     padding: 3px 6px;
   }
-  .run-navigation #run-edit {
+  .run-navigation #run-choice {
     font-size: 12px;
     padding-inline: 6px;
   }
@@ -710,7 +629,7 @@
   font-size: 12px;
   font-weight: 500;
 }
-#run-gate:not([hidden]) ~ .run-navigation #run-edit {
+#run-gate:not([hidden]) ~ .run-navigation #run-choice {
   flex: 0 1 auto;
   padding: 8px 11px;
 }
@@ -786,7 +705,7 @@
   }
 }
 @media (max-width: 540px) {
-  #run-gate:not([hidden]) ~ .run-navigation #run-edit {
+  #run-gate:not([hidden]) ~ .run-navigation #run-choice {
     width: 100%;
     min-height: 37px;
   }
@@ -800,26 +719,11 @@
   #project-draft .prompt-field {
     margin-top: 9px;
   }
-  #project-draft #project-prompt {
-    height: 94px;
-    min-height: 88px;
-    font-size: 16px;
-    line-height: 1.28;
-  }
   #project-draft .interpretation {
     margin: 8px 0;
     padding: 9px 11px;
   }
-  #project-hint {
-    margin: 5px 0;
-    font-size: 12px;
-  }
-  #project-draft .prompt-tools {
-    margin: 0;
-  }
-  .prompt-head label {
-    font-size: 13px;
-  }
+
   #project-draft #begin-project {
     min-height: 44px;
   }
@@ -980,28 +884,6 @@
   font-size: 13px;
   margin-top: 2px;
 }
-.hr-panel button:not(.run-link) {
-  min-height: 40px;
-  padding: 7px 12px;
-  background: #65487b;
-  color: white;
-  font-size: 14px;
-  border-color: transparent;
-}
-.hr-panel button:not(.run-link):enabled:hover {
-  background: #4b345c;
-}
-.hr-panel button:disabled {
-  background: #e5ddea;
-  color: #64596d;
-  cursor: default;
-}
-#staff-hr-view {
-  color: #624178;
-  font-size: 14px;
-  min-height: 32px;
-  padding: 0 2px;
-}
 #hr-card {
   position: absolute;
   z-index: 1;
@@ -1016,11 +898,6 @@
     margin: 0;
     gap: 4px;
     padding: 5px 8px;
-  }
-  #hr-card button {
-    font-size: 13px;
-    min-height: 35px;
-    padding: 6px 8px;
   }
   #hr-card span,
   #hr-card strong {
@@ -1147,19 +1024,19 @@
     display: inline;
   }
 }
-@media (max-width: 380px) {
-  #project-draft #project-prompt {
-    height: calc(6lh + 8px);
-  }
-  @supports (field-sizing: content) {
-    #project-draft #project-prompt {
-      height: auto;
-      field-sizing: content;
-    }
-  }
-}
 @media (max-width: 360px) {
   .scene-heading:has(#staff-back[hidden]) #staff-open .staff-open-text {
     display: none;
   }
+}
+
+#run-rail:has(button:nth-child(10)) {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+#run-rail:has(button:nth-child(12)) {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+#run-rail:has(button:nth-child(10)) button::after {
+  display: none;
 }

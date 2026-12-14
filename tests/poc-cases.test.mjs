@@ -4,23 +4,15 @@ import { readFile } from "node:fs/promises";
 import { player, shot, shortcut } from "../src/view/tour.mjs";
 import { story } from "../examples/poc.mjs";
 
-test("el selector ofrece seis recorridos y dos escenarios financieros independientes", async () => {
+test("el selector ofrece seis recorridos con acceso directo a Finanzas", async () => {
   const html = await readFile(
     new URL("../src/view/poc.html", import.meta.url),
     "utf8",
   );
-  assert.match(html, /id="chooser"/);
-  for (const id of [
-    "dev",
-    "sysadmin",
-    "soc",
-    "finance",
-    "personal",
-    "web",
-    "consulting",
-  ])
+  assert.doesNotMatch(html, /id="(?:chooser|choose-personal|choose-funds)"/);
+  for (const id of ["dev", "sysadmin", "soc", "finance", "web", "consulting"])
     assert.ok(html.includes('id="choose-' + id + '"'), id);
-  assert.match(html, /aria-haspopup="dialog"/);
+  assert.equal(html.match(/id="choose-/g).length, 6);
 });
 
 test("el último paso y los tiempos cambian con el recorrido y no se hereda el avance", () => {

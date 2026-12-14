@@ -293,3 +293,88 @@ test("el servidor confirma modo, entrada y techo de la consulta sin aceptar pres
   );
   assert.deepEqual(received, [{ messages: next.messages, maxTokens: 768 }]);
 });
+
+test("la conexión pertenece a un proceso, viaja por cabecera y se aísla de otras sesiones", async (t) => {
+  const { createAssistantAPI } = await lib();
+  const calls = [];
+  const model = {
+    info: {
+      id: "agent",
+      label: "Ejemplo",
+      model: "local-1",
+      origin: "http://127.0.0.1:8080",
+      fingerprint: "huella",
+      remote: false,
+      maxTokens: 1024,
+    },
+    async complete(messages) {
+      calls.push(messages);
+      return {
+        text: "Respuesta local de prueba",
+        usage: null,
+        truncated: false,
+      };
+    },
+  };
+  async function start() {
+    const api = createAssistantAPI(model);
+    const app = http.createServer((req, res) =>
+      api.handle(req, res, app.address().port),
+    );
+    app.once("close", api.revoke);
+    app.listen(0, "127.0.0.1");
+    await once(app, "listening");
+    t.after(() => {
+      app.closeAllConnections();
+      app.close();
+    });
+    return {
+      base: "http://127.0.0.1:" + app.address().port,
+      access: api.access,
+    };
+  }
+  const { base, access } = await start();
+  assert.match(access, /^[a-zA-Z0-9_-]{43}$/);
+  const headers = {
+    "Content-Type": "application/json",
+    Origin: base,
+    "X-Office-Session": access,
+  };
+  const config = await (
+    await fetch(base + "/assistant/config", { headers })
+  ).json();
+  assert.deepEqual(config, { connection: model.info });
+  const second = await start();
+  const old = await fetch(second.base + "/assistant/config", {
+    headers: { ...headers, Origin: second.base },
+  });
+  assert.deepEqual(await old.json(), { connection: null });
+  const task = {
+    caseId: "dev",
+    role: "ceo",
+    prompt: "Propón una validación",
+    provider: "agent",
+    notes: [],
+  };
+  const post = async (path, payload) =>
+    (
+      await fetch(base + "/assistant/" + path, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      })
+    ).json();
+  const preview = await post("prepare", task);
+  assert.equal(calls.length, 0);
+  const result = await post("run", { ...task, ticket: preview.ticket });
+  assert.equal(result.text, "Respuesta local de prueba");
+  assert.deepEqual(calls, [preview.messages]);
+  for (const path of ["/assistant/config"]) {
+    const value = await (await fetch(base + path)).text();
+    assert.ok(
+      !value.includes(access) &&
+        !value.includes(task.prompt) &&
+        !value.includes(result.text),
+    );
+  }
+});

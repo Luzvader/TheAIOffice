@@ -1,26 +1,26 @@
 # The AI Office
 
-**Versión 0.1.0 · Prueba de concepto (PoC)**
+The AI Office es una oficina virtual en 3D para organizar y supervisar equipos de agentes de IA. Su propósito es que puedas delegar un proyecto y conservar el control sobre quién hace cada tarea, qué información recibe y qué decisiones necesitan tu aprobación.
 
-The AI Office es una oficina virtual en 3D para organizar el trabajo de equipos de agentes de IA. Partes de un encargo, ves quién se ocupa de cada tarea y decides si la entrega está lista o necesita cambios.
+Hoy puedes explorar la oficina, organizar equipos y usar un tablero compartido. La ejecución autónoma de encargos con modelos de IA está prevista para una fase posterior. La [prueba de concepto (PoC)](#prueba-de-concepto-poc) muestra cómo se usarían esas funciones en seis ejemplos guiados, con datos ficticios y sin claves de API ni consumo de tokens.
 
 [Ver la release v0.1.0 en GitHub](https://github.com/Luzvader/TheAIOffice/releases/tag/v0.1.0) · [Descargar la PoC en ZIP](https://github.com/Luzvader/TheAIOffice/releases/download/v0.1.0/TheAIOffice-0.1.0-main-3b463e6.zip)
 
-## Funciones principales
+El ZIP de **v0.1.0** conserva la primera PoC publicada. Para probar los seis recorridos descritos aquí, usa la versión actual de la rama `main`.
 
-- **Organiza equipos y suboficinas** con una distribución diferente en cada planta. Al aumentar la capacidad, crecen las zonas de trabajo, reuniones y descanso.
-- **Sigue un proyecto en la demo** desde un encargo editable. Consulta el reparto de tareas y el historial de decisiones, pruebas y correcciones.
-- **Revisa las entregas de ejemplo** antes de aprobarlas. Compara versiones, pide cambios o descarga el resultado, como la página HTML de la agencia web.
-- **Llama a RRHH desde la demo** cuando necesites ayuda. El agente espera en su despacho y solo ocupa una plaza durante la consulta.
-- **Delega objetivos** en el tablero compartido, gestiona permisos por planta y acuerda cambios con la persona responsable.
-- **Elige el rol del asistente** en cada consulta. El planificador local ofrece un plan de trabajo con Dirección, una ficha de entrega con Especialista o una lista de verificación con Auditoría.
-- **Guarda la memoria de cada caso** en un cuaderno cifrado en tu navegador. Busca y adjunta solo las notas relevantes y descarga una copia para restaurarla en otro equipo.
+## Funciones disponibles
 
-La oficina y los ejemplos simulan el trabajo con reglas locales. Solo el asistente consulta un modelo cuando configuras un proveedor y confirmas el envío.
+- **Oficina 3D.** Explora las plantas, consulta el plano y localiza a cada agente. Al aumentar el límite de una oficina, crecen las zonas de trabajo, reuniones y descanso. En Agencia web, Clara ocupa una plaza solo mientras atiende la llamada a RRHH.
+- **Seguimiento de proyectos.** La PoC muestra quién interviene en cada paso, qué entrega y qué necesita del siguiente agente. Puedes comparar versiones, consultar el historial y descargar un acta con las decisiones tomadas.
+- **Trabajo compartido.** El tablero permite delegar objetivos, gestionar permisos por planta y revisar cambios con la persona responsable. Se inicia por separado y requiere PostgreSQL.
+
+## Funciones planificadas
+
+El objetivo es que los equipos puedan ejecutar encargos reales con modelos locales o por API, compartir una memoria de proyecto y controlar el consumo de tokens por tarea. También se prevé que los agentes puedan mantener una guardia activa, reaccionar a eventos externos y solicitar autorización antes de intervenir en otros sistemas.
 
 ## Instalación
 
-Necesitas npm y Node.js 24 o 22 (desde la versión 22.18). Si usas el ZIP, descomprímelo y ejecuta solo las dos últimas líneas desde la carpeta del proyecto.
+Necesitas npm y Node.js 24 o 22 (desde la versión 22.18). Si usas el ZIP publicado, descomprímelo y ejecuta solo las dos últimas líneas desde la carpeta del proyecto.
 
 ```sh
 git clone https://github.com/Luzvader/TheAIOffice.git
@@ -35,21 +35,17 @@ Abre [la oficina](http://127.0.0.1:4173/). Pulsa Ctrl+C en la terminal para dete
 
 En **Oficina → Plantas** ajusta el límite de agentes por planta (12 por defecto). En **Oficina → Diseño** personaliza el mobiliario. Para probar el tablero compartido, ejecuta `npm run office:floors` con PostgreSQL 16 y OpenSSL 3 en el PATH.
 
-El asistente funciona sin claves ni consumo de tokens por defecto. Para conectarlo a un modelo, elige un comando.
-
-| Proveedor                                                  | Comando                             |
-| ---------------------------------------------------------- | ----------------------------------- |
-| NVIDIA Nemotron                                            | `npm run poc -- --nvidia`           |
-| Ollama (puerto 11434)                                      | `npm run poc -- --ollama NOMBRE`    |
-| LM Studio (puerto 1234)                                    | `npm run poc -- --lm-studio NOMBRE` |
-| Agente local compatible con Chat Completions (puerto 8080) | `npm run poc -- --agent NOMBRE`     |
-
-Para NVIDIA, comprueba tu cuota en [NVIDIA Build](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b) e introduce la clave cuando la terminal la solicite. Para un modelo local, inicia antes su servidor y sustituye `NOMBRE` por el identificador del modelo.
-
-Abre el enlace privado de la terminal, elige el **Destino** y revisa el envío antes de confirmarlo. En **Uso de tokens**, **Ahorro** evita repetir notas y limita la respuesta por rol. **Extractos** puede omitir párrafos de notas largas. **Completo** incluye todas las notas seleccionadas.
-
 ## Prueba de concepto (PoC)
 
-La demo interactiva incluye siete casos. Si aún no la has iniciado, ejecuta `npm run poc`. Abre [Desarrollo](http://127.0.0.1:4174/#dev) y pulsa **Iniciar proyecto**. Prueba a enviar el formulario sin correo y comprueba si la corrección conserva el nombre.
+Desde la carpeta del proyecto, ejecuta `npm run poc` y abre [la simulación](http://127.0.0.1:4174/). Elige un caso, lee el encargo fijo y pulsa **Iniciar proyecto**. En Agencia web y Consultora TI, el recorrido se detiene para que realices una acción obligatoria. Después, como en los demás casos, puedes aprobar la entrega propuesta o elegir **Dejar en espera**. El acta recoge únicamente las fases alcanzadas.
 
-También puedes probar [Sistemas](http://127.0.0.1:4174/#sysadmin), [SOC](http://127.0.0.1:4174/#soc), [Firma de inversión](http://127.0.0.1:4174/#finance), [Finanzas personales](http://127.0.0.1:4174/#personal), [Agencia web](http://127.0.0.1:4174/#web) y [Consultora TI](http://127.0.0.1:4174/#consulting).
+| Caso                                               | Función que demuestra                          | Qué puedes observar                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Desarrollo](http://127.0.0.1:4174/#dev)           | Control de calidad en CI/CD                    | Prueba el alta de un huésped sin correo. Un fallo bloquea el despliegue de la aplicación de reservas. Compara el formulario original con la corrección.                                                                                                                             |
+| [Sistemas](http://127.0.0.1:4174/#sysadmin)        | Mantenimiento por turnos y vigilancia continua | Sigue la actualización de dos servidores de bases de datos, el parche de Windows Server y los reinicios. Un aviso en el registro de eventos retrasa el cambio de nodo.                                                                                                              |
+| [SOC](http://127.0.0.1:4174/#soc)                  | Investigación y respuesta a incidentes         | Sigue una alerta del SIEM en TheHive. Los agentes contrastan datos del EDR y del firewall, solicitan autorización para aislar el equipo y verifican la limpieza y el bloqueo preventivo.                                                                                            |
+| [Finanzas](http://127.0.0.1:4174/#finance)         | Reacción a eventos y auditoría                 | Detecta un apunte duplicado y observa cómo una señal del mercado activa una venta de acciones y una compra de bonos. Comprueba el saldo final.                                                                                                                                      |
+| [Agencia web](http://127.0.0.1:4174/#web)          | Del encargo al soporte                         | Recibe el pedido de una tienda por WhatsApp y prepara el boceto. Llama a RRHH para que Clara asigne la habilidad de pagos. Prueba la compra y aprueba el prototipo antes de registrar el dominio y desplegar por CI/CD. Resuelve una incidencia en el mismo chat y descarga la web. |
+| [Consultora TI](http://127.0.0.1:4174/#consulting) | Coordinación entre suboficinas                 | El CEO encarga un portal hotelero. Amplía Desarrollo de 12 a 18 plazas en el ensayo de carga. Sigue la reserva tras el reinicio en Sistemas, revisa la alerta con el SOC y contrasta los costes con Finanzas antes de aceptar el piloto.                                            |
+
+En **Consultora TI**, el ensayo de ampliación conserva tus ajustes. Con **Ampliar** puedes cambiar por separado los equipos y el límite de la sede y de cada suboficina. Los eventos avanzan con el recorrido. La demo simula las operaciones sobre servidores, las órdenes de inversión, las compras de dominios y los despliegues.

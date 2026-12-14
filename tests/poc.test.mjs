@@ -201,7 +201,6 @@ test("el inicio sirve solo la guía y sus recursos estáticos por bucle local", 
     "/poc.css",
     "/poc-run.css",
     "/poc-deliveries.css",
-    "/poc-handoff.mjs",
     "/poc-run.mjs",
     "/poc-staff.mjs",
     "/site.mjs",
@@ -576,9 +575,9 @@ test("los atajos funcionan en el contenedor de la vista web y respetan el teclad
     click("next");
     assert.equal(document.activeElement, host);
     assert.ok(host.contains(host));
-    const [picker, region] = host.children[0].children;
+    const [region] = host.children[0].children;
     assert.equal(region.getAttribute("role"), "region");
-    for (const child of [...picker.children, region]) {
+    for (const child of [region]) {
       assert.ok(host.contains(child));
       child.focus();
       for (const k of [
@@ -603,25 +602,25 @@ test("los atajos funcionan en el contenedor de la vista web y respetan el teclad
   }
 });
 
-test("el foco alcanza la web elegida, se conserva al volver y los cambios de caso desmontan la vista", async (t) => {
+test("el foco alcanza la web fija, se conserva al volver y los cambios de caso desmontan la vista", async (t) => {
   const { get, click, jump, key } = await textGuide(t, true);
   click("choose-web");
   const box = get("story-page").children[2];
   const variants = box.children.find((n) => n.className === "activity-buttons");
-  variants.children[1].onclick();
+  assert.equal(variants, undefined);
   jump(2);
   get("next").focus();
   click("next");
   const host = get("preview-host");
   assert.equal(document.activeElement, host);
   assert.equal(host.hidden, false);
-  const title = () => host.children[0].children[1].children[1].textContent;
-  assert.match(title(), /Estudio Umbral/);
+  const title = () => host.children[0].children[0].children[1].textContent;
+  assert.match(title(), /Miga de Alba/);
   click("next");
   assert.equal(host.children.length, 0);
   assert.equal(host.hidden, true);
   click("back");
-  assert.match(title(), /Estudio Umbral/);
+  assert.match(title(), /Miga de Alba/);
   click("choose-soc");
   assert.equal(host.children.length, 0);
   click("choose-web");
@@ -633,14 +632,7 @@ test("el foco alcanza la web elegida, se conserva al volver y los cambios de cas
 
 test("cambiar de caso limpia el ejercicio, los roles y el avance automático", async (t) => {
   const { get, click, jump, roster, key } = await textGuide(t, false);
-  for (const id of [
-    "sysadmin",
-    "soc",
-    "finance",
-    "personal",
-    "consulting",
-    "dev",
-  ]) {
+  for (const id of ["sysadmin", "soc", "finance", "consulting", "dev"]) {
     click("choose-" + id);
     assert.match(get("counter").textContent, /^01/);
     assert.equal(get("auto").getAttribute("aria-checked"), "false");
@@ -650,7 +642,7 @@ test("cambiar de caso limpia el ejercicio, los roles y el avance automático", a
     click("auto");
     assert.equal(get("auto").getAttribute("aria-checked"), "true");
   }
-  click("choose-personal");
+  click("choose-sysadmin");
   jump(3);
   const activity = () =>
     get("story-page").children[2].children.find(
@@ -672,7 +664,6 @@ test("el cierre distingue un intento fallido de la entrega y permite corregirlo"
     ["sysadmin", 3, /120 de 120/],
     ["soc", 3, /EV-12/],
     ["finance", 2, /24.000/],
-    ["personal", 3, /560/],
   ]) {
     click("choose-" + id);
     key("End");
@@ -735,10 +726,6 @@ test("sin WebGL el reparto, la visita y la entrega siguen a cada planta elegida"
   advance(17);
   assert.equal(get("counter").textContent, "04 / 06");
   click("close");
-  click("choose-funds");
-  advance(17);
-  assert.equal(get("counter").textContent, "04 / 06");
-  click("cancel-case");
   advance(17);
   assert.equal(get("counter").textContent, "05 / 06");
 });
@@ -782,7 +769,7 @@ for (const method of ["draw", "configure"]) {
   );
 }
 
-test("la guía sirve el asistente y su memoria solo en el origen local", async (t) => {
+test("la guía excluye la página, los recursos y la API del asistente", async (t) => {
   const { createPoc } = await server();
   const app = createPoc();
   app.listen(0, "127.0.0.1");
@@ -793,146 +780,38 @@ test("la guía sirve el asistente y su memoria solo en el origen local", async (
   });
   const base = "http://127.0.0.1:" + app.address().port;
   const get = (path, options) => fetch(base + path, options);
-  const page = await get("/asistente");
+  const page = await get("/");
   assert.equal(page.status, 200);
-  assert.match(page.headers.get("content-type"), /^text\/html/);
   assert.match(
     page.headers.get("content-security-policy"),
     /frame-ancestors 'none'/,
   );
   assert.equal(page.headers.get("referrer-policy"), "no-referrer");
   assert.equal(page.headers.get("cache-control"), "no-store");
-  assert.match(await page.text(), /assistant\.mjs/);
-  for (const name of ["assistant.css", "assistant.mjs", "brain.mjs"]) {
-    assert.equal((await get("/" + name)).status, 200);
-  }
+  assert.doesNotMatch(
+    await page.text(),
+    /asistente|assistant|send-prompt|share-report|segundo cerebro/i,
+  );
+  assert.equal(app.assistantAccess, undefined);
   for (const path of [
+    "/asistente",
     "/asistente?access=otra",
-    "/assistant/config?debug",
-    "/examples/assistant.mjs",
-    "/model-provider.ts",
-    "/.env",
-    "/brain.json",
-    "/src/view/brain.mjs",
+    "/assistant.mjs",
+    "/assistant.css",
+    "/brain.mjs",
+    "/poc-handoff.mjs",
+    "/assistant/config",
+    "/assistant/prepare",
+    "/assistant/run",
   ]) {
-    assert.equal((await get(path)).status, 404);
-  }
-  assert.equal(
-    (
-      await get("/asistente", {
-        headers: { Origin: "https://example.invalid" },
-      })
-    ).status,
-    404,
-  );
-  assert.deepEqual(await (await get("/assistant/config")).json(), {
-    connection: null,
-  });
-  const headers = { "Content-Type": "application/json", Origin: base };
-  const task = {
-    caseId: "web",
-    role: "specialist",
-    prompt: "Entrega una portada.",
-    provider: "builtin",
-    notes: ["Usar verde pino"],
-  };
-  const send = (path, input) =>
-    get(path, { method: "POST", headers, body: JSON.stringify(input) });
-  const answer = await (await send("/assistant/run", task)).json();
-  assert.equal(answer.provider, "builtin");
-  assert.ok(answer.text.includes(task.notes[0]));
-  assert.equal(
-    (await send("/assistant/prepare", { ...task, provider: "nvidia" })).status,
-    403,
-  );
-  const frames = await (await get("/story.json")).text();
-  assert.ok(!frames.includes(task.prompt) && !frames.includes(task.notes[0]));
-});
-
-test("la conexión pertenece a un proceso, viaja por cabecera y nunca entra en la historia compartida", async (t) => {
-  const { createPoc } = await server();
-  const calls = [];
-  const model = {
-    info: {
-      id: "agent",
-      label: "Ejemplo",
-      model: "local-1",
-      origin: "http://127.0.0.1:8080",
-      fingerprint: "huella",
-      remote: false,
-      maxTokens: 1024,
-    },
-    async complete(messages) {
-      calls.push(messages);
-      return {
-        text: "Respuesta local de prueba",
-        usage: null,
-        truncated: false,
-      };
-    },
-  };
-  async function start() {
-    const app = createPoc({ model });
-    app.listen(0, "127.0.0.1");
-    await once(app, "listening");
-    t.after(() => {
-      app.closeAllConnections();
-      app.close();
-    });
-    return {
-      base: "http://127.0.0.1:" + app.address().port,
-      access: app.assistantAccess,
-    };
-  }
-  const { base, access } = await start();
-  assert.match(access, /^[a-zA-Z0-9_-]{43}$/);
-  const headers = {
-    "Content-Type": "application/json",
-    Origin: base,
-    "X-Office-Session": access,
-  };
-  const config = await (
-    await fetch(base + "/assistant/config", { headers })
-  ).json();
-  assert.deepEqual(config, { connection: model.info });
-  const second = await start();
-  const old = await fetch(second.base + "/assistant/config", {
-    headers: { ...headers, Origin: second.base },
-  });
-  assert.deepEqual(await old.json(), { connection: null });
-  const task = {
-    caseId: "dev",
-    role: "ceo",
-    prompt: "Propón una validación",
-    provider: "agent",
-    notes: [],
-  };
-  const post = async (path, payload) =>
-    (
-      await fetch(base + "/assistant/" + path, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-      })
-    ).json();
-  const preview = await post("prepare", task);
-  assert.equal(calls.length, 0);
-  const result = await post("run", { ...task, ticket: preview.ticket });
-  assert.equal(result.text, "Respuesta local de prueba");
-  assert.deepEqual(calls, [preview.messages]);
-  for (const path of ["/", "/story.json", "/asistente", "/assistant/config"]) {
-    const value = await (await fetch(base + path)).text();
-    assert.ok(
-      !value.includes(access) &&
-        !value.includes(task.prompt) &&
-        !value.includes(result.text),
-    );
+    for (const method of ["GET", "HEAD", "POST"])
+      assert.equal((await get(path, { method })).status, 404, path);
   }
 });
 
-// The normal entry point runs an editable project. The original guided
+// The normal entry point runs a fixed scenario. The original guided
 // examples remain available without sharing the project's clock or draft.
-test("un proyecto arranca en el editor, sigue el puesto activo y la guía conserva la decisión pendiente", async (t) => {
+test("un proyecto arranca con el encargo fijo, sigue el puesto activo y la guía conserva la decisión pendiente", async (t) => {
   const locations = [];
   const view = {
     configure() {},
@@ -949,10 +828,8 @@ test("un proyecto arranca en el editor, sigue el puesto activo y la guía conser
   });
   assert.equal(get("project-panel").hidden, false);
   assert.equal(get("guide-panel").hidden, true);
-  assert.match(get("project-prompt").value, /correo obligatorio/);
-  click("change-prompt");
-  const prompt = get("project-prompt").value;
-  assert.match(prompt, /correo opcional/);
+  const prompt = get("project-prompt").textContent;
+  assert.match(prompt, /correo obligatorio/);
   click("begin-project");
   assert.equal(get("run-index").textContent, "1 / 7");
   assert.match(get("run-speaker").textContent, /Vera/);
@@ -985,7 +862,7 @@ test("un proyecto arranca en el editor, sigue el puesto activo y la guía conser
   );
   assert.equal(get("guide-panel").hidden, true);
   assert.equal(get("run-gate").hidden, false);
-  assert.equal(get("project-prompt").value, prompt);
+  assert.equal(get("project-prompt").textContent, prompt);
   key("End");
   key("ArrowRight");
   assert.equal(get("run-index").textContent, "4 / 7");
@@ -994,7 +871,7 @@ test("un proyecto arranca en el editor, sigue el puesto activo y la guía conser
   assert.equal(get("delivery-view").hidden, true);
   click("run-next");
   click("run-next");
-  assert.match(get("run-outcome").textContent, /Acepta el alta/);
+  assert.match(get("run-outcome").textContent, /Muestra aviso/);
   assert.equal(get("delivery-view").hidden, false);
   click("view-first");
   click("view-second");
@@ -1006,43 +883,36 @@ test("un proyecto arranca en el editor, sigue el puesto activo y la guía conser
   click("view-first");
   assert.equal(document.activeElement, get("view-first"));
   key("Home");
-  assert.equal(get("project-prompt").value, prompt);
+  assert.equal(get("project-prompt").textContent, prompt);
   assert.equal(get("project-work").hidden, true);
 });
 
-test("sin WebGL se completan catorce proyectos, se ven las cuatro plantas y la consultora puede quedar en espera", async (t) => {
+test("sin WebGL se puede continuar o aplazar cada uno de los seis proyectos", async (t) => {
   const { get, click, key, advance, roster } = await textGuide(t, true, {
     projects: true,
   });
   assert.equal(get("fallback").hidden, false);
-  for (const id of [
-    "dev",
-    "sysadmin",
-    "soc",
-    "finance",
-    "personal",
-    "web",
-    "consulting",
-  ]) {
+  for (const id of ["dev", "sysadmin", "soc", "finance", "web", "consulting"]) {
     click("choose-" + id);
     let outcome;
     for (const second of [false, true]) {
-      if (second) click("change-prompt");
+      const fixed = get("project-prompt").textContent;
       assert.equal(get("begin-project").disabled, false, id);
       click("begin-project");
       advance(18);
       assert.match(get("run-index").textContent, /^1 \/ /);
       const floors = new Set();
       let approvals = 0;
-      for (let n = 0; n < 9 && get("run-result").hidden; n++) {
-        if (id === "consulting" && n >= 2 && n <= 5)
+      for (let n = 0; n < 13 && get("run-result").hidden; n++) {
+        if (id === "consulting" && n >= 2 && n <= 7)
           floors.add(get("room").textContent);
         if (!get("run-gate").hidden) {
-          approvals++;
+          const required = get("run-choice").hidden;
+          if (!required) approvals++;
           key("ArrowRight");
           key("End");
           assert.equal(get("run-gate").hidden, false);
-          click("run-approve");
+          click(second && !required ? "run-choice" : "run-approve");
         } else click("run-next");
       }
       assert.equal(approvals, 1, id);
@@ -1060,7 +930,7 @@ test("sin WebGL se completan catorce proyectos, se ven las cuatro plantas y la c
             ),
           );
       }
-      if (id === "web") assert.equal(get("save-site").hidden, false);
+      if (id === "web") assert.equal(get("save-site").hidden, second);
       if (!get("delivery-view").hidden) click("return-scene");
       assert.equal(get("list").hidden, false);
       assert.equal(roster().length, 5);
@@ -1069,7 +939,8 @@ test("sin WebGL se completan catorce proyectos, se ven las cuatro plantas y la c
       click("record-close");
       if (second) assert.notEqual(outcome, get("run-outcome").textContent, id);
       outcome = get("run-outcome").textContent;
-      click("run-edit");
+      click("run-choice");
+      assert.equal(get("project-prompt").textContent, fixed);
     }
   }
 });
@@ -1114,16 +985,16 @@ test("la oficina gana puestos con cada alta y mantiene su proyecto al cambiar el
     projects: true,
     view,
   });
+  click("choose-consulting");
   assert.equal(get("staff-count").textContent, "5/12");
   assert.equal(scenes.at(-1).staff.length, 5);
-  click("change-prompt");
-  const prompt = get("project-prompt").value;
+  const prompt = get("project-prompt").textContent;
   click("begin-project");
   click("staff-open");
   assert.equal(get("staff-dialog").open, true);
   advance(15);
   assert.equal(key("ArrowRight"), false);
-  assert.equal(get("run-index").textContent, "1 / 7");
+  assert.equal(get("run-index").textContent, "1 / 10");
   const f = panelFields(get("staff-controls"));
   f.team.value = "Soporte";
   f.size.value = "7";
@@ -1156,17 +1027,17 @@ test("la oficina gana puestos con cada alta y mantiene su proyecto al cambiar el
   assert.equal(follow, undefined);
   click("staff-done");
   assert.equal(get("staff-dialog").open, false);
-  assert.equal(get("project-prompt").value, prompt);
+  assert.equal(get("project-prompt").textContent, prompt);
   click("team-view");
   get("people").children.at(-1).children[1].onclick();
   assert.equal(follow.id, scene.staff.at(-1).id);
   assert.equal(get("world").hidden, false);
   click("run-next");
-  assert.equal(get("run-index").textContent, "2 / 7");
+  assert.equal(get("run-index").textContent, "2 / 10");
   assert.equal(roster().length, 13);
   click("choose-soc");
   assert.equal(get("staff-count").textContent, "5/12");
-  click("choose-dev");
+  click("choose-consulting");
   assert.equal(get("staff-count").textContent, "13/14");
 });
 
@@ -1213,42 +1084,40 @@ test("la consultora permite recorrer y ampliar sus cuatro suboficinas de forma i
   for (let i = 0; i < 4; i++) {
     click("run-next");
     assert.equal(get("staff-count").textContent, 6 + i + "/" + (14 + i));
+    if (i === 0) {
+      click("run-next");
+      assert.equal(get("staff-count").textContent, "5/12");
+      assert.equal(get("run-approve").textContent, "Ampliar a 18 plazas");
+      click("run-approve");
+      assert.equal(get("staff-count").textContent, "5/18");
+    }
   }
+  click("staff-open");
+  show(0);
+  assert.equal(get("staff-count").textContent, "6/14");
+  click("staff-done");
   click("choose-sysadmin");
   assert.equal(get("staff-count").textContent, "5/12");
 });
 
-test("la visita no consume plazas permanentes ni traslada a la plantilla entre pisos", async (t) => {
+test("la visita no consume plazas permanentes ni permite ajustar equipos en Desarrollo", async (t) => {
   const { get, click, jump, roster } = await textGuide(t, true);
-  click("staff-open");
-  const principal = panelFields(get("staff-controls"));
-  principal.team.value = "Soporte";
-  await principal.add.onclick();
-  click("staff-done");
   jump(4);
   click("meeting");
-  assert.equal(get("staff-count").textContent, "8/12");
-  assert.equal(roster().length, 9);
+  assert.equal(get("staff-count").textContent, "5/12");
+  assert.equal(roster().length, 6);
   click("outbound");
   assert.equal(get("staff-count").textContent, "1/12");
-  click("staff-open");
-  const design = panelFields(get("staff-controls"));
-  design.team.value = "Color";
-  design.size.value = "2";
-  await design.add.onclick();
-  click("staff-done");
-  assert.equal(roster().length, 3);
-  assert.ok(roster().some((title) => title.includes("Color")));
+  assert.equal(get("staff-open").hidden, true);
   click("meeting");
-  assert.equal(get("staff-count").textContent, "8/12");
-  assert.ok(!roster().some((title) => title.includes("Color")));
-  assert.ok(roster().some((title) => title.includes("Soporte")));
+  assert.equal(get("staff-count").textContent, "5/12");
 });
 
 test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar los prompts y solo se restablecen con confirmación", async (t) => {
   const data = new Map();
   let ui = await textGuide(t, true, { projects: true, storage: data });
-  ui.get("project-prompt").value = "Encargo único";
+  ui.get("project-prompt").textContent = "Encargo único";
+  ui.click("choose-consulting");
   ui.click("staff-open");
   const fields = panelFields(ui.get("staff-controls"));
   fields.team.value = "Datos";
@@ -1260,6 +1129,7 @@ test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar lo
     agentTeams: ["Datos", "Datos", "Datos"],
   });
   ui = await textGuide(t, true, { projects: true, storage: data });
+  ui.click("choose-consulting");
   assert.equal(ui.roster().length, 8);
   ui.click("staff-open");
   ui.click("staff-reset");
@@ -1271,83 +1141,19 @@ test("las altas de la demo sobreviven a la recarga de la pestaña sin guardar lo
   assert.equal(ui.roster().length, 5);
   data.set(Array.from(data.keys())[0], "{");
   ui = await textGuide(t, true, { projects: true, storage: data });
+  ui.click("choose-consulting");
   assert.equal(ui.get("staff-count").textContent, "5/12");
 });
 
-test("la oficina confirma el traspaso solo con el borrador visible y respeta el cambio de caso", async (t) => {
-  const prior = Object.getOwnPropertyDescriptor(globalThis, "window");
-  t.after(() =>
-    prior
-      ? Object.defineProperty(globalThis, "window", prior)
-      : Reflect.deleteProperty(globalThis, "window"),
+test("un enlace antiguo de transferencia no carga texto ni abre otra pestaña", async (t) => {
+  const { get } = await textGuide(t, true, { projects: true });
+  const { briefFor } = await import("../src/view/poc-briefs.mjs");
+  assert.equal(get("project-prompt").textContent, briefFor("dev").prompt);
+  const code = await readFile(
+    new URL("../src/view/poc.mjs", import.meta.url),
+    "utf8",
   );
-  for (const mode of ["success", "changed", "unavailable"]) {
-    const draft = {
-      caseId: "web",
-      prompt: "  Diseña la web de mi panadería  ",
-    };
-    const origin = "http://127.0.0.1:4174";
-    const states = [];
-    let loading;
-    const page = {
-      location: new URL("/#draft=" + "b".repeat(48), origin),
-      history: {
-        replaceState(_state, _title, href) {
-          page.location = new URL(href, origin);
-        },
-      },
-      crypto: globalThis.crypto,
-      addEventListener() {},
-      removeEventListener() {},
-      setTimeout,
-      clearTimeout,
-      BroadcastChannel: class {
-        postMessage({ type, receiver, destination }) {
-          if (type === "ready") {
-            loading = document.getElementById("poc").hidden;
-            document.getElementById("pause").onclick();
-            queueMicrotask(() => {
-              if (mode === "changed") {
-                document.getElementById("choose-soc").onclick();
-                document.getElementById("project-prompt").value = "Mi edición";
-              }
-              this.onmessage?.({
-                origin,
-                data: {
-                  type: "draft",
-                  receiver,
-                  destination,
-                  draft,
-                  receipt: "c".repeat(48),
-                },
-              });
-            });
-          }
-          if (type === "ack")
-            states.push(document.getElementById("project-prompt").value);
-        }
-        close() {}
-      },
-    };
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: page,
-    });
-    const { get } = await textGuide(t, true, {
-      available: mode !== "unavailable",
-      projects: true,
-    });
-    if (mode !== "unavailable") assert.equal(loading, true);
-    assert.deepEqual(states, mode === "success" ? [draft.prompt] : []);
-    if (mode === "success") {
-      assert.equal(get("project-prompt").value, draft.prompt);
-      assert.equal(get("choose-web").getAttribute("aria-current"), "true");
-      assert.equal(get("project-work").hidden, true);
-    }
-    if (mode === "changed")
-      assert.equal(get("project-prompt").value, "Mi edición");
-    if (mode === "unavailable") assert.equal(get("poc").hidden, true);
-  }
+  assert.doesNotMatch(code, /receiveDraft|poc-handoff|assistant-link/);
 });
 
 test("una visita de Sistemas identifica la sede central al añadir personal en Dirección", async (t) => {
@@ -1419,6 +1225,7 @@ test("subir el máximo redimensiona toda la planta vacía y cada alta solo ocupa
     view: camera.view,
     projects: true,
   });
+  click("choose-consulting");
   const latest = () => camera.scenes.at(-1);
   const first = latest().site;
   assert.equal(first.limit, 12);
@@ -1505,18 +1312,35 @@ test("la consultora conserva cinco planos distintos y recupera su sede y la fase
   for (const expected of sites) {
     click("run-next");
     assert.deepEqual(site(), expected);
+    if (expected === sites[0]) {
+      click("run-next");
+      const before = site();
+      assert.equal(before.limit, 12);
+      assert.equal(get("run-choice").hidden, true);
+      click("run-approve");
+      assert.equal(site().limit, 18);
+      assert.equal(site().meetings, 3);
+      assert.ok(site().width > before.width && site().depth > before.depth);
+    }
   }
   click("choose-web");
   assert.notDeepEqual(site(), sites[0]);
 });
 test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampliar la planta", async (t) => {
   const camera = floorCamera();
-  const storage = new Map();
+  const storage = new Map([
+    [
+      "TheAIOffice:demo:staff:1:web:-1",
+      JSON.stringify({ agentLimit: 5, agentTeams: [] }),
+    ],
+  ]);
+  const original = new Map(storage);
   const { get, click } = await textGuide(t, true, {
     view: camera.view,
     projects: true,
     storage,
   });
+  click("choose-web");
   const latest = () => camera.scenes.at(-1);
   const site = latest().site;
   assert.ok(site.hrSeat);
@@ -1524,9 +1348,15 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(get("staff-count").textContent, "5/12");
   assert.match(get("team-hr-status").textContent, /En espera/);
   assert.ok(!latest().staff.some((p) => p.role === "hr"));
-  click("staff-open");
-  assert.equal(get("staff-hr").textContent, "Llamar a RRHH");
-  click("staff-hr");
+  click("begin-project");
+  click("run-next");
+  click("run-next");
+  click("run-next");
+  assert.equal(get("run-approve").textContent, "Llamar a RRHH");
+  assert.equal(get("staff-count").textContent, "5/12");
+  click("run-approve");
+  assert.equal(get("run-speaker").textContent, "Clara · RRHH");
+  assert.match(get("run-action").textContent, /pagos/);
   assert.equal(get("staff-count").textContent, "6/12");
   assert.equal(latest().site, site);
   assert.equal(latest().staff.filter((p) => p.role === "hr").length, 1);
@@ -1536,17 +1366,15 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(pose.place, "hr");
   assert.equal(pose.x, site.hrSeat.x);
   assert.equal(pose.z, site.hrSeat.z);
-  assert.equal(storage.size, 0);
-  const f = panelFields(get("staff-controls"));
-  assert.equal(f.limit.min, "6");
-  assert.equal(f.size.max, "6");
-  f.limit.value = "5";
-  await f.save.onclick();
-  assert.equal(get("staff-count").textContent, "6/12");
-  click("staff-hr-view");
+  assert.deepEqual(storage, original);
   assert.equal(camera.room.id, "hr");
-  assert.equal(get("staff-dialog").open, false);
+  assert.ok(!get("staff-dialog").open);
   assert.equal(get("hr-card").hidden, false);
+  click("inspect-project");
+  assert.equal(get("hr-card").hidden, true);
+  click("return-scene");
+  assert.equal(get("hr-card").hidden, false);
+  assert.equal(get("staff-count").textContent, "6/12");
   click("team-view");
   assert.equal(get("hr-card").hidden, true);
   click("team-view");
@@ -1568,7 +1396,8 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
     5,
   );
   click("map-view");
-  click("hr-quick");
+  click("run-next");
+  assert.match(get("run-action").textContent, /habilidad/);
   assert.equal(get("staff-count").textContent, "5/12");
   assert.match(get("team-hr-status").textContent, /En espera/);
   assert.equal(latest().site, site);
@@ -1581,81 +1410,35 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(get("staff-count").textContent, "5/12");
 });
 
-test("llamar mientras se configura un equipo conserva el borrador y vuelve a comprobar las plazas", async (t) => {
+test("solo Agencia web pide llamar a Clara y la llamada es obligatoria", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
-  click("staff-open");
-  const fields = () => panelFields(get("staff-controls"));
-  const draft = fields();
-  draft.limit.value = "14";
-  draft.team.value = "Compras";
-  draft.size.value = "7";
-  click("staff-hr");
-  const active = fields();
-  assert.equal(active.team.value, "Compras");
-  assert.equal(active.size.value, "7");
-  assert.equal(active.limit.value, "14");
-  assert.equal(active.size.max, "6");
-  await active.add.onclick();
-  assert.equal(get("staff-count").textContent, "6/12");
-  await active.save.onclick();
-  await active.add.onclick();
-  assert.equal(get("staff-count").textContent, "13/14");
-  click("staff-hr");
-  assert.equal(get("staff-count").textContent, "12/14");
+  for (const id of ["dev", "sysadmin", "soc", "finance", "consulting", "web"]) {
+    click("choose-" + id);
+    click("begin-project");
+    for (
+      let n = 0;
+      n < 8 && get("run-gate").hidden && get("run-result").hidden;
+      n++
+    )
+      click("run-next");
+    assert.equal(
+      get("run-approve").textContent === "Llamar a RRHH",
+      id === "web",
+    );
+    click("run-choice");
+    if (id === "web") assert.equal(get("run-gate").hidden, false);
+    assert.equal(get("staff-count").textContent, "5/12");
+    assert.match(get("team-hr-status").textContent, /En espera/);
+  }
 });
 
-test("la consulta se limita a su planta y se puede terminar sin WebGL", async (t) => {
-  const { get, click } = await textGuide(t, true, { projects: true });
-  click("choose-consulting");
-  click("staff-open");
-  const select = (n) => {
-    get("staff-floor").value = String(n);
-    get("staff-floor").onchange();
-  };
-  click("staff-hr");
-  assert.equal(get("staff-count").textContent, "6/12");
-  select(0);
-  assert.equal(get("staff-count").textContent, "5/12");
-  const f = panelFields(get("staff-controls"));
-  f.team.value = "RRHH";
-  f.size.value = "7";
-  await f.add.onclick();
-  assert.equal(get("staff-hr").disabled, true);
-  assert.match(get("staff-hr-status").textContent, /plaza libre/);
-  click("staff-hr");
-  assert.equal(get("staff-count").textContent, "12/12");
-  select(-1);
-  assert.equal(get("staff-count").textContent, "6/12");
-  assert.equal(get("staff-hr").textContent, "Finalizar consulta");
-  click("staff-done");
-  click("team-hr");
-  assert.equal(get("staff-count").textContent, "5/12");
-  assert.match(get("team-hr-status").textContent, /En espera/);
-});
-
-test("solo el capítulo de la llamada activa automáticamente a RRHH y respeta el aforo", async (t) => {
+test("visitar el despacho en el recorrido guiado no llama a Clara", async (t) => {
   const camera = floorCamera();
-  const { get, click, jump } = await textGuide(t, true, { view: camera.view });
+  const { get, jump } = await textGuide(t, true, { view: camera.view });
   jump(3);
   assert.equal(camera.room.id, "hr");
-  assert.equal(get("staff-count").textContent, "6/12");
-  assert.match(get("hr-guide").textContent, /En consulta/);
-  click("pause");
-  click("pause");
-  assert.equal(get("staff-count").textContent, "6/12");
-  jump(2);
   assert.equal(get("staff-count").textContent, "5/12");
-  click("staff-open");
-  const f = panelFields(get("staff-controls"));
-  f.limit.value = "5";
-  await f.save.onclick();
-  click("staff-done");
-  jump(3);
-  assert.equal(camera.room.id, "hr");
-  assert.equal(get("staff-count").textContent, "5/5");
-  assert.match(get("hr-guide").textContent, /plaza libre/);
-  jump(0);
-  assert.equal(get("staff-count").textContent, "5/5");
+  assert.match(get("hr-guide").textContent, /En espera/);
 });
 
 test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible sin avanzar el proyecto", async (t) => {
@@ -1664,12 +1447,13 @@ test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible s
     view: camera.view,
     projects: true,
   });
+  click("choose-consulting");
   click("begin-project");
   click("map-open");
   assert.equal(get("map-dialog").open, true);
   advance(20);
   assert.equal(key("ArrowRight"), false);
-  assert.equal(get("run-index").textContent, "1 / 7");
+  assert.equal(get("run-index").textContent, "1 / 10");
   assert.match(get("map-summary").textContent, /5 de 12.*7 libres.*2 salas/);
   assert.equal(get("map-select").children.length, 8);
   const svg = get("map-image").children[0];
@@ -1702,6 +1486,7 @@ test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible s
 });
 test("el plano explica el mobiliario de la sala sin sumar sillas a la plantilla", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
+  click("choose-consulting");
   const numbers = [];
   for (const limit of [12, 25, 19, 12]) {
     click("staff-open");
@@ -1737,6 +1522,7 @@ test("las salas de descanso se pueden recorrer y desaparecen al reducir el máxi
     view: camera.view,
     projects: true,
   });
+  click("choose-consulting");
   for (const limit of [13, 18, 24, 25, 100, 12]) {
     click("staff-open");
     const f = panelFields(get("staff-controls"));
@@ -1778,13 +1564,7 @@ test("el plano sigue disponible sin WebGL y la visita no figura como puesto adic
   click("outbound");
   click("map-open");
   assert.match(get("map-summary").textContent, /1 de 12.*11 libres/);
-  click("map-edit");
-  const f = panelFields(get("staff-controls"));
-  f.limit.value = "1";
-  await f.save.onclick();
-  click("staff-done");
-  click("map-open");
-  assert.match(get("map-summary").textContent, /1 de 1.*0 libres/);
+  assert.equal(get("map-edit").hidden, true);
   click("map-close");
   click("meeting");
   click("map-open");
@@ -1793,6 +1573,7 @@ test("el plano sigue disponible sin WebGL y la visita no figura como puesto adic
 
 test("la ampliación del plano conserva la sala elegida y el texto permite localizar puestos sin 3D", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
+  click("choose-consulting");
   click("staff-open");
   const f = panelFields(get("staff-controls"));
   f.limit.value = "100";
@@ -1823,24 +1604,26 @@ test("la ampliación del plano conserva la sala elegida y el texto permite local
 
 test("una confirmación abierta no puede restablecer la plantilla de otra oficina", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
-  click("choose-soc");
+  click("choose-consulting");
   click("staff-open");
   const f = panelFields(get("staff-controls"));
   f.team.value = "Turno";
   f.size.value = "2";
   await f.add.onclick();
   click("staff-done");
-  click("choose-dev");
   click("staff-open");
   click("staff-reset");
   // Forzar una actualización de la vista entre la confirmación y su evento.
-  click("choose-soc");
+  click("choose-dev");
+  assert.equal(get("staff-dialog").open, false);
+  click("choose-consulting");
   assert.equal(get("staff-count").textContent, "7/12");
   click("staff-clear");
   assert.equal(get("staff-count").textContent, "7/12");
 });
 test("el cierre pendiente del panel anterior no desmonta el de la nueva planta", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
+  click("choose-consulting");
   click("staff-open");
   click("staff-done");
   click("staff-open");
@@ -1998,26 +1781,17 @@ for (const limit of [55, 100])
     },
   );
 
-test("la oficina ofrece el enlace al asistente una vez seleccionado el caso", async (t) => {
+test("los controles se muestran solo si la oficina carga correctamente", async (t) => {
   const html = await readFile(
     new URL("../src/view/poc.html", import.meta.url),
     "utf8",
   );
-  for (const id of ["assistant-link", "restart", "keys", "routes"]) {
-    const tag = html.match(new RegExp('<[^>]*\\bid="' + id + '"[^>]*>'))?.[0];
-    assert.match(tag, /\bhidden\b/, id);
+  assert.doesNotMatch(html, /assistant-link|transfer-status/);
+  for (const available of [true, false]) {
+    const { get } = await textGuide(t, true, { projects: true, available });
+    for (const id of ["restart", "keys", "routes"])
+      assert.equal(get(id).hidden, !available, id);
   }
-  const { get, click } = await textGuide(t, true, { projects: true });
-  for (const id of ["assistant-link", "restart", "keys", "routes"])
-    assert.equal(get(id).hidden, false, id);
-  assert.equal(get("assistant-link").href, "/asistente#dev");
-  click("choose-web");
-  assert.equal(get("assistant-link").href, "/asistente#web");
-});
-test("el acceso independiente al asistente se conserva si falla la oficina", async (t) => {
-  const { get } = await textGuide(t, false, { available: false });
-  assert.equal(get("assistant-link").hidden, false);
-  assert.equal(get("assistant-link").href, "/asistente");
 });
 
 test("el zoom solo se activa cuando la vista 3D está lista y visible", async (t) => {
@@ -2044,4 +1818,30 @@ test("el zoom solo se activa cuando la vista 3D está lista y visible", async (t
   };
   click("overview");
   assert.equal(get("zoom").hidden, true);
+});
+
+test("solo Consultora TI puede modificar plantillas desde la oficina y el plano", async (t) => {
+  const { click, get } = await textGuide(t, true, { projects: true });
+  for (const id of [
+    "dev",
+    "sysadmin",
+    "soc",
+    "finance",
+    "web",
+    "consulting",
+    "dev",
+  ]) {
+    click("choose-" + id);
+    const enabled = id === "consulting";
+    assert.equal(get("staff-open").hidden, !enabled, id);
+    click("staff-open");
+    assert.equal(Boolean(get("staff-dialog").open), enabled, id);
+    if (enabled) click("staff-done");
+    click("map-open");
+    assert.equal(get("map-edit").hidden, !enabled, id);
+    click("map-edit");
+    assert.equal(Boolean(get("staff-dialog").open), enabled, id);
+    if (enabled) click("staff-done");
+    else click("map-close");
+  }
 });

@@ -133,8 +133,8 @@ test("la limpieza conserva el contenido anfitrión y anula los controles retirad
   assert.deepEqual(container.children, [sibling]);
 
   const cleanupAgain = mountPreview(container, { variant: "studio" });
-  elements(container, "button")[0].click();
-  assert.match(elements(container, "article")[0].textContent, /Miga de Alba/);
+  assert.equal(elements(container, "button").length, 0);
+  assert.match(elements(container, "article")[0].textContent, /Estudio Umbral/);
   cleanupAgain();
   assert.deepEqual(container.children, [sibling]);
 });

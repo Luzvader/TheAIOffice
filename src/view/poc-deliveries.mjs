@@ -152,6 +152,20 @@ function siteContent(variant, sketch, heading, tag) {
           ...(sketch ? [tag("div", "delivery-site-stage", "Boceto")] : []),
           tag(heading, "delivery-site-title", site.title),
           tag("div", "delivery-site-intro", site.description),
+          tag(
+            "div",
+            "delivery-site-note",
+            variant === "bakery"
+              ? "Pedido · 1 pan de masa madre"
+              : "Pedido · 1 consulta de diseño",
+          ),
+          tag(
+            "strong",
+            "delivery-site-detail-title",
+            sketch
+              ? "Pago pendiente · Falta la pasarela"
+              : "Pago de prueba aceptado · Sin cargos reales",
+          ),
         ]),
         tag("div", "delivery-site-art", [], true),
       ]),

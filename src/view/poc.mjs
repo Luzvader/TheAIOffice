@@ -1,7 +1,6 @@
 import { briefFor, planProject } from "./poc-briefs.mjs";
 import { mountDelivery, siteDocument } from "./poc-deliveries.mjs";
 import { mountProject, projectTeam } from "./poc-run.mjs";
-import { isDraftLink, receiveDraft, sendDraft } from "./poc-handoff.mjs";
 import { chapters as development, player, shot, shortcut } from "./tour.mjs";
 import { cases } from "./poc-cases.mjs";
 import { renderExample, teamFor } from "./poc-lab.mjs";
@@ -27,9 +26,6 @@ async function start(data, loadStage, mode) {
   let interactive = mode === "project";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const help = $("help");
-  const chooser = $("chooser");
-  $("choose-funds").onclick = () => chooser.showModal();
-  $("cancel-case").onclick = () => chooser.close();
   $("keys").onclick = () => help.showModal();
   $("close").onclick = () => help.close();
 
@@ -41,7 +37,7 @@ async function start(data, loadStage, mode) {
     missing = false;
   const catalog = [
     { id: "dev", label: "Desarrollo", steps: development },
-    ...cases,
+    ...cases.filter((entry) => entry.id !== "personal"),
   ];
   let story, chapters, playback, steps, example, team, unmount;
   const title = (chapter) =>
@@ -55,11 +51,10 @@ async function start(data, loadStage, mode) {
     showScene: showProjectScene,
     showPreview: showDelivery,
     siteDocument,
-    sendDraft,
     syncMotion: motionControls,
     reduced: () => reduced.matches,
   });
-  function selectCase(next, draft) {
+  function selectCase(next) {
     const paused = playback?.paused ?? reduced.matches;
     closePreview();
     story = next;
@@ -67,9 +62,7 @@ async function start(data, loadStage, mode) {
     $("poc").hidden = false;
     if (globalThis.location?.hash !== "#" + story.id)
       globalThis.history?.replaceState(null, "", "#" + story.id);
-    $("assistant-link").href = "/asistente#" + story.id;
-    for (const id of ["assistant-link", "keys", "restart"])
-      $(id).hidden = false;
+    for (const id of ["keys", "restart"]) $(id).hidden = false;
     chapters = story.steps.map((c) =>
       c.id === "floors" ? { ...c, seconds: 26 } : c,
     );
@@ -81,16 +74,13 @@ async function start(data, loadStage, mode) {
     $("poc").dataset.mode = interactive ? "project" : "guide";
     $("case-label").textContent =
       (interactive ? "Proyecto · " : "Guía · ") + story.label;
-    const finance = ["finance", "personal"].includes(story.id);
-    if (finance) $("choose-funds").setAttribute("aria-current", "true");
-    else $("choose-funds").removeAttribute("aria-current");
     for (const entry of catalog) {
       const item = $("choose-" + entry.id);
       if (entry === story) item.setAttribute("aria-current", "true");
       else item.removeAttribute("aria-current");
     }
     if (interactive) {
-      project.select(story, draft);
+      project.select(story);
       return;
     }
     $("progress").replaceChildren();
@@ -119,7 +109,6 @@ async function start(data, loadStage, mode) {
   };
   for (const entry of catalog) {
     $("choose-" + entry.id).onclick = () => {
-      if (chooser.open) chooser.close();
       selectCase(entry);
     };
   }
@@ -156,8 +145,6 @@ async function start(data, loadStage, mode) {
     manual,
     refresh: () => configure(true),
     visit: visitOffice,
-    focusHR,
-    in3D: () => Boolean(view),
   });
   const map = officeMap(document, {
     manual,
@@ -202,7 +189,13 @@ async function start(data, loadStage, mode) {
   function configure(all = false) {
     $("staff-back").hidden = !inspected;
     const wasUpper = scene.upper;
-    let places = staffing.select(story, team, scene, interactive);
+    let places = staffing.select(
+      story,
+      team,
+      scene,
+      interactive,
+      project?.run?.current,
+    );
     scene.locate(places.main, places.upper);
     if (scene.mode && !interactive)
       chapters[playback.index].seconds = Math.max(
@@ -210,7 +203,13 @@ async function start(data, loadStage, mode) {
         playback.elapsed + scene.remaining + 0.5,
       );
     if (wasUpper !== scene.upper)
-      places = staffing.select(story, team, scene, interactive);
+      places = staffing.select(
+        story,
+        team,
+        scene,
+        interactive,
+        project?.run?.current,
+      );
     const { site, extras, attending } = places;
     activeSite = site;
     map.update(places);
@@ -320,16 +319,19 @@ async function start(data, loadStage, mode) {
   }
   function overview(all = true) {
     const focus = interactive && !inspected && project.run?.current;
-    const follow = all
-      ? undefined
-      : scene.mode
-        ? subCEO
-        : focus && focus.frame !== 5
-          ? scene.people.find((p) => p.id === focus.actor)
-          : undefined;
+    const follow =
+      all || focus?.demoLimit
+        ? undefined
+        : scene.mode
+          ? subCEO
+          : focus && focus.frame !== 5
+            ? scene.people.find((p) => p.id === focus.actor)
+            : undefined;
     const views = roomViews(activeSite);
+    const target = focus?.actor === "hr" ? "hr" : scene.room.id;
     const room =
-      (all ? null : views.find((r) => r.id === scene.room.id)) ?? views[0];
+      (all || focus?.demoLimit ? null : views.find((r) => r.id === target)) ??
+      views[0];
     contactCard(room.id === "hr" && !follow);
     $("room").textContent = scene.upper
       ? "Planta de " + team.floor
@@ -365,7 +367,6 @@ async function start(data, loadStage, mode) {
 
   function fallback() {
     view = null;
-    $("staff-hr-view").hidden = true;
     map.fallback();
     missing = true;
     renderRoster();
@@ -399,7 +400,7 @@ async function start(data, loadStage, mode) {
   function showDelivery(preview) {
     closePreview();
     if (!preview) return;
-    contactCard(false);
+    $("hr-card").hidden = true;
     $("scene-heading").hidden = true;
     $("toolbar").hidden = true;
     $("world").hidden = $("list").hidden = true;
@@ -462,13 +463,7 @@ async function start(data, loadStage, mode) {
       if (i === index) steps[i].setAttribute("aria-current", "step");
       else steps[i].removeAttribute("aria-current");
     });
-    const prefix =
-      story.id === "finance"
-        ? "Firma · "
-        : story.id === "personal"
-          ? "Personal · "
-          : "";
-    $("label").textContent = prefix + (current.label ?? page.dataset.label);
+    $("label").textContent = current.label ?? page.dataset.label;
     $("counter").textContent =
       number(index + 1) + " / " + number(chapters.length);
     $("announce").textContent =
@@ -507,7 +502,7 @@ async function start(data, loadStage, mode) {
     $("toolbar").hidden = false;
     showList(list);
   }
-  function openPreview(update) {
+  function openPreview() {
     contactCard(false);
     $("scene-heading").hidden = true;
     $("map-open").hidden = true;
@@ -516,14 +511,7 @@ async function start(data, loadStage, mode) {
     $("list").hidden = true;
     const host = $("preview-host");
     host.hidden = false;
-    unmount = mountPreview(host, {
-      variant: example.variant ?? "bakery",
-      onChange(value) {
-        manual();
-        example.variant = value;
-        update();
-      },
-    });
+    unmount = mountPreview(host);
   }
   $("preview-host").addEventListener("focusin", manual);
   $("preview-host").addEventListener("pointerdown", manual);
@@ -588,7 +576,6 @@ async function start(data, loadStage, mode) {
     if (
       !playback ||
       help.open ||
-      chooser.open ||
       staffing.open ||
       map.open ||
       $("run-record").open ||
@@ -670,26 +657,10 @@ async function start(data, loadStage, mode) {
     frames.at(-1).filter((d) => d.state === "accepted").length +
     " de " +
     frames.at(-1).length;
-  // Se puede elegir un caso mientras llega el borrador de otra pestaña.
   $("routes").hidden = false;
-  const receiving = interactive && isDraftLink();
-  if (receiving) {
-    // Acknowledge only after the actual input accepts the text. A manual
-    // case change during the handshake always wins over an incoming draft.
-    await receiveDraft("office", ({ caseId, prompt }) => {
-      const target = catalog.find((entry) => entry.id === caseId);
-      if (story || !target || globalThis.location?.hash) return false;
-      selectCase(target, prompt);
-      return $("project-prompt").value === prompt.replace(/\r\n?/g, "\n");
-    }).catch(() => null);
-  }
-  if (!story) {
-    const requested = globalThis.location?.hash.slice(1);
-    selectCase(catalog.find((entry) => entry.id === requested) ?? catalog[0]);
-    if (receiving)
-      $("transfer-status").textContent =
-        "No se pudo recuperar el prompt. Abre otra vez el proyecto desde el asistente.";
-  }
+  const hash = globalThis.location?.hash.slice(1);
+  const requested = hash === "personal" ? "finance" : hash;
+  selectCase(catalog.find((entry) => entry.id === requested) ?? catalog[0]);
   reduced.addEventListener("change", () => {
     playback.motion(reduced.matches);
     controls();
@@ -717,7 +688,6 @@ async function start(data, loadStage, mode) {
     if (
       !document.hidden &&
       !help.open &&
-      !chooser.open &&
       !staffing.open &&
       !map.open &&
       !$("run-record").open &&
@@ -751,11 +721,9 @@ export async function openGuide(
     if (!response.ok) throw new Error();
     await start(await response.json(), loadStage, mode);
   } catch {
-    if (isDraftLink())
+    if (globalThis.location?.hash.startsWith("#draft="))
       window.history.replaceState(null, "", window.location.pathname);
     for (const id of ["keys", "restart", "routes", "poc"]) $(id).hidden = true;
-    $("assistant-link").href = "/asistente";
-    $("assistant-link").hidden = false;
     $("loading").hidden = false;
     $("loading").textContent =
       "No se pudo abrir la guía. Comprueba el servidor local y recarga la página.";

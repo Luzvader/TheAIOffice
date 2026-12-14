@@ -5,16 +5,12 @@ import { player } from "./tour.mjs";
 export function projectRun(plan, reduced) {
   const { steps } = plan;
   const decision = steps.findIndex((s) => s.gate);
-  if (
-    decision < 0 ||
-    decision >= steps.length - 1 ||
-    steps.filter((s) => s.gate).length !== 1
-  )
-    throw new RangeError("DECISION");
+  if (decision < 0 || steps.at(-1).gate) throw new RangeError("DECISION");
+  const finalDecision = steps.findLastIndex((s) => s.gate);
   const itinerary = steps.map((step) => ({ seconds: step.preview ? 12 : 9 }));
   const clock = player(reduced, itinerary);
   let reached = 0,
-    approved = false,
+    deferred = false,
     continuous = !reduced;
   function sync() {
     reached = Math.max(reached, clock.index);
@@ -46,13 +42,21 @@ export function projectRun(plan, reduced) {
       return reached;
     },
     get waiting() {
-      return clock.index === decision && !approved;
+      return !!this.current.gate && clock.index === reached && !deferred;
     },
     get approved() {
-      return approved;
+      return reached > finalDecision;
+    },
+    get deferred() {
+      return deferred;
+    },
+    get outcome() {
+      return deferred
+        ? "Proyecto en espera. No se han ejecutado las fases posteriores."
+        : plan.outcome;
     },
     get complete() {
-      return clock.index === steps.length - 1;
+      return clock.index === (deferred ? reached : steps.length - 1);
     },
     get remaining() {
       return this.auto && !this.paused
@@ -108,9 +112,14 @@ export function projectRun(plan, reduced) {
       this.manual();
       return go(clock.index + 1);
     },
+    defer() {
+      if (!this.waiting || this.current.gate.required) return false;
+      deferred = true;
+      this.manual();
+      return true;
+    },
     approve() {
       if (!this.waiting) return false;
-      approved = true;
       return go(clock.index + 1);
     },
   };
@@ -121,7 +130,7 @@ export function projectRun(plan, reduced) {
 // A report includes only the interpreted parameters and artefacts seen so far.
 // Never persist the private draft, notes, or a provider response here.
 export function projectReport(project, speaker) {
-  const { plan, furthest, approved } = project;
+  const { plan, furthest, deferred } = project;
   const lines = ["The AI Office · Simulación local", plan.summary];
   for (const [i, step] of plan.steps.slice(0, furthest + 1).entries()) {
     lines.push(
@@ -135,16 +144,18 @@ export function projectReport(project, speaker) {
     if (step.gate)
       lines.push(
         step.gate.question,
-        approved
+        i < furthest
           ? "Decisión tomada · " + step.gate.approve
-          : "Pendiente de decisión",
+          : deferred
+            ? "Decisión tomada · Dejar en espera"
+            : "Pendiente de decisión",
       );
   }
-  if (furthest === plan.steps.length - 1)
+  if (deferred || furthest === plan.steps.length - 1)
     lines.push(
       "",
-      plan.status === "hold" ? "En espera" : "Entrega",
-      plan.outcome,
+      deferred || plan.status === "hold" ? "En espera" : "Entrega",
+      project.outcome,
     );
   return lines.join("\n");
 }
