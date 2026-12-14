@@ -75,7 +75,7 @@ const briefs = {
     title: "Una cadena hotelera abre su portal",
     feature: "Coordinación de suboficinas",
     lesson:
-      "Sigue una reserva entre cuatro plantas y decide si el piloto cabe en el presupuesto.",
+      "Usa Ampliar para ajustar el límite de agentes de la sede y de cada suboficina.",
     prompt:
       "Como CEO, coordina el portal de reservas de un hotel con Desarrollo, Sistemas, SOC y Finanzas. Valida el piloto con un límite de 1.800 €.",
     alternative:

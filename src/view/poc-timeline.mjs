@@ -15,6 +15,7 @@ export function projectRun(plan, reduced) {
   const clock = player(reduced, itinerary);
   let reached = 0,
     approved = false,
+    deferred = false,
     continuous = !reduced;
   function sync() {
     reached = Math.max(reached, clock.index);
@@ -46,13 +47,21 @@ export function projectRun(plan, reduced) {
       return reached;
     },
     get waiting() {
-      return clock.index === decision && !approved;
+      return clock.index === decision && !approved && !deferred;
     },
     get approved() {
       return approved;
     },
+    get deferred() {
+      return deferred;
+    },
+    get outcome() {
+      return deferred
+        ? "Proyecto en espera. No se han ejecutado las fases posteriores."
+        : plan.outcome;
+    },
     get complete() {
-      return clock.index === steps.length - 1;
+      return clock.index === (deferred ? decision : steps.length - 1);
     },
     get remaining() {
       return this.auto && !this.paused
@@ -108,6 +117,12 @@ export function projectRun(plan, reduced) {
       this.manual();
       return go(clock.index + 1);
     },
+    defer() {
+      if (!this.waiting) return false;
+      deferred = true;
+      this.manual();
+      return true;
+    },
     approve() {
       if (!this.waiting) return false;
       approved = true;
@@ -121,7 +136,7 @@ export function projectRun(plan, reduced) {
 // A report includes only the interpreted parameters and artefacts seen so far.
 // Never persist the private draft, notes, or a provider response here.
 export function projectReport(project, speaker) {
-  const { plan, furthest, approved } = project;
+  const { plan, furthest, approved, deferred } = project;
   const lines = ["The AI Office · Simulación local", plan.summary];
   for (const [i, step] of plan.steps.slice(0, furthest + 1).entries()) {
     lines.push(
@@ -135,16 +150,18 @@ export function projectReport(project, speaker) {
     if (step.gate)
       lines.push(
         step.gate.question,
-        approved
-          ? "Decisión tomada · " + step.gate.approve
-          : "Pendiente de decisión",
+        deferred
+          ? "Decisión tomada · Dejar en espera"
+          : approved
+            ? "Decisión tomada · " + step.gate.approve
+            : "Pendiente de decisión",
       );
   }
-  if (furthest === plan.steps.length - 1)
+  if (deferred || furthest === plan.steps.length - 1)
     lines.push(
       "",
-      plan.status === "hold" ? "En espera" : "Entrega",
-      plan.outcome,
+      deferred || plan.status === "hold" ? "En espera" : "Entrega",
+      project.outcome,
     );
   return lines.join("\n");
 }

@@ -1064,26 +1064,6 @@ kbd {
   }
 }
 
-#assistant-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  font-size: 14px;
-  font-weight: 650;
-  padding: 0 12px;
-  background: var(--green);
-  color: white;
-  border-radius: 12px;
-  text-decoration: none;
-}
-#assistant-link:hover {
-  background: #143f36;
-}
-#assistant-link:focus-visible {
-  outline: 3px solid #006cbd;
-  outline-offset: 2px;
-}
 @media (max-width: 1070px) {
   header .context {
     display: none;
@@ -1104,16 +1084,8 @@ kbd {
     background: none;
     padding: 0;
   }
-  #assistant-link {
-    margin-left: auto;
-    font-size: 13px;
-    padding: 0 9px;
-  }
 }
 @media (max-width: 375px) {
-  #assistant-link svg {
-    display: none;
-  }
   header .brand {
     font-size: 16px;
   }

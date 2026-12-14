@@ -197,49 +197,16 @@ function workshop(box, id, state, { manual, loadScene }) {
   sync();
 }
 
-function client(box, chapter, state, { manual, openPreview }) {
-  const note = el("small");
-  note.setAttribute("role", "status");
-  const selected = () => state.variant ?? "bakery";
-  const update = () => {
-    const bakery = selected() === "bakery";
-    const name = bakery ? "Miga de Alba" : "Estudio Umbral";
-    const goal = bakery
-      ? "Destacar la masa madre y la primera hornada a las 08:00."
-      : "Presentar reformas y viviendas con el proyecto Casa Patio.";
-    note.textContent =
-      name +
-      " · " +
-      (chapter.frame === 5 ? "Entrega simulada sin publicar la web." : goal);
-  };
-  if (chapter.frame === 0) {
-    const picker = el("div", null, "activity-buttons");
-    const mark = () =>
-      Array.from(picker.children).forEach((button) =>
-        button.setAttribute(
-          "aria-pressed",
-          String(button.value === selected()),
-        ),
-      );
-    for (const [variant, label] of [
-      ["bakery", "Panadería"],
-      ["studio", "Arquitectura"],
-    ]) {
-      const button = action(label, () => {
-        manual();
-        state.variant = variant;
-        mark();
-        update();
-      });
-      button.value = variant;
-      picker.append(button);
-    }
-    mark();
-    box.append(picker);
-  }
-  if (chapter.id === "preview") openPreview(update);
-  update();
-  box.append(note);
+function client(box, chapter, { openPreview }) {
+  if (chapter.id === "preview") openPreview();
+  box.append(
+    el(
+      "small",
+      chapter.frame === 5
+        ? "Miga de Alba · Entrega simulada sin publicar la web."
+        : "Miga de Alba · Masa madre y primera hornada a las 08:00.",
+    ),
+  );
 }
 
 function floors(box, state, { manual, loadScene, visitStop }, visiting) {
@@ -294,7 +261,7 @@ export function renderExample(page, story, chapter, state, actions) {
     box.append(row);
   }
   if (unit) floors(box, state, actions, chapter.id === "floors");
-  else if (story.id === "web") client(box, chapter, state, actions);
+  else if (story.id === "web") client(box, chapter, actions);
   else if (chapter.frame === 3 && exercise(story.id))
     workshop(box, story.id, state, actions);
   else if (chapter.frame === 5 && state.review === false) {

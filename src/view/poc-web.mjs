@@ -67,19 +67,21 @@ export function mountPreview(container, { variant, onChange } = {}) {
 
   let selected = variant === "studio" ? "studio" : "bakery";
 
-  const controls = Object.entries(examples).map(([key, example]) => {
-    const button = element("button", "choice", example.label);
-    button.type = "button";
-    const select = () => {
-      if (key === selected) return;
-      selected = key;
-      render();
-      onChange?.(key);
-    };
-    button.addEventListener("click", select);
-    picker.append(button);
-    return { key, button, select };
-  });
+  const controls = (onChange ? Object.entries(examples) : []).map(
+    ([key, example]) => {
+      const button = element("button", "choice", example.label);
+      button.type = "button";
+      const select = () => {
+        if (key === selected) return;
+        selected = key;
+        render();
+        onChange?.(key);
+      };
+      button.addEventListener("click", select);
+      picker.append(button);
+      return { key, button, select };
+    },
+  );
 
   function render() {
     const example = examples[selected];
@@ -115,7 +117,8 @@ export function mountPreview(container, { variant, onChange } = {}) {
   }
 
   render();
-  root.append(picker, content);
+  if (onChange) root.append(picker);
+  root.append(content);
   container.append(root);
 
   return () => {

@@ -67,13 +67,6 @@
       </div>
       <span class="context" id="case-label">Recorrido guiado</span>
       <span class="badge">Simulación local</span>
-      <a id="assistant-link" href="/asistente#dev" hidden
-        ><svg aria-hidden="true" viewBox="0 0 24 24">
-          <path
-            d="M12 3c0 6-3 9-9 9 6 0 9 3 9 9 0-6 3-9 9-9-6 0-9-3-9-9Zm7-1v5m-2.5-2.5h5"
-          /></svg
-        >Asistente</a
-      >
       <button
         id="keys"
         hidden
@@ -153,6 +146,7 @@
           <div class="scene-actions">
             <button
               id="staff-open"
+              hidden
               aria-haspopup="dialog"
               aria-controls="staff-dialog"
               title="Ampliar oficina y ajustar el límite de agentes"
@@ -273,31 +267,11 @@
           <h1 id="project-title" tabindex="-1"></h1>
           <p id="project-lesson" class="project-intro"></p>
           <div class="prompt-field">
-            <div class="prompt-head">
-              <label for="project-prompt">Prompt del proyecto</label>
-              <button id="reset-prompt" title="Restaurar el ejemplo">
-                <svg aria-hidden="true"><use href="#i-reset" /></svg>Restaurar
-              </button>
-            </div>
-            <textarea
-              id="project-prompt"
-              dir="auto"
-              rows="5"
-              autocomplete="off"
-              spellcheck="false"
-              aria-describedby="project-hint project-check"
-            ></textarea>
-            <div class="prompt-tools">
-              <button id="change-prompt">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m16 4 4 4-4 4M4 8h16m-12 4-4 4 4 4m12-4H4" /></svg
-                ><span id="change-label"></span></button
-              ><span id="prompt-length"></span>
-            </div>
+            <strong>Encargo de ejemplo</strong>
+            <p id="project-prompt" dir="auto"></p>
           </div>
-          <p id="project-hint"></p>
           <div class="interpretation" id="interpretation">
-            <b id="check-label">Requisito detectado</b
+            <b id="check-label">Objetivo</b
             ><span role="status" id="project-check"></span>
           </div>
           <button id="begin-project" class="run-primary">
@@ -305,22 +279,9 @@
             <svg aria-hidden="true"><use href="#i-arrow" /></svg>
           </button>
           <p class="project-fine" id="project-local">
-            Simulación guiada con datos ficticios. Las acciones de los agentes
-            se representan en tu navegador.
+            Simulación guiada con datos ficticios. Cuando el equipo te consulte,
+            podrás continuar o dejar el proyecto en espera.
           </p>
-          <button
-            id="send-prompt"
-            class="run-link"
-            aria-describedby="draft-transfer-hint"
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M14 3h7v7m0-7L10 14m0-9H4v15h15v-6" /></svg
-            >Abrir prompt en el asistente
-          </button>
-          <div class="sr" id="draft-transfer-hint">
-            Copia solo el prompt en otra pestaña local. El asistente espera tu
-            confirmación para enviarlo a un modelo.
-          </div>
         </div>
         <div id="project-work" hidden>
           <div class="run-meta">
@@ -353,9 +314,7 @@
                 Descargar web HTML
               </button>
               <button id="save-report">Descargar acta</button>
-              <button id="share-report">Llevar al segundo cerebro</button>
             </div>
-            <p id="report-hint" class="project-fine"></p>
           </div>
           <div class="run-navigation">
             <button
@@ -369,7 +328,7 @@
               Siguiente <svg aria-hidden="true"><use href="#i-arrow" /></svg>
             </button>
             <button id="run-approve" class="run-primary" hidden></button>
-            <button id="run-edit">Cambiar encargo</button>
+            <button id="run-choice">Volver al inicio</button>
           </div>
           <div class="run-footer">
             <button id="run-history" aria-haspopup="dialog">
@@ -385,7 +344,6 @@
             </button>
           </div>
         </div>
-        <p class="project-notice" id="transfer-status" role="status"></p>
       </section>
 
       <section
@@ -648,7 +606,7 @@
         </button>
       </div>
       <p id="map-detail" role="status"></p>
-      <button id="map-edit">Ajustar capacidad y equipo</button>
+      <button id="map-edit" hidden>Ajustar capacidad y equipo</button>
     </dialog>
     <dialog
       id="staff-dialog"
@@ -665,9 +623,9 @@
         <select id="staff-floor"></select>
       </label>
       <p id="staff-info">
-        El máximo determina el tamaño de la planta. Hay una sala de reuniones
-        por cada seis plazas y una de descanso por cada doce, redondeando hacia
-        arriba.
+        Cada oficina tiene su propio límite de agentes. Selecciona la sede o una
+        suboficina para ajustar su tamaño. Hay una sala de reuniones por cada
+        seis plazas y una de descanso por cada doce, redondeando hacia arriba.
       </p>
       <div class="hr-panel">
         <div>
@@ -716,9 +674,6 @@
       <div class="row"><span>Pausar o reanudar</span><kbd>Espacio</kbd></div>
       <div class="row"><span>Reiniciar</span><kbd>Inicio</kbd></div>
       <div class="row"><span>Último paso disponible</span><kbd>Fin</kbd></div>
-      <div class="row">
-        <span>Iniciar desde el prompt</span><kbd>Ctrl + Intro</kbd>
-      </div>
       <div class="row"><span>Vista general o cerrar</span><kbd>Esc</kbd></div>
       <p>
         Tab recorre los controles. Sobre un botón, Espacio o Intro lo activa.

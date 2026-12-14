@@ -1,7 +1,6 @@
 import { briefFor, planProject } from "./poc-briefs.mjs";
 import { mountDelivery, siteDocument } from "./poc-deliveries.mjs";
 import { mountProject, projectTeam } from "./poc-run.mjs";
-import { isDraftLink, receiveDraft, sendDraft } from "./poc-handoff.mjs";
 import { chapters as development, player, shot, shortcut } from "./tour.mjs";
 import { cases } from "./poc-cases.mjs";
 import { renderExample, teamFor } from "./poc-lab.mjs";
@@ -52,11 +51,10 @@ async function start(data, loadStage, mode) {
     showScene: showProjectScene,
     showPreview: showDelivery,
     siteDocument,
-    sendDraft,
     syncMotion: motionControls,
     reduced: () => reduced.matches,
   });
-  function selectCase(next, draft) {
+  function selectCase(next) {
     const paused = playback?.paused ?? reduced.matches;
     closePreview();
     story = next;
@@ -64,9 +62,7 @@ async function start(data, loadStage, mode) {
     $("poc").hidden = false;
     if (globalThis.location?.hash !== "#" + story.id)
       globalThis.history?.replaceState(null, "", "#" + story.id);
-    $("assistant-link").href = "/asistente#" + story.id;
-    for (const id of ["assistant-link", "keys", "restart"])
-      $(id).hidden = false;
+    for (const id of ["keys", "restart"]) $(id).hidden = false;
     chapters = story.steps.map((c) =>
       c.id === "floors" ? { ...c, seconds: 26 } : c,
     );
@@ -84,7 +80,7 @@ async function start(data, loadStage, mode) {
       else item.removeAttribute("aria-current");
     }
     if (interactive) {
-      project.select(story, draft);
+      project.select(story);
       return;
     }
     $("progress").replaceChildren();
@@ -494,7 +490,7 @@ async function start(data, loadStage, mode) {
     $("toolbar").hidden = false;
     showList(list);
   }
-  function openPreview(update) {
+  function openPreview() {
     contactCard(false);
     $("scene-heading").hidden = true;
     $("map-open").hidden = true;
@@ -503,14 +499,7 @@ async function start(data, loadStage, mode) {
     $("list").hidden = true;
     const host = $("preview-host");
     host.hidden = false;
-    unmount = mountPreview(host, {
-      variant: example.variant ?? "bakery",
-      onChange(value) {
-        manual();
-        example.variant = value;
-        update();
-      },
-    });
+    unmount = mountPreview(host);
   }
   $("preview-host").addEventListener("focusin", manual);
   $("preview-host").addEventListener("pointerdown", manual);
@@ -656,27 +645,10 @@ async function start(data, loadStage, mode) {
     frames.at(-1).filter((d) => d.state === "accepted").length +
     " de " +
     frames.at(-1).length;
-  // Se puede elegir un caso mientras llega el borrador de otra pestaña.
   $("routes").hidden = false;
-  const receiving = interactive && isDraftLink();
-  if (receiving) {
-    // Acknowledge only after the actual input accepts the text. A manual
-    // case change during the handshake always wins over an incoming draft.
-    await receiveDraft("office", ({ caseId, prompt }) => {
-      const target = catalog.find((entry) => entry.id === caseId);
-      if (story || !target || globalThis.location?.hash) return false;
-      selectCase(target, prompt);
-      return $("project-prompt").value === prompt.replace(/\r\n?/g, "\n");
-    }).catch(() => null);
-  }
-  if (!story) {
-    const hash = globalThis.location?.hash.slice(1);
-    const requested = hash === "personal" ? "finance" : hash;
-    selectCase(catalog.find((entry) => entry.id === requested) ?? catalog[0]);
-    if (receiving)
-      $("transfer-status").textContent =
-        "No se pudo recuperar el prompt. Abre otra vez el proyecto desde el asistente.";
-  }
+  const hash = globalThis.location?.hash.slice(1);
+  const requested = hash === "personal" ? "finance" : hash;
+  selectCase(catalog.find((entry) => entry.id === requested) ?? catalog[0]);
   reduced.addEventListener("change", () => {
     playback.motion(reduced.matches);
     controls();
@@ -737,11 +709,9 @@ export async function openGuide(
     if (!response.ok) throw new Error();
     await start(await response.json(), loadStage, mode);
   } catch {
-    if (isDraftLink())
+    if (globalThis.location?.hash.startsWith("#draft="))
       window.history.replaceState(null, "", window.location.pathname);
     for (const id of ["keys", "restart", "routes", "poc"]) $(id).hidden = true;
-    $("assistant-link").href = "/asistente";
-    $("assistant-link").hidden = false;
     $("loading").hidden = false;
     $("loading").textContent =
       "No se pudo abrir la guía. Comprueba el servidor local y recarga la página.";

@@ -112,7 +112,10 @@ export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
     const floor = officeLevel(story, team, scene);
     active = office(story, floor);
     active.floor = floor;
-    active.changeable = interactive && story.id === "consulting";
+    active.canConfigure = story.id === "consulting";
+    active.changeable = interactive && active.canConfigure;
+    $("staff-open").hidden = $("map-edit").hidden = !active.canConfigure;
+    if (dialog.open && !active.canConfigure) dialog.close();
     active.name =
       floor < 0
         ? story.id === "consulting"
@@ -186,6 +189,7 @@ export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
     mount();
   };
   $("staff-open").onclick = () => {
+    if (!active?.canConfigure || dialog.open) return;
     manual();
     mount();
     dialog.showModal();

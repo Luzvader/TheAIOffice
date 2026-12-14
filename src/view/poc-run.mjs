@@ -42,7 +42,6 @@ export function mountProject({
   showScene,
   showPreview,
   siteDocument,
-  sendDraft,
   download = saveFile,
   syncMotion = () => {},
 }) {
@@ -53,16 +52,13 @@ export function mountProject({
   const bind = (id, fn) => {
     $(id).onclick = fn;
   };
-  const prompt = $("project-prompt");
   const rail = $("run-rail");
-  const status = $("transfer-status");
   let story,
     brief,
+    plan,
     run = null,
     last,
     previous,
-    savedPrompt,
-    transfer,
     preview;
   const speaker = (step) => {
     const person = staff[step.actor - 1];
@@ -72,73 +68,33 @@ export function mountProject({
       .filter(Boolean)
       .join(" · ");
   };
-  function validate() {
-    const plan = planProject(story.id, prompt.value);
-    const invalid = !!plan.error;
-    $("begin-project").disabled = invalid;
-    prompt.setAttribute("aria-invalid", String(invalid));
-    $("interpretation").dataset.invalid = String(invalid);
-    text("check-label", invalid ? "Revisa el prompt" : "Requisito detectado");
-    text("project-check", plan.error ?? plan.summary);
-    text("prompt-length", [...prompt.value].length + " / 2000");
-    const externalOK =
-      prompt.value.trim() &&
-      prompt.value.isWellFormed() &&
-      [...prompt.value].length <= 2000;
-    $("send-prompt").disabled = !!transfer || !externalOK;
-    text(
-      "change-label",
-      prompt.value === brief.alternative
-        ? savedPrompt === undefined
-          ? "Volver al ejemplo"
-          : "Recuperar mi prompt"
-        : prompt.value === brief.prompt
-          ? brief.change
-          : "Usar ejemplo alternativo",
-    );
-    return plan;
-  }
-  function fill(value) {
-    status.textContent = "";
-    prompt.value = value;
-    validate();
-  }
-  function resetTransfer() {
-    transfer = null;
-    status.textContent = "";
-    $("share-report").disabled = false;
-  }
   function focus(id) {
     $(id).focus({ preventScroll: true });
   }
   function draft() {
     run = null;
     preview = null;
-    resetTransfer();
     $("project-draft").hidden = false;
     $("project-work").hidden = true;
     rail.hidden = true;
     rail.replaceChildren();
     text("record-content", "");
     text("run-previous", "");
-    validate();
+    text("project-prompt", brief.prompt);
+    plan = planProject(story.id, brief.prompt);
+    $("begin-project").disabled = !!plan.error;
+    text("project-check", plan.error ?? plan.summary);
     showScene(null);
   }
-  function select(next, incoming) {
-    if (story === next && incoming === undefined) return resume();
+  function select(next) {
+    if (story === next) return resume();
     story = next;
     brief = briefFor(story.id);
-    savedPrompt = undefined;
     last = previous = null;
     text("project-feature", brief.feature);
     text("project-title", brief.title);
     text("project-lesson", brief.lesson);
-    text("project-hint", brief.hint);
-    prompt.value = incoming ?? brief.prompt;
     draft();
-    if (incoming !== undefined)
-      status.textContent =
-        "Prompt recibido del asistente. Revísalo antes de iniciar.";
     text("announce", story.label + ". " + brief.feature + ". " + brief.lesson);
   }
   function resume() {
@@ -148,19 +104,12 @@ export function mountProject({
       render();
     }
   }
-  function edit() {
+  function restart() {
     draft();
-    focus("project-prompt");
-    prompt.scrollIntoView({ block: "nearest" });
+    focus("project-title");
   }
   function begin() {
-    if (run) return;
-    const plan = validate();
-    if (plan.error) {
-      focus("project-prompt");
-      return;
-    }
-    resetTransfer();
+    if (run || plan.error) return;
     previous = last;
     run = projectRun(plan, reduced());
     $("project-draft").hidden = true;
@@ -254,11 +203,11 @@ export function mountProject({
     const { current: step, index, plan, waiting, complete } = run;
     const { steps } = plan;
     const label = String(index + 1) + " / " + steps.length;
-    const hold = plan.status === "hold";
+    const hold = run.deferred || plan.status === "hold";
     const actor = speaker(step);
     const moveFocus =
       $("project-work").contains(doc.activeElement) &&
-      !["run-next", "run-auto", "run-back", "run-edit"].some(
+      !["run-next", "run-auto", "run-back", "run-choice"].some(
         (id) => $(id) === doc.activeElement,
       );
     for (const [i, button] of Array.from(rail.children).entries()) {
@@ -306,29 +255,18 @@ export function mountProject({
       step.preview?.type === "site" &&
       step.preview.version === 2
     );
-    text("run-edit", waiting ? "Modificar encargo" : "Editar prompt");
+    text("run-choice", waiting ? "Dejar en espera" : "Volver al inicio");
     if (waiting) {
       text("gate-title", step.gate.question);
       text("gate-reason", step.gate.reason);
       text("run-approve", step.gate.approve);
     }
     if (complete) {
-      last = plan.outcome;
-      text("run-outcome", plan.outcome);
+      last = run.outcome;
+      text("run-outcome", run.outcome);
       $("run-result").dataset.hold = String(hold);
-      $("run-previous").hidden = !previous;
+      $("run-previous").hidden = !previous || previous === last;
       text("run-previous", previous ? "Antes · " + previous : "");
-      const personal = story.id === "personal";
-      text(
-        "share-report",
-        personal ? "Recordar este presupuesto" : "Llevar al segundo cerebro",
-      );
-      text(
-        "report-hint",
-        personal
-          ? "Abre el prompt en el asistente. Guárdalo en el cuaderno y reutilízalo el próximo mes."
-          : "Abre un resumen en el asistente. Tú decides si lo guardas en el cuaderno.",
-      );
     }
     controls();
     showScene(run);
@@ -339,13 +277,12 @@ export function mountProject({
   }
   function move(action) {
     if (run && action()) {
-      status.textContent = "";
       render();
     }
   }
   function command(name) {
     if (name === "restart") {
-      edit();
+      restart();
       return true;
     }
     if (!run) return name === "next" || name === "back" || name === "last";
@@ -356,74 +293,11 @@ export function mountProject({
     return true;
   }
 
-  async function transferDraft(fromResult) {
-    if (transfer || (fromResult ? !run?.complete : run !== null)) return;
-    const value =
-      fromResult && story.id !== "personal"
-        ? [
-            run.plan.summary,
-            run.plan.outcome,
-            ...run.current.rows.map((row) => row.join(" · ")),
-          ].join("\n")
-        : prompt.value;
-    if (!value.trim() || [...value].length > 2000 || !value.isWellFormed())
-      return;
-    const job = (transfer = {});
-    const button = $(fromResult ? "share-report" : "send-prompt");
-    button.disabled = true;
-    status.textContent = "Abriendo el asistente local…";
-    let received = false;
-    try {
-      received = await sendDraft("assistant", {
-        caseId: story.id,
-        prompt: value,
-      });
-    } catch {
-      /* Keep the editable draft in this tab. */
-    }
-    if (job !== transfer) return;
-    transfer = null;
-    button.disabled = false;
-    if (!run) validate();
-    if (!fromResult && prompt.value !== value) return;
-    status.textContent = received
-      ? "La otra pestaña recibió el texto. Comprueba el borrador antes de continuar."
-      : "No se pudo copiar. Permite abrir una pestaña local y vuelve a intentarlo.";
-  }
-  prompt.oninput = () => {
-    savedPrompt = undefined;
-    status.textContent = "";
-    validate();
-  };
-  prompt.onkeydown = (e) => {
-    if (
-      e.key === "Enter" &&
-      (e.ctrlKey || e.metaKey) &&
-      !e.isComposing &&
-      !e.repeat
-    ) {
-      e.preventDefault();
-      begin();
-    }
-  };
   bind("begin-project", begin);
-  bind("reset-prompt", () => {
-    savedPrompt = undefined;
-    fill(brief.prompt);
+  bind("run-choice", () => {
+    if (run?.waiting) move(() => run.defer());
+    else restart();
   });
-  bind("change-prompt", () => {
-    if (prompt.value === brief.alternative) {
-      const initial = savedPrompt ?? brief.prompt;
-      savedPrompt = undefined;
-      fill(initial);
-    } else {
-      savedPrompt = prompt.value === brief.prompt ? undefined : prompt.value;
-      fill(brief.alternative);
-    }
-  });
-  bind("send-prompt", () => transferDraft(false));
-  bind("share-report", () => transferDraft(true));
-  bind("run-edit", edit);
   bind("run-approve", () => move(() => run.approve()));
   bind("run-next", () => command("next"));
   bind("run-back", () => command("back"));
@@ -477,7 +351,6 @@ export function mountProject({
     hide() {
       run?.manual();
       rail.hidden = true;
-      resetTransfer();
     },
   };
 }

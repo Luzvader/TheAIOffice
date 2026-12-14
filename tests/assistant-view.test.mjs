@@ -165,12 +165,12 @@ async function setup({
   return { get, click, change, submit, unlock, calls, events, page };
 }
 
-test("la guía enlaza al caso actual, sin cargar la memoria, y el asistente enlaza de vuelta", async () => {
-  const guide = await source("poc.html");
-  assert.match(guide, /href="\/asistente#dev"/);
-  const js = await source("poc.mjs");
-  assert.match(js, /["']\/asistente#["'] \+ story.id/);
-  assert.doesNotMatch(js, /brain\.mjs/);
+test("la página independiente del asistente permanece fuera de la guía", async () => {
+  assert.doesNotMatch(await source("poc.html"), /asistente|assistant/i);
+  assert.doesNotMatch(
+    await source("poc.mjs"),
+    /brain\.mjs|assistant-link|poc-handoff/,
+  );
   const html = await source("assistant.html");
   for (const path of ["/assistant.css", "/assistant.mjs", "/#dev"])
     assert.ok(html.includes(path));
@@ -1003,7 +1003,7 @@ test("la lectura que falla tras cancelar una confirmación no bloquea la siguien
   );
 });
 
-test("la guía conserva los seis casos al volver del asistente, cambiar y recargar", async (t) => {
+test("la guía conserva los seis casos al cambiar y recargar", async (t) => {
   const { openGuide } = await import("../src/view/poc.mjs");
   await import("../src/view/assistant.mjs");
   const { story } = await import("../examples/poc.mjs");
@@ -1072,12 +1072,6 @@ test("la guía conserva los seis casos al volver del asistente, cambiar y recarg
   for (const id of ["web", "soc", "sysadmin", "finance", "consulting", "dev"]) {
     nodes.get("choose-" + id).click();
     assert.equal(location.hash, "#" + id);
-    await reload(id);
-    const target = new URL(nodes.get("assistant-link").href, location);
-    assert.equal(target.pathname, "/asistente");
-    const assistant = await setup({ hash: target.hash });
-    assert.equal(assistant.get("case").value, id);
-    location.href = new URL(assistant.get("guide").href, location).href;
     await reload(id);
   }
 });
