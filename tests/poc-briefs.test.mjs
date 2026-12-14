@@ -100,8 +100,12 @@ function assertPlan(id, plan) {
   for (const [index, step] of plan.steps.entries()) {
     assert.ok(stepKeys.every((key) => Object.hasOwn(step, key)));
     assert.ok(
-      Object.keys(step).every((key) =>
-        [...stepKeys, "gate", "floor", "preview", "demoLimit"].includes(key),
+      Object.keys(step).every(
+        (key) =>
+          [...stepKeys, "gate", "floor", "preview", "demoLimit"].includes(
+            key,
+          ) ||
+          (id === "sysadmin" && key === "assignments"),
       ),
     );
     text(step.label, 16);
@@ -227,6 +231,45 @@ test("sistemas reintenta con copia íntegra y valida el volumen indicado", () =>
     "100 registros o 200 registros",
     "Recuperar inventario",
   );
+});
+
+test("Sistemas coordina tres equipos sin adelantar el segundo turno", () => {
+  const { steps } = hasResult("sysadmin", variants.sysadmin);
+  assert.deepEqual(
+    steps.map((s) => s.label),
+    [
+      "Inventario",
+      "Respaldo",
+      "Parada",
+      "Respaldo válido",
+      "Réplica",
+      "Supervisión",
+      "Rotación",
+      "Guardia",
+    ],
+  );
+  assert.ok(steps[2].gate);
+  for (const step of steps) {
+    assert.deepEqual(
+      step.assignments.map((a) => a.actor),
+      [3, 4, 5],
+    );
+    for (const { task } of step.assignments) text(task, 65);
+  }
+  assert.match(steps[3].assignments[0].task, /240/);
+  for (const [index, node] of [
+    [4, "BD-B"],
+    [6, "BD-A"],
+  ]) {
+    const [db, server, logs] = steps[index].assignments;
+    for (const { task } of [db, server, logs]) assert.ok(task.includes(node));
+    assert.match(db.task, /motor/i);
+    assert.match(server.task, /parche/i);
+    assert.match(logs.task, /retraso|reinicio/i);
+  }
+  assert.match(steps[5].assignments[1].task, /espera/i);
+  assert.match(steps[5].assignments[2].task, /sincron/i);
+  assert.match(steps[7].assignments[2].task, /ambos nodos/i);
 });
 
 test("el parte defensivo limita lo que pasa al otro turno", () => {
