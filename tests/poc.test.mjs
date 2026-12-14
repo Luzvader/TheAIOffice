@@ -1913,16 +1913,27 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
   assert.equal(board.hidden, true);
   click("run-approve");
   assert.equal(board.hidden, false);
-  assert.equal(get("staff-count").textContent, "8/12");
+  assert.equal(get("staff-count").textContent, "11/12");
   const scene = camera.scenes.at(-1);
   assert.deepEqual(
     scene.staff.slice(5).map((p) => p.team),
-    ["BBDD", "Servidores", "Logs"],
+    ["BBDD", "BBDD", "Servidores", "Servidores", "Logs", "Logs"],
   );
   for (const person of scene.staff.slice(5))
     assert.equal(scene.sample(person).action, "type");
+  for (const lead of scene.staff.slice(2, 5)) {
+    assert.equal(lead.role, "leader");
+    const agents = scene.staff.filter(
+      (p) => p.role === "specialist" && p.group === lead.id,
+    );
+    assert.equal(agents.length, 2);
+    for (const agent of agents) {
+      assert.equal(agent.team, lead.team);
+      assert.ok(roster().includes(agent.name + " · " + lead.team));
+    }
+  }
   click("map-open");
-  assert.match(get("map-summary").textContent, /8 de 12/);
+  assert.match(get("map-summary").textContent, /11 de 12/);
   click("map-close");
   const tasks = () =>
     get("team-tasks").children.map((row) =>
@@ -1930,7 +1941,11 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
     );
   assert.deepEqual(
     tasks().map(([name]) => name),
-    ["Lía · BBDD", "Omar · Servidores", "Ada · Logs"],
+    [
+      "Lía · Team Leader de BBDD",
+      "Omar · Team Leader de Servidores",
+      "Ada · Team Leader de Logs",
+    ],
   );
   assert.deepEqual(
     roster().slice(2, 5),
@@ -1945,6 +1960,19 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
   assert.ok(replica.every(([, task]) => task.includes("BD-B")));
   assert.equal(camera.follow, undefined);
   assert.equal(camera.room.id, "desks");
+  const details = replica.flatMap((row) => row.slice(2));
+  assert.equal(details.length, 6);
+  assert.equal(new Set(details.map((line) => line.split(" · ")[0])).size, 6);
+  for (const line of details)
+    assert.ok(
+      get("people").children.some(
+        (row) =>
+          line ===
+          row.children[1].textContent.split(" · ")[0] +
+            " · " +
+            row.children[2].textContent,
+      ),
+    );
   click("run-next");
   const supervision = tasks();
   assert.match(supervision[1][1], /espera/i);
@@ -1962,12 +1990,13 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
   const report = get("record-content").textContent;
   for (const [name, task] of [...replica, ...supervision, ...tasks()])
     assert.ok(report.includes(name + " · " + task));
+  for (const line of details) assert.ok(report.includes(line));
   click("record-close");
   click("run-next");
   assert.equal(board.hidden, true);
   assert.equal(roster().length, 5);
   click("run-back");
-  assert.equal(roster().length, 8);
+  assert.equal(roster().length, 11);
   click("run-next");
   click("run-choice");
   assert.equal(board.hidden, true);
@@ -1990,6 +2019,6 @@ test("al aplazar Sistemas sin WebGL no se forman los equipos temporales", async 
   assert.equal(get("run-teams")?.hidden, true);
   click("run-history");
   const report = get("record-content").textContent;
-  assert.doesNotMatch(report, /Ada · Logs/);
+  assert.doesNotMatch(report, /Team Leader/);
   assert.doesNotMatch(report, /v5|09:07|09:12/);
 });
