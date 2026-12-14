@@ -2022,3 +2022,26 @@ test("al aplazar Sistemas sin WebGL no se forman los equipos temporales", async 
   assert.doesNotMatch(report, /Team Leader/);
   assert.doesNotMatch(report, /v5|09:07|09:12/);
 });
+
+test("Desarrollo muestra la delegación de la CEO al Team Leader y de este a sus agentes", async (t) => {
+  const { get, click, roster } = await textGuide(t, true, { projects: true });
+  click("choose-dev");
+  click("begin-project");
+  assert.equal(get("run-speaker").textContent, "Vera · CEO");
+  assert.match(get("run-action").textContent, /Nico.*Team Leader/);
+  assert.match(get("run-artifact").textContent, /CEO → Team Leader/);
+  click("run-next");
+  assert.equal(get("run-speaker").textContent, "Nico · Team Leader");
+  assert.deepEqual(roster().slice(1, 4), [
+    "Nico · Team Leader",
+    "Lía · Desarrollo",
+    "Omar · Pruebas",
+  ]);
+  assert.match(get("run-artifact").textContent, /Team Leader → Agentes/);
+  click("run-history");
+  const report = get("record-content").textContent;
+  assert.match(
+    report,
+    /Vera · CEO[\s\S]*Nico · Team Leader[\s\S]*Lía · .*formulario[\s\S]*Omar · .*pruebas/,
+  );
+});
