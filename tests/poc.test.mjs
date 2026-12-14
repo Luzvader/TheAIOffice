@@ -1906,7 +1906,24 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
   click("choose-sysadmin");
   click("begin-project");
   const board = get("run-teams");
-  assert.ok(board && !board.hidden);
+  assert.ok(board && board.hidden);
+  assert.equal(roster().length, 5);
+  click("run-next");
+  click("run-next");
+  assert.equal(board.hidden, true);
+  click("run-approve");
+  assert.equal(board.hidden, false);
+  assert.equal(get("staff-count").textContent, "8/12");
+  const scene = camera.scenes.at(-1);
+  assert.deepEqual(
+    scene.staff.slice(5).map((p) => p.team),
+    ["BBDD", "Servidores", "Logs"],
+  );
+  for (const person of scene.staff.slice(5))
+    assert.equal(scene.sample(person).action, "type");
+  click("map-open");
+  assert.match(get("map-summary").textContent, /8 de 12/);
+  click("map-close");
   const tasks = () =>
     get("team-tasks").children.map((row) =>
       row.children.map((cell) => cell.textContent),
@@ -1916,12 +1933,13 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
     ["Lía · BBDD", "Omar · Servidores", "Ada · Logs"],
   );
   assert.deepEqual(
-    roster().slice(2),
+    roster().slice(2, 5),
     tasks().map(([name]) => name),
   );
+  click("run-back");
+  assert.equal(board.hidden, true);
+  assert.equal(roster().length, 5);
   click("run-next");
-  click("run-next");
-  click("run-approve");
   click("run-next");
   const replica = tasks();
   assert.ok(replica.every(([, task]) => task.includes("BD-B")));
@@ -1946,25 +1964,32 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
     assert.ok(report.includes(name + " · " + task));
   click("record-close");
   click("run-next");
-  assert.match(tasks()[2][1], /ambos nodos/);
+  assert.equal(board.hidden, true);
+  assert.equal(roster().length, 5);
+  click("run-back");
+  assert.equal(roster().length, 8);
+  click("run-next");
   click("run-choice");
   assert.equal(board.hidden, true);
   click("begin-project");
+  click("run-next");
+  click("run-next");
+  click("run-approve");
   click("choose-dev");
   click("begin-project");
   assert.equal(board.hidden, true);
 });
 
-test("al aplazar Sistemas sin WebGL solo se ve el reparto previo al cambio", async (t) => {
+test("al aplazar Sistemas sin WebGL no se forman los equipos temporales", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
   click("choose-sysadmin");
   click("begin-project");
   click("run-next");
   click("run-next");
   click("run-choice");
-  assert.equal(get("run-teams")?.hidden, false);
+  assert.equal(get("run-teams")?.hidden, true);
   click("run-history");
   const report = get("record-content").textContent;
-  assert.match(report, /Ada · Logs/);
+  assert.doesNotMatch(report, /Ada · Logs/);
   assert.doesNotMatch(report, /v5|09:07|09:12/);
 });

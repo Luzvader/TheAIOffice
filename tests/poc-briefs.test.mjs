@@ -233,15 +233,14 @@ test("sistemas reintenta con copia íntegra y valida el volumen indicado", () =>
   );
 });
 
-test("el encargo de Sistemas reparte el mantenimiento entre tres equipos", () => {
-  const { prompt } = briefFor("sysadmin");
-  assert.match(prompt, /tres equipos en paralelo/i);
-  assert.match(prompt, /BBDD.*reservas.*120 registros/i);
+test("Sistemas anuncia los equipos dinámicos sin pedirlos en el encargo", () => {
+  const { prompt, lesson } = briefFor("sysadmin");
+  assert.match(lesson, /crea.*equipos.*paralelo/i);
+  assert.doesNotMatch(prompt, /equipo|asigna|reparte/i);
   assert.match(
     prompt,
-    /Servidores.*parche.*Windows Server.*reinicia por turnos/i,
+    /reservas.*Windows Server.*120 registros.*parche.*reinicia por turnos.*Event Logs.*durante/i,
   );
-  assert.match(prompt, /Logs.*vigila.*Event Logs.*durante/i);
 });
 
 test("Sistemas coordina tres equipos sin adelantar el segundo turno", () => {
@@ -260,7 +259,13 @@ test("Sistemas coordina tres equipos sin adelantar el segundo turno", () => {
     ],
   );
   assert.ok(steps[2].gate);
-  for (const step of steps) {
+  assert.ok(steps.slice(0, 3).every((step) => !step.assignments));
+  assert.equal(steps[7].assignments, undefined);
+  for (const step of steps.slice(3, 7)) {
+    assert.deepEqual(
+      step.assignments.map((a) => a.team),
+      ["BBDD", "Servidores", "Logs"],
+    );
     assert.deepEqual(
       step.assignments.map((a) => a.actor),
       [3, 4, 5],
@@ -280,7 +285,7 @@ test("Sistemas coordina tres equipos sin adelantar el segundo turno", () => {
   }
   assert.match(steps[5].assignments[1].task, /espera/i);
   assert.match(steps[5].assignments[2].task, /sincron/i);
-  assert.match(steps[7].assignments[2].task, /ambos nodos/i);
+  assert.match(steps[7].action, /ambos nodos/i);
 });
 
 test("el parte defensivo limita lo que pasa al otro turno", () => {
