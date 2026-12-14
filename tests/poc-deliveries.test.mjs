@@ -122,16 +122,16 @@ test("el boceto y la portada terminada muestran el contenido de cada cliente", (
 
     mountDelivery(host, { type: "site", variant, version: 2 });
     assert.doesNotMatch(host.textContent, /Boceto/);
-    assert.match(
-      host.textContent,
-      /Pago de prueba aceptado · Sin cargos reales/,
-    );
+    assert.match(host.textContent, /Tu ensayo · Sin cargos reales/);
     assert.ok(host.textContent.includes(feature));
     assert.notEqual(host.children[0].className, sketch.className);
     const html = siteDocument(variant);
     for (const node of all(
       host,
-      (item) => item.children.length === 0 && item.textContent,
+      (item) =>
+        item.children.length === 0 &&
+        item.textContent &&
+        item.parent.className !== "delivery-trial",
     )) {
       assert.ok(html.includes(node.textContent), node.textContent);
     }
@@ -166,7 +166,7 @@ test("cada web cierra el boceto, la portada y la descarga con su propia oferta y
       assert.ok(footer.textContent.includes(service));
       assert.equal(host.children[0].children.at(-1), footer);
       assert.equal(
-        all(host, (node) => ["a", "button", "form"].includes(node.tag)).length,
+        all(host, (node) => ["a", "form"].includes(node.tag)).length,
         0,
       );
     }
@@ -253,4 +253,28 @@ test("limpiar una entrega solo retira su árbol y desconecta sus botones", () =>
   button.click();
   assert.equal(signup.textContent, before);
   assert.deepEqual(host.children, [sibling]);
+});
+
+test("la tienda permite ensayar un rechazo y reintentar sin cargos", () => {
+  const host = createHost();
+  const show = (version) =>
+    mountDelivery(host, { type: "site", variant: "bakery", version });
+  const clear = show(1);
+  const buttons = () => all(host, (node) => node.tag === "button");
+  assert.equal(buttons().length, 0);
+  clear();
+  const close = show(2);
+  const [detached] = buttons();
+  close();
+  detached.click();
+  assert.equal(detached.textContent, "Probar pago");
+  show(2);
+  const [pay] = buttons();
+  assert.equal(pay.textContent, "Probar pago");
+  pay.click();
+  assert.match(host.textContent, /Rechazado · Pedido pendiente/);
+  assert.equal(pay.textContent, "Reintentar pago");
+  pay.click();
+  assert.match(host.textContent, /Aceptado · Pedido confirmado/);
+  assert.equal(pay.disabled, true);
 });

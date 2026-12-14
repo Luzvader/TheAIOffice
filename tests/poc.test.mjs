@@ -870,7 +870,9 @@ test("un proyecto arranca con el encargo fijo, sigue el puesto activo y la guía
   assert.equal(get("run-index").textContent, "5 / 7");
   assert.equal(get("delivery-view").hidden, true);
   click("run-next");
-  click("run-next");
+  assert.equal(get("run-approve").textContent, "Autorizar despliegue");
+  assert.equal(get("run-next").hidden, true);
+  click("run-approve");
   assert.match(get("run-outcome").textContent, /Muestra aviso/);
   assert.equal(get("delivery-view").hidden, false);
   click("view-first");
@@ -915,7 +917,7 @@ test("sin WebGL se puede continuar o aplazar cada uno de los seis proyectos", as
           click(second && !required ? "run-choice" : "run-approve");
         } else click("run-next");
       }
-      assert.equal(approvals, 1, id);
+      assert.equal(approvals, id === "dev" && !second ? 2 : 1, id);
       assert.equal(get("run-result").hidden, false, id);
       if (id === "consulting") {
         assert.deepEqual(

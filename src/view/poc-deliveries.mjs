@@ -137,7 +137,7 @@ function mountSignup(host, { version, required }) {
   };
 }
 
-function siteContent(variant, sketch, heading, tag) {
+function siteContent(variant, sketch, heading, tag, trial) {
   const site = sites[variant];
   const subheading = heading === "h1" ? "h2" : "h4";
   return tag(
@@ -159,13 +159,14 @@ function siteContent(variant, sketch, heading, tag) {
               ? "Pedido · 1 pan de masa madre"
               : "Pedido · 1 consulta de diseño",
           ),
-          tag(
-            "strong",
-            "delivery-site-detail-title",
-            sketch
-              ? "Pago pendiente · Falta la pasarela"
-              : "Pago de prueba aceptado · Sin cargos reales",
-          ),
+          trial ??
+            tag(
+              "strong",
+              "delivery-site-detail-title",
+              sketch
+                ? "Pago pendiente · Falta la pasarela"
+                : "Pago de prueba aceptado · Sin cargos reales",
+            ),
         ]),
         tag("div", "delivery-site-art", [], true),
       ]),
@@ -183,10 +184,47 @@ function siteContent(variant, sketch, heading, tag) {
   );
 }
 
+function paymentTrial(document, signal) {
+  const panel = makeElement(document, "div", "delivery-trial");
+  const status = makeElement(
+    document,
+    "div",
+    "",
+    "Tu ensayo · Sin cargos reales",
+  );
+  status.setAttribute("role", "status");
+  const pay = makeElement(
+    document,
+    "button",
+    "delivery-signup-button",
+    "Probar pago",
+  );
+  pay.type = "button";
+  let rejected = false;
+  pay.addEventListener(
+    "click",
+    () => {
+      if (!rejected) {
+        rejected = true;
+        status.textContent = "Rechazado · Pedido pendiente";
+        pay.textContent = "Reintentar pago";
+      } else {
+        status.textContent = "Aceptado · Pedido confirmado · Sin cargos reales";
+        pay.textContent = "Pago completado";
+        pay.disabled = true;
+      }
+    },
+    { signal },
+  );
+  panel.append(status, pay);
+  return panel;
+}
+
 export function mountDelivery(host, preview) {
   const validated = validatePreview(preview);
   if (validated.type === "signup") return mountSignup(host, validated);
 
+  const controller = new AbortController();
   const root = siteContent(
     validated.variant,
     validated.version === 1,
@@ -198,9 +236,15 @@ export function mountDelivery(host, preview) {
       else node.textContent = content;
       return node;
     },
+    validated.version === 2
+      ? paymentTrial(host.ownerDocument, controller.signal)
+      : null,
   );
   host.append(root);
-  return () => root.remove();
+  return () => {
+    controller.abort();
+    root.remove();
+  };
 }
 
 const downloadStyles = `

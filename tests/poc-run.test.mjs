@@ -528,3 +528,28 @@ test("la demostración obligatoria no sustituye la aprobación del proyecto", as
     assert.doesNotMatch(report(), /Producción simulada|Piloto aceptado/);
   }
 });
+
+test("corregir el alta no concede permiso para publicar", async () => {
+  const { briefFor, planProject } = await import("../src/view/poc-briefs.mjs");
+  const { projectRun, projectReport } = await timeline();
+  const plan = planProject("dev", briefFor("dev").prompt);
+  for (const defer of [true, false]) {
+    const run = projectRun(plan, false);
+    while (!run.waiting && !run.complete) run.next();
+    assert.equal(run.current.gate.approve, "Pedir la corrección");
+    run.approve();
+    while (!run.waiting && !run.complete) run.next();
+    assert.equal(run.waiting, true);
+    assert.equal(run.current.gate.approve, "Autorizar despliegue");
+    run.tick(120);
+    assert.equal(run.next(), false);
+    assert.equal(run.approved, false);
+    if (defer) run.defer();
+    else run.approve();
+    assert.equal(run.approved, !defer);
+    assert.equal(
+      projectReport(run, () => "QA").includes("Publico el alta"),
+      !defer,
+    );
+  }
+});

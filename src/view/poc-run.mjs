@@ -221,7 +221,9 @@ export function mountProject({
     text(
       "run-phase",
       waiting
-        ? "Tu decisión"
+        ? step.gate.required
+          ? "Paso obligatorio"
+          : "Tu decisión"
         : complete
           ? hold
             ? "En espera"

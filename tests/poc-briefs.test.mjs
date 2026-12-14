@@ -11,6 +11,19 @@ const ids = [
   "web",
   "consulting",
 ];
+const variants = {
+  dev: "Desarrolla el alta de huéspedes para reservar un hotel desde el móvil. Usa correo opcional, conserva el nombre y simula el flujo CI/CD hasta producción.",
+  sysadmin:
+    "Actualiza las bases de datos de reservas en Windows Server. Valida 240 registros, aplica el parche, reinicia por turnos y mantén la vigilancia.",
+  soc: "Investiga una alerta de TheHive con 12 eventos ficticios. Simula la contención, la limpieza y la prevención. Entrega un parte con referencia interna.",
+  finance:
+    "Simula la gestión de una cartera con 10.000 € en acciones, 8.000 € en bonos y 5.000 € en efectivo. Cierre previo de 23.000 €. Reacciona a cambios del mercado y audita el saldo.",
+  personal:
+    "Repite el presupuesto de mayo con un objetivo mensual de 1.450 €. Conserva los 2.100 € de ingresos y los gastos de 900 €, 440 € y 200 €.",
+  web: "Recibe por chatbot el encargo de un estudio de arquitectura, Estudio Umbral. Presenta Casa Patio y simula la compra de estudioumbral.example, el despliegue y el soporte.",
+  consulting:
+    "Como CEO, coordina el portal de reservas de un hotel entre cuatro suboficinas. Revisa el piloto con un límite de 1.350 € y detén la entrega si se supera.",
+};
 const legacyPrompts = [
   "Planifica la mejora de un formulario de alta móvil. Si falta el correo, conserva el nombre y muestra un aviso. Incluye dos pruebas de aceptación.",
   "Organiza un ensayo de recuperación de un inventario ficticio de 120 registros. La copia es de las 08:55 y la parada comienza a las 09:00. Define qué comprobar antes de reabrir.",
@@ -25,9 +38,6 @@ const limits = {
   feature: 30,
   lesson: 90,
   prompt: 200,
-  alternative: 200,
-  hint: 80,
-  change: 26,
 };
 const stepKeys = [
   "label",
@@ -79,7 +89,7 @@ function assertPlan(id, plan) {
   assert.equal(plan.steps.at(-1).frame, plan.status === "done" ? 5 : 4);
   const gates = plan.steps.filter((step) => Object.hasOwn(step, "gate"));
   const guided = ["web", "consulting"].includes(id);
-  assert.equal(gates.length, guided ? 2 : 1);
+  assert.equal(gates.length, guided || id === "dev" ? 2 : 1);
   for (const [i, step] of gates.entries()) {
     assert.notEqual(step, plan.steps.at(-1));
     assert.equal(!!step.gate.required, guided && i === 0);
@@ -122,13 +132,13 @@ for (const [index, id] of ids.entries()) {
     const brief = briefFor(id);
     assert.deepEqual(Object.keys(brief).sort(), Object.keys(limits).sort());
     for (const [key, limit] of Object.entries(limits)) text(brief[key], limit);
-    assert.ok(brief.prompt.length >= 100 && brief.alternative.length >= 100);
+    assert.ok(brief.prompt.length >= 100 && variants[id].length >= 100);
     const original = hasResult(id, brief.prompt);
     assert.deepEqual(
       hasResult(id, brief.prompt + " Nota del usuario: PRIVADO."),
       original,
     );
-    const alternative = hasResult(id, brief.alternative);
+    const alternative = hasResult(id, variants[id]);
     assertPlan(id, original);
     assertPlan(id, alternative);
     assertPlan(id, hasResult(id, legacyPrompts[index]));
@@ -444,7 +454,7 @@ test("el parte rechaza alternativas incompletas y negaciones de referencia", () 
 });
 
 test("borrar solo la última cifra de gasto deja una lista incompleta", () => {
-  const { alternative } = briefFor("personal");
+  const alternative = variants.personal;
   const incomplete = alternative.replace("200 €", "€");
   assert.notEqual(incomplete, alternative);
   rejects("personal", incomplete, "Objetivo 1600 €. Gastos: 900 € y.");
@@ -498,7 +508,8 @@ test("los proyectos reproducen procesos completos con aprobación antes del impa
     ],
     ["consulting", ["CEO", "hotel", "CI/CD", "SOC"], ["piloto"]],
   ]) {
-    const { prompt, alternative } = briefFor(id);
+    const { prompt } = briefFor(id);
+    const alternative = variants[id];
     for (const input of [prompt, alternative]) {
       const { steps } = hasResult(id, input);
       const gate = steps.findIndex((s) => s.gate && !s.gate.required);
