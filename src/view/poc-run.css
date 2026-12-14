@@ -884,28 +884,6 @@
   font-size: 13px;
   margin-top: 2px;
 }
-.hr-panel button:not(.run-link) {
-  min-height: 40px;
-  padding: 7px 12px;
-  background: #65487b;
-  color: white;
-  font-size: 14px;
-  border-color: transparent;
-}
-.hr-panel button:not(.run-link):enabled:hover {
-  background: #4b345c;
-}
-.hr-panel button:disabled {
-  background: #e5ddea;
-  color: #64596d;
-  cursor: default;
-}
-#staff-hr-view {
-  color: #624178;
-  font-size: 14px;
-  min-height: 32px;
-  padding: 0 2px;
-}
 #hr-card {
   position: absolute;
   z-index: 1;
@@ -920,11 +898,6 @@
     margin: 0;
     gap: 4px;
     padding: 5px 8px;
-  }
-  #hr-card button {
-    font-size: 13px;
-    min-height: 35px;
-    padding: 6px 8px;
   }
   #hr-card span,
   #hr-card strong {

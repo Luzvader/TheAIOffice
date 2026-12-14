@@ -1306,13 +1306,19 @@ test("la consultora conserva cinco planos distintos y recupera su sede y la fase
 });
 test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampliar la planta", async (t) => {
   const camera = floorCamera();
-  const storage = new Map();
+  const storage = new Map([
+    [
+      "TheAIOffice:demo:staff:1:web:-1",
+      JSON.stringify({ agentLimit: 5, agentTeams: [] }),
+    ],
+  ]);
+  const original = new Map(storage);
   const { get, click } = await textGuide(t, true, {
     view: camera.view,
     projects: true,
     storage,
   });
-  click("choose-consulting");
+  click("choose-web");
   const latest = () => camera.scenes.at(-1);
   const site = latest().site;
   assert.ok(site.hrSeat);
@@ -1320,9 +1326,14 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(get("staff-count").textContent, "5/12");
   assert.match(get("team-hr-status").textContent, /En espera/);
   assert.ok(!latest().staff.some((p) => p.role === "hr"));
-  click("staff-open");
-  assert.equal(get("staff-hr").textContent, "Llamar a RRHH");
-  click("staff-hr");
+  click("begin-project");
+  click("run-next");
+  click("run-next");
+  assert.equal(get("run-approve").textContent, "Llamar a RRHH");
+  assert.equal(get("staff-count").textContent, "5/12");
+  click("run-approve");
+  assert.equal(get("run-speaker").textContent, "Clara · RRHH");
+  assert.match(get("run-action").textContent, /pagos/);
   assert.equal(get("staff-count").textContent, "6/12");
   assert.equal(latest().site, site);
   assert.equal(latest().staff.filter((p) => p.role === "hr").length, 1);
@@ -1332,16 +1343,9 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(pose.place, "hr");
   assert.equal(pose.x, site.hrSeat.x);
   assert.equal(pose.z, site.hrSeat.z);
-  assert.equal(storage.size, 0);
-  const f = panelFields(get("staff-controls"));
-  assert.equal(f.limit.min, "6");
-  assert.equal(f.size.max, "6");
-  f.limit.value = "5";
-  await f.save.onclick();
-  assert.equal(get("staff-count").textContent, "6/12");
-  click("staff-hr-view");
+  assert.deepEqual(storage, original);
   assert.equal(camera.room.id, "hr");
-  assert.equal(get("staff-dialog").open, false);
+  assert.ok(!get("staff-dialog").open);
   assert.equal(get("hr-card").hidden, false);
   click("team-view");
   assert.equal(get("hr-card").hidden, true);
@@ -1364,7 +1368,8 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
     5,
   );
   click("map-view");
-  click("hr-quick");
+  click("run-next");
+  assert.match(get("run-action").textContent, /habilidad/);
   assert.equal(get("staff-count").textContent, "5/12");
   assert.match(get("team-hr-status").textContent, /En espera/);
   assert.equal(latest().site, site);
@@ -1377,84 +1382,34 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(get("staff-count").textContent, "5/12");
 });
 
-test("llamar mientras se configura un equipo conserva el borrador y vuelve a comprobar las plazas", async (t) => {
+test("solo Agencia web permite llamar a Clara y aplazar no ocupa una plaza", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
-  click("choose-consulting");
-  click("staff-open");
-  const fields = () => panelFields(get("staff-controls"));
-  const draft = fields();
-  draft.limit.value = "14";
-  draft.team.value = "Compras";
-  draft.size.value = "7";
-  click("staff-hr");
-  const active = fields();
-  assert.equal(active.team.value, "Compras");
-  assert.equal(active.size.value, "7");
-  assert.equal(active.limit.value, "14");
-  assert.equal(active.size.max, "6");
-  await active.add.onclick();
-  assert.equal(get("staff-count").textContent, "6/12");
-  await active.save.onclick();
-  await active.add.onclick();
-  assert.equal(get("staff-count").textContent, "13/14");
-  click("staff-hr");
-  assert.equal(get("staff-count").textContent, "12/14");
+  for (const id of ["dev", "sysadmin", "soc", "finance", "consulting", "web"]) {
+    click("choose-" + id);
+    click("begin-project");
+    for (
+      let n = 0;
+      n < 8 && get("run-gate").hidden && get("run-result").hidden;
+      n++
+    )
+      click("run-next");
+    assert.equal(
+      get("run-approve").textContent === "Llamar a RRHH",
+      id === "web",
+    );
+    click("run-choice");
+    assert.equal(get("staff-count").textContent, "5/12");
+    assert.match(get("team-hr-status").textContent, /En espera/);
+  }
 });
 
-test("la consulta se limita a su planta y se puede terminar sin WebGL", async (t) => {
-  const { get, click } = await textGuide(t, true, { projects: true });
-  click("choose-consulting");
-  click("staff-open");
-  const select = (n) => {
-    get("staff-floor").value = String(n);
-    get("staff-floor").onchange();
-  };
-  click("staff-hr");
-  assert.equal(get("staff-count").textContent, "6/12");
-  select(0);
-  assert.equal(get("staff-count").textContent, "5/12");
-  const f = panelFields(get("staff-controls"));
-  f.team.value = "RRHH";
-  f.size.value = "7";
-  await f.add.onclick();
-  assert.equal(get("staff-hr").disabled, true);
-  assert.match(get("staff-hr-status").textContent, /plaza libre/);
-  click("staff-hr");
-  assert.equal(get("staff-count").textContent, "12/12");
-  select(-1);
-  assert.equal(get("staff-count").textContent, "6/12");
-  assert.equal(get("staff-hr").textContent, "Finalizar consulta");
-  click("staff-done");
-  click("team-hr");
-  assert.equal(get("staff-count").textContent, "5/12");
-  assert.match(get("team-hr-status").textContent, /En espera/);
-});
-
-test("solo el capítulo de la llamada activa automáticamente a RRHH y respeta el aforo", async (t) => {
+test("visitar el despacho en el recorrido guiado no llama a Clara", async (t) => {
   const camera = floorCamera();
-  const { get, click, jump } = await textGuide(t, true, { view: camera.view });
+  const { get, jump } = await textGuide(t, true, { view: camera.view });
   jump(3);
   assert.equal(camera.room.id, "hr");
-  assert.equal(get("staff-count").textContent, "6/12");
-  assert.match(get("hr-guide").textContent, /En consulta/);
-  click("pause");
-  click("pause");
-  assert.equal(get("staff-count").textContent, "6/12");
-  jump(2);
   assert.equal(get("staff-count").textContent, "5/12");
-  const storage = new Map([
-    [
-      "TheAIOffice:demo:staff:1:dev:-1",
-      JSON.stringify({ agentLimit: 5, agentTeams: [] }),
-    ],
-  ]);
-  const full = await textGuide(t, true, { view: camera.view, storage });
-  full.jump(3);
-  assert.equal(camera.room.id, "hr");
-  assert.equal(full.get("staff-count").textContent, "5/5");
-  assert.match(full.get("hr-guide").textContent, /plaza libre/);
-  full.jump(0);
-  assert.equal(full.get("staff-count").textContent, "5/5");
+  assert.match(get("hr-guide").textContent, /En espera/);
 });
 
 test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible sin avanzar el proyecto", async (t) => {

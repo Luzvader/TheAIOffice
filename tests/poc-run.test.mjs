@@ -457,7 +457,10 @@ test("el selector anuncia la función de cada caso y conserva las descargas loca
     assert.ok(html.includes(word), word);
   assert.match(html, /id="save-report"/);
   assert.match(html, /id="save-site"/);
-  assert.doesNotMatch(html, /share-report|send-prompt/);
+  assert.doesNotMatch(
+    html,
+    /share-report|send-prompt|id="(?:staff-hr|team-hr|hr-quick)"/,
+  );
 });
 
 test("el encargo fijo no depende del DOM y aplazar bloquea la entrega hasta reiniciar", async () => {

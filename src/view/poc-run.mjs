@@ -61,6 +61,7 @@ export function mountProject({
     previous,
     preview;
   const speaker = (step) => {
+    if (step.actor === "hr") return "Clara · RRHH";
     const person = staff[step.actor - 1];
     const team = projectTeam(story, step);
     const name = team.roles?.[step.actor - 1] ?? person.title;

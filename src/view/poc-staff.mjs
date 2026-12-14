@@ -12,7 +12,7 @@ export function officeLevel(story, team, scene) {
   return departments.findIndex((d) => d.name === team.location);
 }
 
-export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
+export function demoStaffing(doc, { manual, refresh, visit }) {
   const $ = (id) => doc.getElementById(id);
   const dialog = $("staff-dialog");
   const selector = $("staff-floor");
@@ -23,53 +23,16 @@ export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
   function presence(roster, request) {
     const regular = roster.base + roster.settings.agentTeams.length;
     const available = regular < roster.settings.agentLimit;
-    if (request !== roster.guided) {
-      roster.guided = request;
-      roster.simulated = request && available;
-    }
-    roster.attending = available && !!(roster.called || roster.simulated);
+    roster.attending = available && request;
     const state = roster.attending
       ? "En consulta · 1 plaza"
       : available
         ? "En espera · No ocupa plaza"
         : "En espera · Hace falta una plaza libre";
-    for (const [label, button] of [
-      ["staff-hr-status", "staff-hr"],
-      ["team-hr-status", "team-hr"],
-      ["hr-status", "hr-quick"],
-    ]) {
-      $(label).textContent = state;
-      $(button).textContent = roster.attending
-        ? "Finalizar consulta"
-        : "Llamar a RRHH";
-      $(button).disabled = !available;
-      $(button).setAttribute("aria-describedby", label);
-    }
-    $("staff-hr-view").hidden = !in3D();
-    $("hr-guide").textContent = state;
+    for (const id of ["team-hr-status", "hr-status", "hr-guide"])
+      $(id).textContent = state;
     return regular + Number(roster.attending);
   }
-  function toggle() {
-    if (!active || (dialog.open && mounted !== active)) return;
-    if (
-      active.base + active.settings.agentTeams.length >=
-      active.settings.agentLimit
-    )
-      return;
-    manual();
-    const next = !active.attending;
-    active.simulated = next && active.guided;
-    active.called = next && !active.guided;
-    refresh();
-    if (dialog.open) mount(true);
-    else if (in3D()) focusHR();
-  }
-  $("staff-hr").onclick = $("team-hr").onclick = $("hr-quick").onclick = toggle;
-  $("staff-hr-view").onclick = () => {
-    if (!dialog.open || mounted !== active || !in3D()) return;
-    dialog.close();
-    focusHR();
-  };
   const message = (temporary) => {
     $("staff-persistence").textContent = temporary
       ? "Sin almacenamiento. Los ajustes duran hasta que recargues esta página."
@@ -100,15 +63,22 @@ export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
   }
   function office(story, floor) {
     const key = "TheAIOffice:demo:staff:1:" + story.id + ":" + floor;
+    // El encargo fijo requiere una plaza para Clara incluso si la pestaña
+    // conserva una plantilla completa de una versión anterior.
     if (!rosters.has(key))
-      rosters.set(key, load(key, story.id === "dev" && floor === 0 ? 1 : 5));
+      rosters.set(
+        key,
+        story.id === "web"
+          ? { key, base: 5, settings: capacity(5) }
+          : load(key, story.id === "dev" && floor === 0 ? 1 : 5),
+      );
     const roster = rosters.get(key);
     const limit = roster.settings.agentLimit;
     if (roster.site?.limit !== limit)
       roster.site = officeLayout("demo/office/" + story.id, limit, floor + 1);
     return roster;
   }
-  function select(story, team, scene, interactive) {
+  function select(story, team, scene, interactive, actor) {
     const floor = officeLevel(story, team, scene);
     active = office(story, floor);
     active.floor = floor;
@@ -124,7 +94,10 @@ export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
         : "Suboficina de " + team.floor;
     const { base, settings } = active;
     const people = extraStaff(base, settings);
-    const used = presence(active, !interactive && scene.room.id === "hr");
+    const used = presence(
+      active,
+      interactive && story.id === "web" && actor === "hr",
+    );
     const count = String(used) + "/" + settings.agentLimit;
     $("staff-count").textContent = count;
     $("staff-open").setAttribute(
@@ -145,8 +118,8 @@ export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
       extras: people,
     };
   }
-  function mount(keepDraft = false) {
-    const previous = unmount?.();
+  function mount() {
+    unmount?.();
     const roster = active;
     mounted = roster;
     $("staff-title").textContent = roster.changeable
@@ -158,8 +131,7 @@ export function demoStaffing(doc, { manual, refresh, visit, focusHR, in3D }) {
     $("staff-confirm").hidden = true;
     $("staff-reset").hidden = false;
     unmount = mountStaffing($("staff-controls"), {
-      base: roster.base + Number(roster.attending),
-      draft: keepDraft ? previous : undefined,
+      base: roster.base,
       settings: roster.settings,
       onChange(next) {
         if (!dialog.open || active !== roster) return false;

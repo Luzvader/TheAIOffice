@@ -145,8 +145,6 @@ async function start(data, loadStage, mode) {
     manual,
     refresh: () => configure(true),
     visit: visitOffice,
-    focusHR,
-    in3D: () => Boolean(view),
   });
   const map = officeMap(document, {
     manual,
@@ -191,7 +189,13 @@ async function start(data, loadStage, mode) {
   function configure(all = false) {
     $("staff-back").hidden = !inspected;
     const wasUpper = scene.upper;
-    let places = staffing.select(story, team, scene, interactive);
+    let places = staffing.select(
+      story,
+      team,
+      scene,
+      interactive,
+      project?.run?.current.actor,
+    );
     scene.locate(places.main, places.upper);
     if (scene.mode && !interactive)
       chapters[playback.index].seconds = Math.max(
@@ -199,7 +203,13 @@ async function start(data, loadStage, mode) {
         playback.elapsed + scene.remaining + 0.5,
       );
     if (wasUpper !== scene.upper)
-      places = staffing.select(story, team, scene, interactive);
+      places = staffing.select(
+        story,
+        team,
+        scene,
+        interactive,
+        project?.run?.current.actor,
+      );
     const { site, extras, attending } = places;
     activeSite = site;
     map.update(places);
@@ -317,8 +327,8 @@ async function start(data, loadStage, mode) {
           ? scene.people.find((p) => p.id === focus.actor)
           : undefined;
     const views = roomViews(activeSite);
-    const room =
-      (all ? null : views.find((r) => r.id === scene.room.id)) ?? views[0];
+    const target = focus?.actor === "hr" ? "hr" : scene.room.id;
+    const room = (all ? null : views.find((r) => r.id === target)) ?? views[0];
     contactCard(room.id === "hr" && !follow);
     $("room").textContent = scene.upper
       ? "Planta de " + team.floor
@@ -354,7 +364,6 @@ async function start(data, loadStage, mode) {
 
   function fallback() {
     view = null;
-    $("staff-hr-view").hidden = true;
     map.fallback();
     missing = true;
     renderRoster();

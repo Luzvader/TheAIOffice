@@ -115,12 +115,17 @@ test("el boceto y la portada terminada muestran el contenido de cada cliente", (
       version: 1,
     });
     assert.match(host.textContent, /Boceto/);
+    assert.match(host.textContent, /Pago pendiente/);
     assert.ok(host.textContent.includes(name));
     const [sketch] = host.children;
     cleanSketch();
 
     mountDelivery(host, { type: "site", variant, version: 2 });
     assert.doesNotMatch(host.textContent, /Boceto/);
+    assert.match(
+      host.textContent,
+      /Pago de prueba aceptado · Sin cargos reales/,
+    );
     assert.ok(host.textContent.includes(feature));
     assert.notEqual(host.children[0].className, sketch.className);
     const html = siteDocument(variant);

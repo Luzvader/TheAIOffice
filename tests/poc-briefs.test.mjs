@@ -98,7 +98,8 @@ function assertPlan(id, plan) {
     assert.doesNotMatch(step.action, /\.\s+\p{Lu}/u);
     text(step.artifact, 45);
     assert.ok(
-      Number.isInteger(step.actor) && step.actor >= 1 && step.actor <= 5,
+      (id === "web" && step.actor === "hr") ||
+        (Number.isInteger(step.actor) && step.actor >= 1 && step.actor <= 5),
     );
     assert.ok(
       Number.isInteger(step.frame) && step.frame >= 1 && step.frame <= 5,
