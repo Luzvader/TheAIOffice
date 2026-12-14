@@ -17,6 +17,13 @@ export function projectTeam(story, step) {
   );
   if (story.id === "consulting" && team.location)
     team.names = floorNames[step.floor];
+  if (story.id === "dev")
+    team.roles = ["CEO", "Team Leader", "Desarrollo", "Pruebas", "Auditoría"];
+  if (step?.assignments) {
+    team.roles = [...team.roles];
+    for (const assignment of step.assignments)
+      team.roles[assignment.actor - 1] = "Team Leader de " + assignment.team;
+  }
   return team;
 }
 
@@ -60,12 +67,12 @@ export function mountProject({
     last,
     previous,
     preview;
-  const speaker = (step) => {
-    if (step.actor === "hr") return "Clara · RRHH";
-    const person = staff[step.actor - 1];
+  const speaker = (step, actor = step.actor) => {
+    if (actor === "hr") return "Clara · RRHH";
+    const person = staff[actor - 1];
     const team = projectTeam(story, step);
-    const name = team.roles?.[step.actor - 1] ?? person.title;
-    return [team.names?.[step.actor - 1] ?? person.name, team.location, name]
+    const name = team.roles?.[actor - 1] ?? person.title;
+    return [team.names?.[actor - 1] ?? person.name, team.location, name]
       .filter(Boolean)
       .join(" · ");
   };
@@ -75,6 +82,7 @@ export function mountProject({
   function draft() {
     run = null;
     preview = null;
+    $("run-teams").hidden = true;
     $("project-draft").hidden = false;
     $("project-work").hidden = true;
     rail.hidden = true;
@@ -136,6 +144,23 @@ export function mountProject({
     rail.scrollIntoView({ block: "nearest" });
   }
   function evidence(step) {
+    $("run-teams").hidden = !step.assignments;
+    $("team-tasks").replaceChildren(
+      ...(step.assignments ?? []).map(({ actor, task, agents }) => {
+        const row = doc.createElement("div");
+        const lead = doc.createElement("dt");
+        lead.textContent = speaker(step, actor);
+        const work = doc.createElement("dd");
+        work.textContent = task;
+        row.append(lead, work);
+        for (const agent of agents) {
+          const job = doc.createElement("dd");
+          job.textContent = agent.name + " · " + agent.task;
+          row.append(job);
+        }
+        return row;
+      }),
+    );
     text("run-artifact", step.artifact);
     $("run-rows").replaceChildren(
       ...step.rows.map(([label, value]) => {
@@ -354,6 +379,7 @@ export function mountProject({
     },
     hide() {
       run?.manual();
+      $("run-teams").hidden = true;
       rail.hidden = true;
     },
   };

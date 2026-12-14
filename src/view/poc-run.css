@@ -1041,3 +1041,77 @@
 #run-rail:has(button:nth-child(10)) button::after {
   display: none;
 }
+
+#poc:has(#run-teams:not([hidden])) {
+  grid-template-rows: auto 1fr auto;
+}
+#run-teams:not([hidden]) + .project-panel {
+  grid-column: 2;
+  grid-row: 2 / 4;
+}
+#run-teams {
+  grid-column: 1;
+  grid-row: 3;
+  margin: 0 var(--pad) 18px;
+  padding: 16px 20px;
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  background: var(--paper);
+}
+#team-heading {
+  font-size: 16px;
+  color: var(--green);
+}
+#team-tasks {
+  margin: 12px 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+#team-tasks div {
+  padding-left: 12px;
+  border-left: 4px solid #dfa536;
+}
+#team-tasks div:nth-child(2) {
+  border-color: #7098d5;
+}
+#team-tasks div:nth-child(3) {
+  border-color: #aa85cb;
+}
+#team-tasks dt {
+  font-weight: 700;
+}
+#team-tasks dd {
+  margin: 4px 0 0;
+  color: var(--soft);
+}
+@media (max-width: 1070px) {
+  #team-tasks {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  #team-tasks div {
+    display: grid;
+    grid-template-columns: 38% 1fr;
+    gap: 6px;
+  }
+  #team-tasks dt {
+    grid-row: 1 / 4;
+  }
+  #team-tasks dd {
+    grid-column: 2;
+    margin: 0;
+  }
+}
+@media (max-width: 740px), (max-width: 880px) and (orientation: portrait) {
+  #run-teams {
+    width: 100%;
+    padding: 12px;
+    margin: 0 0 10px;
+  }
+  #team-tasks {
+    font-size: 13px;
+  }
+}

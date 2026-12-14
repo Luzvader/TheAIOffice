@@ -217,6 +217,17 @@ async function start(data, loadStage, mode) {
     map.update(places);
     $("scene").dataset.expanded = String(site.limit > 5);
     members = [...scene.staff, ...extras];
+    if (interactive && project.run?.current.assignments) {
+      for (const { actor, team } of project.run.current.assignments) {
+        const index = members.findIndex((person) => person.id === actor);
+        members[index] = {
+          ...members[index],
+          role: "leader",
+          group: actor,
+          team,
+        };
+      }
+    }
     const key = JSON.stringify([
       team.id,
       story.id,
@@ -260,13 +271,14 @@ async function start(data, loadStage, mode) {
             };
           if (!loadTest && person.id < 10) return scene.sample(person);
           const seat = seatFor(site, person);
+          const working = loadTest || person.state === "running";
           return {
             ...seat,
             place: seat.roomId,
             y: 0,
-            action: loadTest ? "type" : "sip",
+            action: working ? "type" : "sip",
             sit: 1,
-            carry: !loadTest,
+            carry: !working,
           };
         },
         cards: () => (loadTest ? [] : scene.cards()),
@@ -302,15 +314,17 @@ async function start(data, loadStage, mode) {
           name.textContent = person.name + " · " + person.title;
         }
         const status = document.createElement("strong");
-        status.textContent = loadTest
-          ? "En pruebas"
-          : visitor
-            ? scene.upper
-              ? "En planta"
-              : "De visita"
-            : person.id >= 10
-              ? "Disponible"
-              : labels[person.state];
+        status.textContent =
+          person.task ??
+          (loadTest
+            ? "En pruebas"
+            : visitor
+              ? scene.upper
+                ? "En planta"
+                : "De visita"
+              : person.id >= 10
+                ? "Disponible"
+                : labels[person.state]);
         row.append(badge, name, status);
         return row;
       }),
@@ -324,19 +338,18 @@ async function start(data, loadStage, mode) {
   }
   function overview(all = true) {
     const focus = interactive && !inspected && project.run?.current;
-    const follow =
-      all || focus?.demoLimit
-        ? undefined
-        : scene.mode
-          ? subCEO
-          : focus && focus.frame !== 5
-            ? scene.people.find((p) => p.id === focus.actor)
-            : undefined;
+    const showAll = all || focus?.demoLimit || focus?.assignments;
+    const follow = showAll
+      ? undefined
+      : scene.mode
+        ? subCEO
+        : focus && focus.frame !== 5
+          ? scene.people.find((p) => p.id === focus.actor)
+          : undefined;
     const views = roomViews(activeSite);
     const target = focus?.actor === "hr" ? "hr" : scene.room.id;
     const room =
-      (all || focus?.demoLimit ? null : views.find((r) => r.id === target)) ??
-      views[0];
+      (showAll ? null : views.find((r) => r.id === target)) ?? views[0];
     contactCard(room.id === "hr" && !follow);
     $("room").textContent = scene.upper
       ? "Planta de " + team.floor
