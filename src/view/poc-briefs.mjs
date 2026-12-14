@@ -9,11 +9,11 @@ const briefs = {
   },
   sysadmin: {
     title: "Mantenimiento de bases de datos",
-    feature: "Supervisión continua",
+    feature: "Creación dinámica de equipos",
     lesson:
-      "Actualiza los nodos por turnos y sigue los eventos después de cada reinicio.",
+      "Sistemas crea equipos según las tareas y los coordina en paralelo durante el cambio.",
     prompt:
-      "Actualiza las bases de datos de reservas en Windows Server. Valida 120 registros, aplica el parche, reinicia por turnos y vigila los Event Logs.",
+      "Actualiza las bases de datos de reservas en Windows Server sin interrumpir el servicio. Valida 120 registros, aplica el parche, reinicia por turnos y vigila los Event Logs durante la actualización.",
   },
   soc: {
     title: "SOC agéntico ante una alerta",
@@ -283,11 +283,11 @@ function development(prompt) {
   return result("dev", requirement + " en el alta móvil.", behavior + ".", [
     stage(
       "Encargo",
-      "Nueva función para reservar un hotel",
-      "Pido a Nico el alta del huésped en la app de reservas y fijo qué debe ocurrir si falta el correo.",
+      "Alta de huéspedes desde el móvil",
+      "Encargo a Nico, Team Leader de Desarrollo, el alta de huéspedes del hotel y le entrego los criterios de aceptación.",
       1,
       1,
-      "Criterios del alta",
+      "CEO → Team Leader",
       [
         ["Campo de correo", requirement],
         ["Nombre escrito", "Debe conservarse"],
@@ -295,12 +295,14 @@ function development(prompt) {
     ),
     stage(
       "Reparto",
-      "Preparo la rama y el flujo de CI/CD",
-      "Asigno a Lía la rama de alta y a Omar las pruebas automáticas que deben pasar antes de integrar.",
+      "Delego el trabajo en mis agentes",
+      "Delego el formulario en Lía y las pruebas en Omar para que la rama de alta pase los controles de CI/CD.",
       2,
       2,
-      "Casos de aceptación",
+      "Team Leader → Agentes",
       [
+        ["Lía", "Implementar el formulario de alta"],
+        ["Omar", "Automatizar las pruebas con y sin correo"],
         ["Sin correo", "Conservar el nombre"],
         ["Con correo", "Completar el alta de prueba"],
       ],
@@ -387,6 +389,20 @@ function development(prompt) {
   ]);
 }
 
+function maintenance(database, server, logs) {
+  function assign(actor, team, names, [task, ...tasks]) {
+    const agents = tasks.map((job, i) => ({ name: names[i], task: job }));
+    return { actor, team, task, agents };
+  }
+  return {
+    assignments: [
+      assign(3, "BBDD", ["Inés", "Leo"], database),
+      assign(4, "Servidores", ["Sol", "Teo"], server),
+      assign(5, "Logs", ["Eva", "Raúl"], logs),
+    ],
+  };
+}
+
 function recovery(prompt) {
   const used = [];
   const count = readAmount(prompt, "\\bregistros?\\b", used, {
@@ -416,7 +432,7 @@ function recovery(prompt) {
       stage(
         "Inventario",
         "Planifico el cambio por turnos",
-        "Actualizo el motor de BBDD y corrijo una vulnerabilidad de Windows Server sin parar ambos nodos a la vez.",
+        "Separo el trabajo en tres tareas para mantener las reservas activas mientras actualizamos un nodo cada vez.",
         2,
         1,
         "Plan de mantenimiento",
@@ -424,6 +440,10 @@ function recovery(prompt) {
           ["BD-A", "Primario · atiende reservas"],
           ["BD-B", "Réplica · primer turno"],
           ["Objetivo", expected + " registros"],
+          [
+            "Tareas",
+            "Actualizar el motor, parchear Windows Server y vigilar eventos",
+          ],
         ],
       ),
       stage(
@@ -457,8 +477,8 @@ function recovery(prompt) {
       ),
       stage(
         "Respaldo válido",
-        "La copia íntegra supera la prueba",
-        "Restauro la copia íntegra y verifico el recuento antes de iniciar la actualización.",
+        "Copia validada y equipos formados",
+        "Valido la copia íntegra y Sistemas crea tres equipos en paralelo, cada uno con un Team Leader y dos agentes.",
         3,
         3,
         "Punto de recuperación",
@@ -466,12 +486,29 @@ function recovery(prompt) {
           ["Recuperados", expected],
           ["Diferencia", "0"],
         ],
+        maintenance(
+          [
+            "Valida los " + expected + " registros y prepara el motor",
+            "Cuenta reservas",
+            "Revisa la copia",
+          ],
+          [
+            "Prepara el parche de Windows Server",
+            "Revisa el parche",
+            "Planifica reinicios",
+          ],
+          [
+            "Abre los Event Logs de ambos nodos",
+            "Abre el registro",
+            "Activa alertas",
+          ],
+        ),
       ),
       stage(
         "Réplica",
-        "Actualizo y reinicio BD-B",
-        "Instalo la nueva versión del motor y el parche de Windows Server en la réplica con BD-A en servicio.",
-        3,
+        "Actualizamos y reiniciamos BD-B",
+        "Coordino el reinicio con BBDD mientras BD-A atiende las reservas y Logs detecta un retraso en la réplica.",
+        4,
         3,
         "Primer turno",
         [
@@ -479,11 +516,24 @@ function recovery(prompt) {
           ["Windows Server", "Parche aplicado"],
           ["Event Log", "Aviso · réplica retrasada"],
         ],
+        maintenance(
+          ["Actualiza el motor de BD-B a v5", "Instala v5", "Prueba consultas"],
+          [
+            "Aplica el parche y reinicia BD-B",
+            "Aplica el parche",
+            "Reinicia BD-B",
+          ],
+          [
+            "Detecta un retraso en BD-B tras el reinicio",
+            "Sigue el arranque",
+            "Avisa del retraso",
+          ],
+        ),
       ),
       stage(
         "Supervisión",
         "Espero a que la réplica se sincronice",
-        "El agente de guardia frena la rotación hasta que el Event Log confirma la recuperación del servicio.",
+        "Aviso a Servidores para que no reinicie BD-A hasta que BBDD confirme el recuento y el Event Log indique sincronización.",
         5,
         4,
         "Dos lecturas de BD-B",
@@ -491,11 +541,28 @@ function recovery(prompt) {
           ["09:07", "Retraso de réplica · no rotar"],
           ["09:09", "Sincronizada · " + expected + " registros"],
         ],
+        maintenance(
+          [
+            "Comprueba los " + expected + " registros en BD-B",
+            "Coteja reservas",
+            "Mide el retraso",
+          ],
+          [
+            "Espera la confirmación antes de tocar BD-A",
+            "Mantiene BD-A",
+            "Comprueba BD-B",
+          ],
+          [
+            "Confirma la sincronización de BD-B a las 09:09",
+            "Sigue la réplica",
+            "Confirma la recuperación",
+          ],
+        ),
       ),
       stage(
         "Rotación",
         "Paso las reservas a BD-B",
-        "Con BD-B atendiendo consultas, actualizo el motor, aplico el parche y reinicio BD-A antes de reincorporarlo.",
+        "Paso las consultas a la réplica sincronizada y actualizo el motor de BD-A mientras Servidores y Logs coordinan el reinicio.",
         3,
         3,
         "Segundo turno",
@@ -503,11 +570,28 @@ function recovery(prompt) {
           ["BD-A", "v5 · parche aplicado"],
           ["Consulta en BD-B", "Correcta"],
         ],
+        maintenance(
+          [
+            "Actualiza el motor de BD-A y valida los datos",
+            "Instala v5",
+            "Valida reservas",
+          ],
+          [
+            "Aplica el parche y reinicia BD-A",
+            "Aplica el parche",
+            "Reinicia BD-A",
+          ],
+          [
+            "Vigila el reinicio de BD-A en los Event Logs",
+            "Vigila el arranque",
+            "Comprueba errores",
+          ],
+        ),
       ),
       stage(
         "Guardia",
         "La vigilancia continúa tras el cambio",
-        "Dejo al agente revisando los Event Logs de ambos nodos y derivando los fallos a guardia.",
+        "Los tres equipos terminan su trabajo y el turno de guardia sigue vigilando los Event Logs de ambos nodos.",
         2,
         5,
         "Monitor de eventos",

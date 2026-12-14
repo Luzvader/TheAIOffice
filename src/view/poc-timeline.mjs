@@ -141,6 +141,11 @@ export function projectReport(project, speaker) {
     );
     for (const [name, value] of step.rows)
       lines.push("  " + name + " · " + value);
+    for (const { actor, task, agents } of step.assignments ?? []) {
+      lines.push("  " + speaker(step, actor) + " · " + task);
+      for (const agent of agents)
+        lines.push("    " + agent.name + " · " + agent.task);
+    }
     if (step.gate)
       lines.push(
         step.gate.question,

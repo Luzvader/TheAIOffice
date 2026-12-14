@@ -81,6 +81,30 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
   function select(story, team, scene, interactive, step) {
     const floor = officeLevel(story, team, scene);
     active = office(story, floor);
+    const assignments = interactive && step?.assignments;
+    const agents =
+      assignments &&
+      assignments.flatMap(({ actor, team, agents }) =>
+        agents.map((agent) => ({ ...agent, group: actor, team })),
+      );
+    if (agents) {
+      // Usar solo la plantilla temporal mientras dura el mantenimiento.
+      const settings = capacity(active.base, {
+        agentTeams: agents.map(({ team }) => team),
+      });
+      active = {
+        ...active,
+        settings,
+        site:
+          active.site.limit === settings.agentLimit
+            ? active.site
+            : officeLayout(
+                "demo/office/" + story.id,
+                settings.agentLimit,
+                floor + 1,
+              ),
+      };
+    }
     const demoLimit =
       interactive &&
       story.id === "consulting" &&
@@ -116,14 +140,25 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
         : "Suboficina de " + team.floor;
     const { base, settings } = active;
     const people = extraStaff(base, settings);
+    if (agents) {
+      for (const [i, person] of people.entries()) {
+        Object.assign(person, agents[i], {
+          role: "specialist",
+          title: person.team,
+          color: team.colors[agents[i].group - 1],
+          state: "running",
+        });
+      }
+    }
     const used = presence(
       active,
       interactive && story.id === "web" && step?.actor === "hr",
     );
     const count = String(used) + "/" + settings.agentLimit;
     $("staff-count").textContent = count;
-    $("trial-count").hidden = !demoLimit;
-    $("trial-count").textContent = demoLimit ? count : "";
+    const showCount = Boolean(demoLimit || agents);
+    $("trial-count").hidden = !showCount;
+    $("trial-count").textContent = showCount ? count : "";
     $("staff-open").setAttribute(
       "aria-label",
       "Ampliar oficina · " + count + " agentes · " + active.name,
