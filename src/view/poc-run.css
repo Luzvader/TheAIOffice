@@ -772,6 +772,7 @@
   height: 17px;
   stroke-width: 2.4;
 }
+#trial-count,
 #staff-count {
   display: inline-block;
   padding: 3px 7px;

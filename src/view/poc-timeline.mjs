@@ -131,7 +131,7 @@ export function projectRun(plan, reduced) {
 // Never persist the private draft, notes, or a provider response here.
 export function projectReport(project, speaker) {
   const { plan, furthest, deferred } = project;
-  const lines = ["The AI Office · Simulación local", plan.summary];
+  const lines = ["The AI Office · PoC local", plan.summary];
   for (const [i, step] of plan.steps.slice(0, furthest + 1).entries()) {
     lines.push(
       "",

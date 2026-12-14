@@ -19,7 +19,7 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
   const rosters = new Map();
   let active, mounted, unmount;
   // La consulta vive solo en la planta actual de esta pestaña. Nunca se
-  // escribe junto a la plantilla ni se añade un equipo ficticio.
+  // escribe junto a la plantilla ni se añade un equipo.
   function presence(roster, request) {
     const regular = roster.base + roster.settings.agentTeams.length;
     const available = regular < roster.settings.agentLimit;
@@ -36,7 +36,7 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
   const message = (temporary) => {
     $("staff-persistence").textContent = temporary
       ? "Sin almacenamiento. Los ajustes duran hasta que recargues esta página."
-      : "Esta pestaña conserva solo el límite y los nombres de equipo de la demo. Usa datos ficticios.";
+      : "Esta pestaña conserva solo el límite y los nombres de equipo de la demo. Evita introducir datos personales.";
   };
   function load(key, base) {
     let config,
@@ -90,7 +90,16 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
       // Mostrar ambos planos sin sobrescribir los equipos de la pestaña.
       active = {
         ...active,
-        settings: capacity(5, { agentLimit: demoLimit }),
+        settings: capacity(active.base, {
+          agentLimit: demoLimit,
+          agentTeams: Array.from({ length: demoLimit - active.base }, (_, i) =>
+            active.base + i >= 12
+              ? "Pruebas de carga"
+              : i < 4
+                ? "Reservas"
+                : "Disponibilidad",
+          ),
+        }),
         site: officeLayout("demo/office/consulting", demoLimit, floor + 1),
       };
     }
@@ -113,6 +122,8 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
     );
     const count = String(used) + "/" + settings.agentLimit;
     $("staff-count").textContent = count;
+    $("trial-count").hidden = !demoLimit;
+    $("trial-count").textContent = demoLimit ? count : "";
     $("staff-open").setAttribute(
       "aria-label",
       "Ampliar oficina · " + count + " agentes · " + active.name,
@@ -129,6 +140,7 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
       used,
       attending: active.attending,
       extras: people,
+      loadTest: Boolean(demoLimit),
     };
   }
   function mount() {

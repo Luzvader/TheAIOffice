@@ -141,7 +141,7 @@ test("cada capítulo tiene un ejemplo y tanto la escena como la lista usan el mi
     "audio",
     "planta",
     "diseño",
-    "simulaci",
+    "poc local",
     "correo",
     "revisión",
   ]) {
@@ -1088,10 +1088,10 @@ test("la consultora permite recorrer y ampliar sus cuatro suboficinas de forma i
     assert.equal(get("staff-count").textContent, 6 + i + "/" + (14 + i));
     if (i === 0) {
       click("run-next");
-      assert.equal(get("staff-count").textContent, "5/12");
+      assert.equal(get("staff-count").textContent, "12/12");
       assert.equal(get("run-approve").textContent, "Ampliar a 18 plazas");
       click("run-approve");
-      assert.equal(get("staff-count").textContent, "5/18");
+      assert.equal(get("staff-count").textContent, "18/18");
     }
   }
   click("staff-open");
@@ -1429,7 +1429,10 @@ test("solo Agencia web pide llamar a Clara y la llamada es obligatoria", async (
     );
     click("run-choice");
     if (id === "web") assert.equal(get("run-gate").hidden, false);
-    assert.equal(get("staff-count").textContent, "5/12");
+    assert.equal(
+      get("staff-count").textContent,
+      id === "consulting" ? "12/12" : "5/12",
+    );
     assert.match(get("team-hr-status").textContent, /En espera/);
   }
 });
@@ -1846,4 +1849,50 @@ test("solo Consultora TI puede modificar plantillas desde la oficina y el plano"
     if (enabled) click("staff-done");
     else click("map-close");
   }
+});
+
+test("Desarrollo llena los puestos antes y después de incorporar seis agentes", async (t) => {
+  const camera = floorCamera();
+  const { get, click, roster } = await textGuide(t, true, {
+    view: camera.view,
+    projects: true,
+  });
+  click("choose-consulting");
+  click("begin-project");
+  for (let i = 0; i < 3; i++) click("run-next");
+  for (const [count, next] of [
+    [12, "run-approve"],
+    [18, "run-back"],
+    [12, "run-next"],
+    [18, "run-next"],
+  ]) {
+    const scene = camera.scenes.at(-1);
+    assert.equal(scene.staff.length, count);
+    assert.equal(roster().length, count);
+    assert.equal(
+      scene.staff.filter((p) => p.team === "Pruebas de carga").length,
+      count - 12,
+    );
+    assert.ok(
+      get("people").children.every(
+        (row) => row.children[2].textContent === "En pruebas",
+      ),
+    );
+    assert.equal(get("trial-count").hidden, false);
+    assert.equal(get("trial-count").textContent, count + "/" + count);
+    const desks = new Set();
+    for (const p of scene.staff) {
+      const pose = scene.sample(p);
+      assert.equal(pose.action, "type");
+      assert.ok(!pose.carry);
+      desks.add([pose.x, pose.z].join());
+    }
+    assert.equal(desks.size, count);
+    click("map-open");
+    assert.ok(get("map-summary").textContent.includes(count + " de " + count));
+    click("map-close");
+    click(next);
+  }
+  assert.equal(get("trial-count").hidden, true);
+  assert.equal(roster().length, 5);
 });

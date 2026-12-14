@@ -27,7 +27,7 @@ export const departments = [
     id: "soc",
     roles: ["Coordinación", "Clasificación", "Triaje"],
     task: "Clasificar los avisos",
-    result: "Ficha de la alerta sintética asignada.",
+    result: "Ficha de la alerta asignada.",
   },
   {
     name: "Finanzas",
@@ -119,7 +119,7 @@ export function exercise(id) {
     }
     case "soc":
       return {
-        prompt: "¿Cómo registrar el aviso sintético EV-12?",
+        prompt: "¿Cómo registrar el aviso EV-12?",
         choices: [
           choice(
             "Mantenimiento",
@@ -203,7 +203,7 @@ function client(box, chapter, { openPreview }) {
     el(
       "small",
       chapter.frame === 5
-        ? "Miga de Alba · Entrega simulada sin publicar la web."
+        ? "Miga de Alba · Portada lista para revisar."
         : "Miga de Alba · Masa madre y primera hornada a las 08:00.",
     ),
   );

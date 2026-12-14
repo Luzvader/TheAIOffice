@@ -5,7 +5,7 @@ const briefs = {
     lesson:
       "Prueba el alta, pide la corrección y decide si autorizas el despliegue.",
     prompt:
-      "Desarrolla el alta de huéspedes para reservar un hotel desde el móvil. Usa correo obligatorio, conserva el nombre si falta el correo y simula el flujo CI/CD hasta producción.",
+      "Desarrolla el alta de huéspedes para reservar un hotel desde el móvil. Usa correo obligatorio, conserva el nombre si falta el correo y aplica el flujo CI/CD con autorización antes de publicar.",
   },
   sysadmin: {
     title: "Mantenimiento de bases de datos",
@@ -21,21 +21,21 @@ const briefs = {
     lesson:
       "Cruza evidencias, autoriza la contención y revisa cómo se previene otra alerta.",
     prompt:
-      "Investiga una alerta del SIEM con 12 eventos ficticios. Simula la contención del equipo, la limpieza y la prevención. Entrega al siguiente turno un parte sin referencia.",
+      "Investiga una alerta del SIEM con 12 eventos. Coordina la contención del equipo, la limpieza y la prevención. Entrega al siguiente turno un parte sin referencia.",
   },
   finance: {
     title: "Cartera ante un cambio de mercado",
     feature: "Estrategia y reacción",
     lesson:
-      "Sigue las señales del mercado y comprueba qué órdenes genera la estrategia ficticia.",
+      "Sigue las señales del mercado y comprueba qué órdenes genera la estrategia.",
     prompt:
-      "Simula la gestión de una cartera con 12.000 € en acciones, 8.000 € en bonos y 4.000 € en efectivo. Cierre previo de 23.000 €. Reacciona a cambios del mercado y audita el saldo.",
+      "Gestiona una cartera con 12.000 € en acciones, 8.000 € en bonos y 4.000 € en efectivo. Cierre previo de 23.000 €. Reacciona a cambios del mercado y audita el saldo.",
   },
   personal: {
-    title: "Presupuesto de un hogar ficticio",
+    title: "Presupuesto de un hogar",
     feature: "Objetivo mensual recordado",
     lesson:
-      "Compara gastos sintéticos con el objetivo que puedes guardar después en tu cuaderno.",
+      "Compara gastos con el objetivo que puedes guardar después en tu cuaderno.",
     prompt:
       "Compara el presupuesto de mayo con un objetivo mensual de 1.600 €. Hay 2.100 € de ingresos y gastos de 900 €, 440 € y 200 €.",
   },
@@ -365,7 +365,7 @@ function development(prompt) {
       {
         ...preview(2),
         ...decision(
-          "¿Autorizas el despliegue en producción simulada?",
+          "¿Autorizas el despliegue en producción?",
           "Autorizar despliegue",
           "La versión corregida supera las dos pruebas. Si la dejas en espera, seguirá en ensayo.",
         ),
@@ -374,7 +374,7 @@ function development(prompt) {
     stage(
       "Aceptación",
       "Publico el alta en la app del hotel",
-      "Tras probar una reserva en ensayo, promuevo la misma versión a producción simulada y verifico el alta.",
+      "Tras probar una reserva en ensayo, promuevo la misma versión a producción y verifico el alta.",
       5,
       5,
       "Acta de aceptación",
@@ -411,7 +411,7 @@ function recovery(prompt) {
     "Actualizar dos nodos y validar " + expected + " registros.",
     "Ambos nodos actualizados con " +
       expected +
-      " registros y vigilancia simulada.",
+      " registros y vigilancia activa.",
     [
       stage(
         "Inventario",
@@ -507,7 +507,7 @@ function recovery(prompt) {
       stage(
         "Guardia",
         "La vigilancia continúa tras el cambio",
-        "Dejo al agente revisando los Event Logs de ambos nodos en la simulación y derivando los fallos a guardia.",
+        "Dejo al agente revisando los Event Logs de ambos nodos y derivando los fallos a guardia.",
         2,
         5,
         "Monitor de eventos",
@@ -549,7 +549,7 @@ function securityReport(prompt) {
   });
   const syntheticIds = /\b[a-z][a-z0-9_]*-\d+\b/g;
   if (count.invalid || hasUnassignedDigits(prompt, used, syntheticIds))
-    return { error: "Indica un único total de 1 a 1000 eventos ficticios." };
+    return { error: "Indica un único total de 1 a 1000 eventos." };
   const total = count.value ?? 12;
   const include =
     choice.choice === "reference" || (!choice.choice && !minimal && legacy);
@@ -567,7 +567,7 @@ function securityReport(prompt) {
       stage(
         "Alerta",
         "Abro el incidente del equipo de reservas",
-        "Recibo la alerta del SIEM en TheHive y asigno al triaje el lote de eventos de la sede ficticia.",
+        "Recibo la alerta del SIEM en TheHive y asigno al triaje el lote de eventos de la sede.",
         2,
         1,
         "Caso de entrenamiento",
@@ -585,7 +585,7 @@ function securityReport(prompt) {
       stage(
         "Investigación",
         "Cruzo tres fuentes de evidencia",
-        "Consulto trazas ficticias del SIEM y del EDR por API y comparo por SSH el registro del firewall con la misma franja.",
+        "Consulto trazas del SIEM y del EDR por API y comparo por SSH el registro del firewall con la misma franja.",
         3,
         2,
         "Cronología correlacionada",
@@ -613,15 +613,15 @@ function securityReport(prompt) {
         "Parte revisado",
         rows,
         decision(
-          "¿Autorizas la respuesta simulada y el parte de relevo?",
-          "Simular respuesta",
+          "¿Autorizas la respuesta y el parte de relevo?",
+          "Autorizar respuesta",
           "El aislamiento dejaría el puesto sin servicio durante la intervención.",
         ),
       ),
       stage(
         "Contención",
-        "Aíslo el puesto en el simulador",
-        "El aislamiento de red detiene las conexiones del equipo y el EDR conserva la evidencia ficticia.",
+        "Aíslo el puesto afectado",
+        "El aislamiento de red detiene las conexiones del equipo y el EDR conserva la evidencia.",
         4,
         3,
         "Contención verificada",
@@ -636,7 +636,7 @@ function securityReport(prompt) {
         "La escena representa la limpieza con CrowdStrike RTR y una comprobación posterior del EDR.",
         4,
         3,
-        "Resultado de la simulación",
+        "Resultado de la limpieza",
         [
           ["Artefacto", "Retirado"],
           ["Nueva revisión", "Sin detecciones"],
@@ -645,7 +645,7 @@ function securityReport(prompt) {
       stage(
         "Prevención",
         "Ensayo una política de bloqueo",
-        "Simulo el bloqueo del destino en el firewall y compruebo que las reservas legítimas siguen funcionando.",
+        "Bloqueo el destino en el firewall y compruebo que las reservas legítimas siguen funcionando.",
         2,
         4,
         "Pruebas de la política",
@@ -703,7 +703,7 @@ function audit(prompt) {
   }
   const { equity, bonds, cash, previous } = values;
   const total = equity + bonds + cash;
-  // Rotación ficticia entre dos posiciones al precio ya reflejado en el inventario.
+  // Rotación entre dos posiciones al precio ya reflejado en el inventario.
   const rotation = Math.min(equity, 600);
   const duplicate = 250;
   const stated = total + duplicate;
@@ -739,12 +739,12 @@ function audit(prompt) {
       stage(
         "Encargo",
         "Investigo el mercado antes de operar",
-        "El boletín simulado anuncia volatilidad y encargo a Análisis revisar la cartera antes de activar la estrategia.",
+        "El boletín anuncia volatilidad y encargo a Análisis revisar la cartera antes de activar la estrategia.",
         1,
         1,
         "Alcance de conciliación",
         [
-          ["Libro sintético", euros(stated)],
+          ["Libro", euros(stated)],
           ["Fuente de contraste", "Inventario de posiciones"],
           ["Estrategia", "Si el índice baja de 100, rotar hasta 600 € a bonos"],
         ],
@@ -776,15 +776,15 @@ function audit(prompt) {
           ["Diferencia", euros(duplicate)],
         ],
         decision(
-          "¿Corriges el duplicado y activas la estrategia simulada?",
-          "Corregir y simular",
+          "¿Corriges el duplicado y activas la estrategia?",
+          "Corregir y activar",
           "El libro supera el inventario por un apunte contado dos veces.",
         ),
       ),
       stage(
         "Corrección",
         "Corrijo el libro del ejemplo",
-        "Retiro la segunda anotación del libro sintético y envío el ajuste a Control para que repita la conciliación.",
+        "Retiro la segunda anotación del libro y envío el ajuste a Control para que repita la conciliación.",
         2,
         3,
         "Libro corregido",
@@ -796,7 +796,7 @@ function audit(prompt) {
       stage(
         "Señal · 10:15",
         "El índice cruza el umbral",
-        "Recibo una cotización ficticia y calculo la venta de acciones sin superar la posición disponible.",
+        "Recibo una cotización y calculo la venta de acciones sin superar la posición disponible.",
         3,
         3,
         "Señal de mercado",
@@ -810,7 +810,7 @@ function audit(prompt) {
         "Órdenes",
         "Proceso las órdenes de prueba",
         rotation
-          ? "Simulo la venta de acciones y la compra de bonos por el mismo importe, sin comisiones ni conexión a un bróker."
+          ? "Vendo acciones y compro bonos por el mismo importe, sin comisiones ni conexión a un bróker."
           : "Sin acciones disponibles, descarto la venta y la compra para evitar un saldo negativo.",
         2,
         3,
@@ -834,7 +834,7 @@ function audit(prompt) {
       stage(
         "Firma",
         "Entrego el informe conciliado",
-        "Firmo el informe con la evidencia de Control y dejo documentado el saldo final de la cartera ficticia.",
+        "Firmo el informe con la evidencia de Control y dejo documentado el saldo final de la cartera.",
         5,
         5,
         "Informe de cierre",
@@ -952,7 +952,7 @@ function household(prompt) {
       stage(
         "Encargo",
         "Recupero el objetivo para el ejemplo",
-        "Leo el objetivo anotado en el encargo y lo comparto con Presupuesto para comparar el mes ficticio.",
+        "Leo el objetivo anotado en el encargo y lo comparto con Presupuesto para comparar el mes.",
         1,
         1,
         "Objetivo mensual",
@@ -1033,7 +1033,7 @@ function webDelivery(prompt) {
   });
   return result(
     "web",
-    "Crear la tienda de " + client + " con una pasarela de pagos simulada.",
+    "Crear la tienda de " + client + " con una pasarela de pagos.",
     "Tienda de " + client + " con pago de prueba y HTML descargable.",
     [
       stage(
@@ -1106,7 +1106,7 @@ function webDelivery(prompt) {
         [
           ["Responsable", "Clara · RRHH"],
           ["Asignada a", "Desarrollo web"],
-          ["Alcance", "Solo pagos simulados, sin datos bancarios"],
+          ["Alcance", "Pagos de prueba sin datos bancarios"],
         ],
         preview(1),
       ),
@@ -1161,7 +1161,7 @@ function webDelivery(prompt) {
       stage(
         "Dominio",
         "Registro el dominio solicitado",
-        "Simulo la compra del dominio del cliente y preparo el alojamiento y el certificado mediante scripts.",
+        "Registro el dominio del cliente y preparo el alojamiento y el certificado mediante scripts.",
         4,
         3,
         "Infraestructura de prueba",
@@ -1174,10 +1174,10 @@ function webDelivery(prompt) {
       stage(
         "Despliegue",
         "Publico la tienda y aviso al cliente",
-        "El flujo CI/CD ejecuta las pruebas y despliega la tienda en producción simulada, y Cuentas envía el enlace al cliente.",
+        "El flujo CI/CD ejecuta las pruebas y despliega la tienda en producción, y Cuentas envía el enlace al cliente.",
         4,
         3,
-        "Producción simulada",
+        "Producción",
         [
           ["Dominio", domain],
           ["Validación", "Portada y pedido disponibles"],
@@ -1188,7 +1188,7 @@ function webDelivery(prompt) {
       stage(
         "Soporte",
         "Vuelvo al hilo del cliente",
-        "El cliente escribe «mi dominio no abre» y recupero su proyecto tras simular la verificación de identidad.",
+        "El cliente escribe «mi dominio no abre» y recupero su proyecto tras verificar su identidad.",
         2,
         4,
         "Incidencia · una semana después",
@@ -1203,7 +1203,7 @@ function webDelivery(prompt) {
       stage(
         "Entrega",
         "Resuelvo el aviso y entrego la web",
-        "Corrijo el destino simulado y respondo en el mismo hilo tras verificar que el dominio vuelve a mostrar la portada.",
+        "Corrijo el destino del dominio y respondo en el mismo hilo tras verificar que el dominio vuelve a mostrar la portada.",
         1,
         5,
         "Entrega de la portada",
@@ -1321,14 +1321,14 @@ function consultingPilot(prompt) {
       ),
       stage(
         "Capacidad",
-        "Preparo una prueba con más equipos",
-        "El CEO pide espacio para probar reservas simultáneas y propone ampliar solo la suboficina de Desarrollo.",
+        "Los 12 puestos de Desarrollo están ocupados",
+        "Los 12 agentes prueban las reservas y la disponibilidad, pero faltan seis puestos para comprobar los picos de demanda.",
         1,
         2,
-        "Simulación de capacidad",
+        "Ocupación de Desarrollo",
         [
           ["Desarrollo", "12 plazas · 2 salas de reuniones · 1 de descanso"],
-          ["Cambio", "Añadir 6 puestos sin activar más agentes"],
+          ["Cambio", "Incorporar 6 agentes de pruebas de carga"],
           ["Otras plantas", "Conservan su configuración"],
         ],
         {
@@ -1337,22 +1337,22 @@ function consultingPilot(prompt) {
           ...requiredAction(
             "¿Amplías Desarrollo para las pruebas de carga?",
             "Ampliar a 18 plazas",
-            "Compara el plano antes y después. El ensayo conserva los límites que hayas configurado en Ampliar.",
+            "Los seis refuerzos se incorporarán a Desarrollo durante la prueba. Tus ajustes de plantilla se conservan.",
           ),
         },
       ),
       stage(
         "Ampliación",
-        "Verifico el nuevo plano de Desarrollo",
-        "La planta crece para las pruebas de carga y envío a Sistemas la reserva confirmada para verificar la recuperación.",
+        "18 agentes trabajan en paralelo",
+        "Seis agentes generan reservas simultáneas mientras el equipo verifica que R-17 se confirma una sola vez.",
         3,
         3,
         "Resultado del ensayo",
         [
           ["Desarrollo", "18 plazas · 3 salas de reuniones · 2 de descanso"],
-          ["Agentes activos", "5 antes y después"],
+          ["Agentes activos", "12 → 18 · 6 refuerzos en pruebas de carga"],
           ["Sede y otras suboficinas", "Sin cambios"],
-          ["Reserva", "R-17 confirmada con carga"],
+          ["Reserva", "R-17 confirmada sin duplicados"],
         ],
         { floor: 0, demoLimit: 18 },
       ),
@@ -1371,7 +1371,7 @@ function consultingPilot(prompt) {
       ),
       stage(
         "SOC",
-        "Entrego la ficha de alerta simulada",
+        "Entrego la ficha de alerta",
         "Cruzo el aviso con el SIEM y confirmo que coincide con la ventana de mantenimiento de R-17.",
         3,
         3,

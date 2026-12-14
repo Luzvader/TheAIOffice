@@ -143,7 +143,7 @@ if (
     port > 65535
   ) {
     console.error(
-      "Usa npm run poc -- [puerto]. La simulación solo admite un puerto local.",
+      "Usa npm run poc -- [puerto]. La PoC solo admite un puerto local.",
     );
     process.exitCode = 1;
   } else {
