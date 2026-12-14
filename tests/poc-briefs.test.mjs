@@ -233,6 +233,17 @@ test("sistemas reintenta con copia íntegra y valida el volumen indicado", () =>
   );
 });
 
+test("el encargo de Sistemas reparte el mantenimiento entre tres equipos", () => {
+  const { prompt } = briefFor("sysadmin");
+  assert.match(prompt, /tres equipos en paralelo/i);
+  assert.match(prompt, /BBDD.*reservas.*120 registros/i);
+  assert.match(
+    prompt,
+    /Servidores.*parche.*Windows Server.*reinicia por turnos/i,
+  );
+  assert.match(prompt, /Logs.*vigila.*Event Logs.*durante/i);
+});
+
 test("Sistemas coordina tres equipos sin adelantar el segundo turno", () => {
   const { steps } = hasResult("sysadmin", variants.sysadmin);
   assert.deepEqual(
