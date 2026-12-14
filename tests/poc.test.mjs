@@ -1959,7 +1959,9 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
   const replica = tasks();
   assert.ok(replica.every(([, task]) => task.includes("BD-B")));
   assert.equal(camera.follow, undefined);
-  assert.equal(camera.room.id, "desks");
+  assert.equal(camera.room.id, "all");
+  assert.equal(get("trial-count").hidden, false);
+  assert.equal(get("trial-count").textContent, "11/12");
   const details = replica.flatMap((row) => row.slice(2));
   assert.equal(details.length, 6);
   assert.equal(new Set(details.map((line) => line.split(" · ")[0])).size, 6);
@@ -1995,6 +1997,7 @@ test("Sistemas muestra el reparto en paralelo, lo restaura al volver y lo recoge
   click("run-next");
   assert.equal(board.hidden, true);
   assert.equal(roster().length, 5);
+  assert.equal(get("trial-count").hidden, true);
   click("run-back");
   assert.equal(roster().length, 11);
   click("run-next");
