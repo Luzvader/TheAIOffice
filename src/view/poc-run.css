@@ -1029,3 +1029,14 @@
     display: none;
   }
 }
+
+#run-rail:has(button:nth-child(10)) {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+#run-rail:has(button:nth-child(12)) {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+#run-rail:has(button:nth-child(10)) button::after {
+  display: none;
+}

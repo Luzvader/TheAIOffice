@@ -60,10 +60,10 @@ const briefs = {
     change: "Bajar el objetivo a 1450 €",
   },
   web: {
-    title: "Una tienda necesita cobrar en línea",
-    feature: "Nuevas habilidades con RRHH",
+    title: "Del primer mensaje al soporte",
+    feature: "Agencia web automatizada",
     lesson:
-      "Llama a RRHH para cubrir la falta de experiencia en pagos y prueba la tienda.",
+      "Crea la tienda con RRHH, aprueba el prototipo y sigue el despliegue y el soporte.",
     prompt:
       "WhatsApp de la panadería Miga de Alba: «Queremos una tienda en migadealba.example para vender pan de la primera hornada con una pasarela de pagos. ¿Podéis publicarla y darnos soporte?»",
     alternative:
@@ -75,9 +75,9 @@ const briefs = {
     title: "Una cadena hotelera abre su portal",
     feature: "Coordinación de suboficinas",
     lesson:
-      "Usa Ampliar para ajustar el límite de agentes de la sede y de cada suboficina.",
+      "Sigue al CEO, amplía Desarrollo y reúne las cuatro entregas para decidir el lanzamiento.",
     prompt:
-      "Como CEO, coordina el portal de reservas de un hotel con Desarrollo, Sistemas, SOC y Finanzas. Valida el piloto con un límite de 1.800 €.",
+      "Como CEO, coordina el portal de reservas del Hotel Norte. Amplía Desarrollo para probar la web, pide a Sistemas y al SOC que validen el servicio y revisa con Finanzas el límite de 1.800 €.",
     alternative:
       "Como CEO, coordina el portal de reservas de un hotel entre cuatro suboficinas. Revisa el piloto con un límite de 1.350 € y detén la entrega si se supera.",
     hint: "Cambia el límite de coste en euros enteros. El piloto cuesta 1500 €.",
@@ -244,6 +244,10 @@ function stage(
 
 function decision(question, approve, reason) {
   return { gate: { question, approve, reason } };
+}
+
+function requiredAction(question, approve, reason) {
+  return { gate: { question, approve, reason, required: true } };
 }
 
 function result(id, summary, outcome, steps, status = "done") {
@@ -1068,6 +1072,18 @@ function webDelivery(prompt) {
         ],
       ),
       stage(
+        "Contenido",
+        "Preparo el contenido para móvil",
+        "Ordeno la presentación, los productos y el contacto para que el cliente pueda revisar la tienda desde el móvil.",
+        3,
+        2,
+        "Guion de portada",
+        [
+          ["Destacado", hero],
+          ["Pie de página", "Contacto y atención al cliente"],
+        ],
+      ),
+      stage(
         "Boceto",
         "Creo el escaparate de la tienda",
         "Preparo el catálogo y el resumen del pedido, pero nadie del equipo sabe integrar una pasarela de pagos.",
@@ -1082,22 +1098,22 @@ function webDelivery(prompt) {
         preview(1),
       ),
       stage(
-        "Revisión",
-        "El cliente aprueba el diseño y pide pagar",
+        "Equipo",
+        "Falta una especialidad para poder cobrar",
         "Reviso las habilidades disponibles y propongo llamar a Clara para que el equipo pueda completar el pedido.",
         5,
         4,
         "Revisión del boceto",
         [
-          ["Diseño", "Aprobado por el cliente"],
+          ["Diseño", "Boceto pendiente de aprobación"],
           ["Pasarela de pagos", "Sin especialista disponible"],
         ],
         {
           ...preview(1),
-          ...decision(
+          ...requiredAction(
             "¿Llamas a RRHH para crear la habilidad de pagos?",
             "Llamar a RRHH",
-            "Clara asignará la nueva habilidad a Desarrollo web. Si aplazas la llamada, la tienda queda en espera.",
+            "Llama a Clara para que cree la habilidad y la asigne a Desarrollo web antes de presentar la tienda.",
           ),
         },
       ),
@@ -1130,16 +1146,63 @@ function webDelivery(prompt) {
         preview(2),
       ),
       stage(
-        "Lanzamiento",
-        "Publico en el entorno de prueba",
-        "Simulo la compra del dominio solicitado y el flujo CI/CD que prepara la infraestructura con scripts y publica el HTML.",
+        "Revisión",
+        "Presento el prototipo al cliente",
+        "Verifico la navegación móvil, el contacto y el pedido de prueba, y envío el prototipo al cliente por el mismo canal.",
+        5,
+        4,
+        "Revisión del prototipo",
+        [
+          ["Cliente", client],
+          ["Canal", channel],
+          ["Pruebas", "Diseño móvil y pago verificados"],
+        ],
+        {
+          ...preview(2),
+          ...decision(
+            "¿Apruebas el prototipo para lanzar la tienda?",
+            "Aprobar el prototipo",
+            "El dominio, la infraestructura y la publicación quedan pendientes hasta que el cliente dé su aprobación.",
+          ),
+        },
+      ),
+      stage(
+        "Acabado",
+        "Preparo la web para el lanzamiento",
+        "Aplico el diseño aprobado y empaqueto la tienda en HTML para que Calidad valide el contenido antes de publicar.",
+        4,
+        3,
+        "Versión final",
+        [
+          ["Entrega", "HTML autónomo"],
+          ["Calidad", "Catálogo y contacto revisados"],
+        ],
+        preview(2),
+      ),
+      stage(
+        "Dominio",
+        "Registro el dominio solicitado",
+        "Simulo la compra del dominio del cliente y preparo el alojamiento y el certificado mediante scripts.",
+        4,
+        3,
+        "Infraestructura de prueba",
+        [
+          ["Dominio", domain],
+          ["Servicio", "Alojamiento y certificado listos"],
+        ],
+        preview(2),
+      ),
+      stage(
+        "Despliegue",
+        "Publico la tienda y aviso al cliente",
+        "El flujo CI/CD ejecuta las pruebas y despliega la tienda en producción simulada, y Cuentas envía el enlace al cliente.",
         4,
         3,
         "Producción simulada",
         [
           ["Dominio", domain],
-          ["Infraestructura", "Alojamiento y certificado listos"],
-          ["Prueba inicial", "Portada disponible"],
+          ["Validación", "Portada y pedido disponibles"],
+          ["Canal", channel],
         ],
         preview(2),
       ),
@@ -1254,19 +1317,20 @@ function consultingPilot(prompt) {
       stage(
         "Reparto",
         "Reparto el trabajo entre cuatro plantas",
-        "Asigno formulario, restauración, alertas y costes para que cada equipo devuelva un entregable verificable.",
+        "Encargo el formulario a Desarrollo, la recuperación a Sistemas, la alerta al SOC y el presupuesto a Finanzas.",
         1,
         2,
         "Plan de visitas",
         [
           ["Oficinas", "Desarrollo, Sistemas, SOC y Finanzas"],
           ["Revisión", "Una sola acta conjunta"],
+          ["Objetivo", "Validar R-17 de extremo a extremo"],
         ],
       ),
       stage(
         "Desarrollo",
         "Entrego el formulario del piloto",
-        "La CI/CD publica el formulario en pruebas y envío la reserva R-17 a Sistemas para ensayar el cambio de nodo.",
+        "La CI/CD publica el formulario en pruebas y confirmo la primera reserva R-17 antes del ensayo de carga.",
         3,
         3,
         "Formulario v1",
@@ -1275,6 +1339,43 @@ function consultingPilot(prompt) {
           ["Coste", euros(departmentCosts[0])],
         ],
         { floor: 0 },
+      ),
+      stage(
+        "Capacidad",
+        "Preparo una prueba con más equipos",
+        "El CEO pide espacio para probar reservas simultáneas y propone ampliar solo la suboficina de Desarrollo.",
+        1,
+        2,
+        "Simulación de capacidad",
+        [
+          ["Desarrollo", "12 plazas · 2 salas de reuniones · 1 de descanso"],
+          ["Cambio", "Añadir 6 puestos sin activar más agentes"],
+          ["Otras plantas", "Conservan su configuración"],
+        ],
+        {
+          floor: 0,
+          demoLimit: 12,
+          ...requiredAction(
+            "¿Amplías Desarrollo para las pruebas de carga?",
+            "Ampliar a 18 plazas",
+            "Compara el plano antes y después. El ensayo conserva los límites que hayas configurado en Ampliar.",
+          ),
+        },
+      ),
+      stage(
+        "Ampliación",
+        "Verifico el nuevo plano de Desarrollo",
+        "La planta crece para las pruebas de carga y envío a Sistemas la reserva confirmada para verificar la recuperación.",
+        3,
+        3,
+        "Resultado del ensayo",
+        [
+          ["Desarrollo", "18 plazas · 3 salas de reuniones · 2 de descanso"],
+          ["Agentes activos", "5 antes y después"],
+          ["Sede y otras suboficinas", "Sin cambios"],
+          ["Reserva", "R-17 confirmada con carga"],
+        ],
+        { floor: 0, demoLimit: 18 },
       ),
       stage(
         "Sistemas",

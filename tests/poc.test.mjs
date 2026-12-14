@@ -903,15 +903,16 @@ test("sin WebGL se puede continuar o aplazar cada uno de los seis proyectos", as
       assert.match(get("run-index").textContent, /^1 \/ /);
       const floors = new Set();
       let approvals = 0;
-      for (let n = 0; n < 9 && get("run-result").hidden; n++) {
-        if (id === "consulting" && n >= 2 && n <= 5)
+      for (let n = 0; n < 13 && get("run-result").hidden; n++) {
+        if (id === "consulting" && n >= 2 && n <= 7)
           floors.add(get("room").textContent);
         if (!get("run-gate").hidden) {
-          approvals++;
+          const required = get("run-choice").hidden;
+          if (!required) approvals++;
           key("ArrowRight");
           key("End");
           assert.equal(get("run-gate").hidden, false);
-          click(second ? "run-choice" : "run-approve");
+          click(second && !required ? "run-choice" : "run-approve");
         } else click("run-next");
       }
       assert.equal(approvals, 1, id);
@@ -993,7 +994,7 @@ test("la oficina gana puestos con cada alta y mantiene su proyecto al cambiar el
   assert.equal(get("staff-dialog").open, true);
   advance(15);
   assert.equal(key("ArrowRight"), false);
-  assert.equal(get("run-index").textContent, "1 / 8");
+  assert.equal(get("run-index").textContent, "1 / 10");
   const f = panelFields(get("staff-controls"));
   f.team.value = "Soporte";
   f.size.value = "7";
@@ -1032,7 +1033,7 @@ test("la oficina gana puestos con cada alta y mantiene su proyecto al cambiar el
   assert.equal(follow.id, scene.staff.at(-1).id);
   assert.equal(get("world").hidden, false);
   click("run-next");
-  assert.equal(get("run-index").textContent, "2 / 8");
+  assert.equal(get("run-index").textContent, "2 / 10");
   assert.equal(roster().length, 13);
   click("choose-soc");
   assert.equal(get("staff-count").textContent, "5/12");
@@ -1083,7 +1084,18 @@ test("la consultora permite recorrer y ampliar sus cuatro suboficinas de forma i
   for (let i = 0; i < 4; i++) {
     click("run-next");
     assert.equal(get("staff-count").textContent, 6 + i + "/" + (14 + i));
+    if (i === 0) {
+      click("run-next");
+      assert.equal(get("staff-count").textContent, "5/12");
+      assert.equal(get("run-approve").textContent, "Ampliar a 18 plazas");
+      click("run-approve");
+      assert.equal(get("staff-count").textContent, "5/18");
+    }
   }
+  click("staff-open");
+  show(0);
+  assert.equal(get("staff-count").textContent, "6/14");
+  click("staff-done");
   click("choose-sysadmin");
   assert.equal(get("staff-count").textContent, "5/12");
 });
@@ -1300,6 +1312,16 @@ test("la consultora conserva cinco planos distintos y recupera su sede y la fase
   for (const expected of sites) {
     click("run-next");
     assert.deepEqual(site(), expected);
+    if (expected === sites[0]) {
+      click("run-next");
+      const before = site();
+      assert.equal(before.limit, 12);
+      assert.equal(get("run-choice").hidden, true);
+      click("run-approve");
+      assert.equal(site().limit, 18);
+      assert.equal(site().meetings, 3);
+      assert.ok(site().width > before.width && site().depth > before.depth);
+    }
   }
   click("choose-web");
   assert.notDeepEqual(site(), sites[0]);
@@ -1329,6 +1351,7 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   click("begin-project");
   click("run-next");
   click("run-next");
+  click("run-next");
   assert.equal(get("run-approve").textContent, "Llamar a RRHH");
   assert.equal(get("staff-count").textContent, "5/12");
   click("run-approve");
@@ -1347,6 +1370,11 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(camera.room.id, "hr");
   assert.ok(!get("staff-dialog").open);
   assert.equal(get("hr-card").hidden, false);
+  click("inspect-project");
+  assert.equal(get("hr-card").hidden, true);
+  click("return-scene");
+  assert.equal(get("hr-card").hidden, false);
+  assert.equal(get("staff-count").textContent, "6/12");
   click("team-view");
   assert.equal(get("hr-card").hidden, true);
   click("team-view");
@@ -1382,7 +1410,7 @@ test("Clara está en su despacho sin ocupar plaza y atiende una llamada sin ampl
   assert.equal(get("staff-count").textContent, "5/12");
 });
 
-test("solo Agencia web permite llamar a Clara y aplazar no ocupa una plaza", async (t) => {
+test("solo Agencia web pide llamar a Clara y la llamada es obligatoria", async (t) => {
   const { get, click } = await textGuide(t, true, { projects: true });
   for (const id of ["dev", "sysadmin", "soc", "finance", "consulting", "web"]) {
     click("choose-" + id);
@@ -1398,6 +1426,7 @@ test("solo Agencia web permite llamar a Clara y aplazar no ocupa una plaza", asy
       id === "web",
     );
     click("run-choice");
+    if (id === "web") assert.equal(get("run-gate").hidden, false);
     assert.equal(get("staff-count").textContent, "5/12");
     assert.match(get("team-hr-status").textContent, /En espera/);
   }
@@ -1424,7 +1453,7 @@ test("el plano interactivo cuenta plazas y enfoca la sala de la planta visible s
   assert.equal(get("map-dialog").open, true);
   advance(20);
   assert.equal(key("ArrowRight"), false);
-  assert.equal(get("run-index").textContent, "1 / 8");
+  assert.equal(get("run-index").textContent, "1 / 10");
   assert.match(get("map-summary").textContent, /5 de 12.*7 libres.*2 salas/);
   assert.equal(get("map-select").children.length, 8);
   const svg = get("map-image").children[0];

@@ -194,7 +194,7 @@ async function start(data, loadStage, mode) {
       team,
       scene,
       interactive,
-      project?.run?.current.actor,
+      project?.run?.current,
     );
     scene.locate(places.main, places.upper);
     if (scene.mode && !interactive)
@@ -208,7 +208,7 @@ async function start(data, loadStage, mode) {
         team,
         scene,
         interactive,
-        project?.run?.current.actor,
+        project?.run?.current,
       );
     const { site, extras, attending } = places;
     activeSite = site;
@@ -319,16 +319,19 @@ async function start(data, loadStage, mode) {
   }
   function overview(all = true) {
     const focus = interactive && !inspected && project.run?.current;
-    const follow = all
-      ? undefined
-      : scene.mode
-        ? subCEO
-        : focus && focus.frame !== 5
-          ? scene.people.find((p) => p.id === focus.actor)
-          : undefined;
+    const follow =
+      all || focus?.demoLimit
+        ? undefined
+        : scene.mode
+          ? subCEO
+          : focus && focus.frame !== 5
+            ? scene.people.find((p) => p.id === focus.actor)
+            : undefined;
     const views = roomViews(activeSite);
     const target = focus?.actor === "hr" ? "hr" : scene.room.id;
-    const room = (all ? null : views.find((r) => r.id === target)) ?? views[0];
+    const room =
+      (all || focus?.demoLimit ? null : views.find((r) => r.id === target)) ??
+      views[0];
     contactCard(room.id === "hr" && !follow);
     $("room").textContent = scene.upper
       ? "Planta de " + team.floor
@@ -397,7 +400,7 @@ async function start(data, loadStage, mode) {
   function showDelivery(preview) {
     closePreview();
     if (!preview) return;
-    contactCard(false);
+    $("hr-card").hidden = true;
     $("scene-heading").hidden = true;
     $("toolbar").hidden = true;
     $("world").hidden = $("list").hidden = true;

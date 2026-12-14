@@ -419,7 +419,7 @@ test("cada planta tiene responsables identificables en escena y al narrar el pas
     assert.equal(person.name, team.names[step.actor - 1]);
     names.add(person.name);
   }
-  assert.equal(names.size, 4);
+  assert.deepEqual(names, new Set(["Mara", "Vera", "Teo", "Álex", "Sara"]));
 });
 test("el temporizador explica el avance y se detiene durante las decisiones", async () => {
   const { projectRun } = await timeline();
@@ -492,4 +492,39 @@ test("el encargo fijo no depende del DOM y aplazar bloquea la entrega hasta rein
   click("record-close");
   click("run-choice");
   assert.equal(get("project-prompt").textContent, "Prueba A");
+});
+
+test("la demostración obligatoria no sustituye la aprobación del proyecto", async () => {
+  const { projectRun, projectReport } = await timeline();
+  const { briefFor, planProject } = await import("../src/view/poc-briefs.mjs");
+  for (const [id, action, approval] of [
+    ["web", "Llamar a RRHH", "Aprobar el prototipo"],
+    ["consulting", "Ampliar a 18 plazas", "Aceptar piloto integrado"],
+  ]) {
+    const plan = planProject(id, briefFor(id).prompt);
+    const p = projectRun(plan, false);
+    const report = () => projectReport(p, () => "Equipo");
+    for (let n = 0; n < 12 && !p.waiting; n++) p.tick(100);
+    assert.equal(p.current.gate.approve, action);
+    assert.equal(p.defer(), false);
+    assert.equal(p.next(), false);
+    assert.equal(p.seek(p.index + 1), false);
+    const first = p.index;
+    p.approve();
+    for (let n = 0; n < 12 && !p.waiting; n++) p.tick(100);
+    assert.equal(p.current.gate.approve, approval);
+    assert.equal(p.approved, false);
+    assert.equal(p.next(), false);
+    assert.equal(p.seek(p.index + 1), false);
+    assert.ok(report().includes("Decisión tomada · " + action));
+    assert.match(report(), /Pendiente de decisión/);
+    assert.ok(p.defer());
+    assert.ok(p.seek(first));
+    assert.equal(p.waiting, false);
+    assert.ok(p.seek(p.furthest));
+    assert.equal(p.complete, true);
+    assert.ok(report().includes("Decisión tomada · " + action));
+    assert.match(report(), /Decisión tomada · Dejar en espera/);
+    assert.doesNotMatch(report(), /Producción simulada|Piloto aceptado/);
+  }
 });

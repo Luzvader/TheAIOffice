@@ -256,6 +256,7 @@ export function mountProject({
       step.preview?.type === "site" &&
       step.preview.version === 2
     );
+    $("run-choice").hidden = waiting && !!step.gate.required;
     text("run-choice", waiting ? "Dejar en espera" : "Volver al inicio");
     if (waiting) {
       text("gate-title", step.gate.question);
@@ -271,7 +272,7 @@ export function mountProject({
     }
     controls();
     showScene(run);
-    if (step.preview && (complete || waiting))
+    if (step.preview && (complete || (waiting && !step.gate.required)))
       showVersion(step.preview.version, false);
     if (moveFocus || doc.activeElement?.hidden || doc.activeElement?.disabled)
       focus("run-title");

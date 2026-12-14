@@ -71,25 +71,27 @@ function assertPlan(id, plan) {
   text(plan.summary, 95);
   text(plan.outcome, 100);
   assert.ok(["done", "hold"].includes(plan.status));
-  assert.ok(plan.steps.length >= 5 && plan.steps.length <= 8);
+  assert.ok(
+    plan.steps.length >= 5 &&
+      plan.steps.length <= (id === "web" ? 12 : id === "consulting" ? 10 : 8),
+  );
   assert.equal(plan.steps[0].frame, 1);
   assert.equal(plan.steps.at(-1).frame, plan.status === "done" ? 5 : 4);
   const gates = plan.steps.filter((step) => Object.hasOwn(step, "gate"));
-  assert.equal(gates.length, 1);
-  assert.notEqual(gates[0], plan.steps.at(-1));
-  assert.deepEqual(Object.keys(gates[0].gate).sort(), [
-    "approve",
-    "question",
-    "reason",
-  ]);
-  text(gates[0].gate.question, 100);
-  text(gates[0].gate.approve, 27);
-  text(gates[0].gate.reason, 150);
+  const guided = ["web", "consulting"].includes(id);
+  assert.equal(gates.length, guided ? 2 : 1);
+  for (const [i, step] of gates.entries()) {
+    assert.notEqual(step, plan.steps.at(-1));
+    assert.equal(!!step.gate.required, guided && i === 0);
+    text(step.gate.question, 100);
+    text(step.gate.approve, 27);
+    text(step.gate.reason, 150);
+  }
   for (const [index, step] of plan.steps.entries()) {
     assert.ok(stepKeys.every((key) => Object.hasOwn(step, key)));
     assert.ok(
       Object.keys(step).every((key) =>
-        [...stepKeys, "gate", "floor", "preview"].includes(key),
+        [...stepKeys, "gate", "floor", "preview", "demoLimit"].includes(key),
       ),
     );
     text(step.label, 16);
@@ -323,7 +325,7 @@ test("consultoría visita las cuatro plantas y pausa si se supera el techo", () 
     const floors = plan.steps.filter((step) => Object.hasOwn(step, "floor"));
     assert.deepEqual(
       floors.map((step) => step.floor),
-      [0, 1, 2, 3],
+      [0, 0, 0, 1, 2, 3],
     );
     assert.equal(plan.status, status);
     assert.equal(plan.steps.at(-1).frame, status === "hold" ? 4 : 5);
@@ -499,7 +501,7 @@ test("los proyectos reproducen procesos completos con aprobación antes del impa
     const { prompt, alternative } = briefFor(id);
     for (const input of [prompt, alternative]) {
       const { steps } = hasResult(id, input);
-      const gate = steps.findIndex((s) => s.gate);
+      const gate = steps.findIndex((s) => s.gate && !s.gate.required);
       for (const [terms, part] of [
         [before, steps.slice(0, gate + 1)],
         [after, steps.slice(gate + 1)],
@@ -529,4 +531,13 @@ test("la estrategia ficticia conserva el total y nunca vende más acciones de la
     );
     assert.deepEqual(amounts, [sold, equity - sold, 100 + sold, 50]);
   }
+});
+
+test("el inicio presenta el proyecto completo junto a la demostración obligatoria", () => {
+  const consulting = briefFor("consulting");
+  assert.match(consulting.lesson, /CEO/);
+  assert.match(consulting.lesson, /entregas/);
+  const web = briefFor("web");
+  assert.match(web.lesson, /prototipo/);
+  assert.match(web.lesson, /soporte/);
 });

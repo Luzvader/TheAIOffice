@@ -78,11 +78,24 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
       roster.site = officeLayout("demo/office/" + story.id, limit, floor + 1);
     return roster;
   }
-  function select(story, team, scene, interactive, actor) {
+  function select(story, team, scene, interactive, step) {
     const floor = officeLevel(story, team, scene);
     active = office(story, floor);
+    const demoLimit =
+      interactive &&
+      story.id === "consulting" &&
+      floor === step?.floor &&
+      step.demoLimit;
+    if (demoLimit) {
+      // Mostrar ambos planos sin sobrescribir los equipos de la pestaña.
+      active = {
+        ...active,
+        settings: capacity(5, { agentLimit: demoLimit }),
+        site: officeLayout("demo/office/consulting", demoLimit, floor + 1),
+      };
+    }
     active.floor = floor;
-    active.canConfigure = story.id === "consulting";
+    active.canConfigure = story.id === "consulting" && !demoLimit;
     active.changeable = interactive && active.canConfigure;
     $("staff-open").hidden = $("map-edit").hidden = !active.canConfigure;
     if (dialog.open && !active.canConfigure) dialog.close();
@@ -96,7 +109,7 @@ export function demoStaffing(doc, { manual, refresh, visit }) {
     const people = extraStaff(base, settings);
     const used = presence(
       active,
-      interactive && story.id === "web" && actor === "hr",
+      interactive && story.id === "web" && step?.actor === "hr",
     );
     const count = String(used) + "/" + settings.agentLimit;
     $("staff-count").textContent = count;
